@@ -91,6 +91,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const { dateText, timeText } = formatClockWib(now);
   const effectiveRoles = getEffectiveRoles(currentUser);
+  const activeRole = effectiveRoles[0] || 'Sekelik';
   const isAdmin = hasRole(currentUser, 'Admin');
 
   const userUnit = useMemo(() => {
@@ -646,7 +647,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <button
                   type="button"
                   onClick={() => setAuthModalMode('profile')}
-                  title={`${currentUser.nama} · ${effectiveRoles.join(', ')}`}
+                  title={`${currentUser.nama} · ${activeRole}`}
                   className="hidden h-10 shrink-0 items-center gap-2 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-left transition hover:bg-slate-50 sm:inline-flex dark:border-[#1E3557] dark:bg-[#091830] dark:hover:bg-slate-800"
                 >
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-pintu-primary text-[10px] font-bold text-pintu-accent">
@@ -662,7 +663,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       {currentUser.nama}
                     </span>
                     <span className="max-w-[145px] truncate text-[10px] font-medium text-slate-500 dark:text-pintu-accent/90">
-                      {effectiveRoles.join(', ')}
+                      {activeRole}
                     </span>
                   </span>
                 </button>
@@ -688,7 +689,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         {/* Footer (Desktop) */}
         <footer className="no-print hidden border-t border-[#E5EAF1] bg-white px-6 py-3 text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-400 lg:block">
           <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
-            <span>Kantor Wilayah DJPb Provinsi Lampung · Mode Aktif: {effectiveRoles.join(', ')}</span>
+            <span>Kantor Wilayah DJPb Provinsi Lampung · Mode Aktif: {activeRole}</span>
             <span>Copyright@2027-Pintu v3.0</span>
           </div>
         </footer>
@@ -718,7 +719,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     Menu Layanan PINTU
                   </p>
                   <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                    {currentUser ? `${currentUser.nama} · ${effectiveRoles.join(', ')}` : 'Mode Tamu (Sekelik)'}
+                    {currentUser ? `${currentUser.nama} · ${activeRole}` : 'Mode Tamu (Sekelik)'}
                   </p>
                 </div>
               </div>

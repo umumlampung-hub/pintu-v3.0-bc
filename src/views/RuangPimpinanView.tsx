@@ -123,6 +123,12 @@ export const RuangPimpinanView: React.FC = () => {
                       Disposisi Hadir: {ag.delegasiNama}
                     </p>
                   )}
+                  {ag.catatanDisposisi && (
+                    <p className="text-xs text-slate-600 dark:text-slate-300">
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">Catatan / Disposisi:</span>{' '}
+                      {ag.catatanDisposisi}
+                    </p>
+                  )}
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
                   <StatusLabel status={ag.prioritas} />

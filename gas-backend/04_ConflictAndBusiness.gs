@@ -89,6 +89,7 @@ function saveAgendaWithValidation_(actor, payload) {
         linkMeeting: payload.linkMeeting || '',
         linkBahan: payload.linkBahan || '',
         prioritas: payload.prioritas || 'Sedang',
+        catatanDisposisi: payload.catatanDisposisi !== undefined ? String(payload.catatanDisposisi || '').trim() : undefined,
         butuhMobil: Boolean(payload.butuhMobil)
       });
       recordAudit_(actor.userId, actor.nama, 'Agenda', 'UPDATE', payload.agendaId, 'Ubah agenda ' + payload.judul);
@@ -215,6 +216,7 @@ function saveAgendaWithValidation_(actor, payload) {
         linkBahan: payload.linkBahan || '',
         prioritas: payload.prioritas || 'Sedang',
         status: payload.status || 'Terjadwal',
+        catatanDisposisi: payload.catatanDisposisi ? String(payload.catatanDisposisi).trim() : '',
         butuhMobil: Boolean(payload.butuhMobil),
         peminjamanMobilId: pinjamMobilId,
         batchMultiHariId: batchId,

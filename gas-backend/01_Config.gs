@@ -61,7 +61,7 @@ var SHEET_SCHEMAS = {
     Drivers: ['driverId', 'nama', 'noWa', 'status']
   },
   DB_OPERATIONAL: {
-    Agenda: ['agendaId', 'tanggal', 'jamMulai', 'jamSelesai', 'judul', 'kategoriId', 'pimpinanId', 'namaPimpinan', 'unitId', 'ruanganId', 'lokasi', 'isVirtual', 'linkMeeting', 'linkBahan', 'prioritas', 'status', 'butuhMobil', 'peminjamanMobilId', 'batchMultiHariId', 'delegasiUnitId', 'delegasiNama', 'notulensi', 'tindakLanjut', 'statusTindakLanjut', 'createdBy', 'createdAt'],
+    Agenda: ['agendaId', 'tanggal', 'jamMulai', 'jamSelesai', 'judul', 'kategoriId', 'pimpinanId', 'namaPimpinan', 'unitId', 'ruanganId', 'lokasi', 'isVirtual', 'linkMeeting', 'linkBahan', 'prioritas', 'status', 'butuhMobil', 'peminjamanMobilId', 'batchMultiHariId', 'delegasiUnitId', 'delegasiNama', 'notulensi', 'tindakLanjut', 'statusTindakLanjut', 'createdBy', 'createdAt', 'catatanDisposisi'],
     PeminjamanAset: ['pinjamId', 'jenisAset', 'asetId', 'namaAset', 'pemohonId', 'namaPemohon', 'noWaPemohon', 'unitId', 'tanggalMulai', 'tanggalSelesai', 'jamMulai', 'jamSelesai', 'tujuan', 'keperluan', 'penumpang', 'driverId', 'namaDriver', 'status', 'approverId', 'catatanApprover', 'kmAwal', 'kmAkhir', 'bbmLiter', 'batchMultiHariId', 'createdAt'],
     PemeliharaanKendaraan: ['maintenanceId', 'kendaraanId', 'namaKendaraan', 'tanggal', 'jenisKegiatan', 'odometerKm', 'literBbm', 'jenisBbm', 'biayaRp', 'bengkelAtauSpbu', 'servisBerikutnyaKm', 'keterangan', 'dicatatOleh', 'createdAt']
   },

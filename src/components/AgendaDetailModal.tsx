@@ -251,6 +251,17 @@ export const AgendaDetailModal: React.FC = () => {
           </div>
         )}
 
+        {!isSekelik && agenda.catatanDisposisi && (
+          <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-4 text-xs dark:border-amber-500/30 dark:bg-amber-950/25">
+            <p className="font-semibold text-amber-900 dark:text-amber-300">
+              Catatan / Disposisi Arahan Pimpinan
+            </p>
+            <p className="mt-1 whitespace-pre-line leading-relaxed text-slate-700 dark:text-slate-200">
+              {agenda.catatanDisposisi}
+            </p>
+          </div>
+        )}
+
         {!isSekelik && (agenda.notulensi || agenda.tindakLanjut) && (
           <div className="space-y-2 rounded-xl border border-[#E5EAF1] p-4 text-xs dark:border-[#1E3557]">
             {agenda.notulensi && (

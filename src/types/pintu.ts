@@ -155,6 +155,7 @@ export interface AgendaItem {
   batchMultiHariId?: string;
   delegasiUnitId?: string;
   delegasiNama?: string;
+  catatanDisposisi?: string;
   notulensi?: string;
   tindakLanjut?: string;
   statusTindakLanjut?: 'Belum' | 'Proses' | 'Selesai';

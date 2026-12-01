@@ -198,6 +198,7 @@ function sanitizeSnapshotForSekelik(snap: PintuDatabaseSnapshot): PintuDatabaseS
         ...a,
         linkMeeting: undefined,
         linkBahan: undefined,
+        catatanDisposisi: undefined,
         notulensi: undefined,
         tindakLanjut: undefined,
         statusTindakLanjut: undefined,

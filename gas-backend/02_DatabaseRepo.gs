@@ -26,8 +26,8 @@ function getSheet_(dbKey, sheetName) {
 
   var ss = openDb_(dbKey);
   var sheet = ss.getSheetByName(sheetName);
+  var schemaCols = SHEET_SCHEMAS[dbKey] && SHEET_SCHEMAS[dbKey][sheetName];
   if (!sheet) {
-    var schemaCols = SHEET_SCHEMAS[dbKey] && SHEET_SCHEMAS[dbKey][sheetName];
     if (schemaCols) {
       sheet = ss.insertSheet(sheetName);
       sheet.appendRow(schemaCols);
@@ -35,6 +35,16 @@ function getSheet_(dbKey, sheetName) {
       sheet.setFrozenRows(1);
     } else {
       throw new Error('Sheet "' + sheetName + '" tidak ditemukan pada ' + dbKey);
+    }
+  } else if (schemaCols) {
+    var curLastCol = sheet.getLastColumn();
+    if (curLastCol < schemaCols.length) {
+      var missingCols = schemaCols.slice(curLastCol);
+      sheet.getRange(1, curLastCol + 1, 1, missingCols.length)
+        .setValues([missingCols])
+        .setFontWeight('bold')
+        .setBackground('#092653')
+        .setFontColor('#FFFFFF');
     }
   }
   _EXEC_SHEET_CACHE_[memKey] = sheet;

@@ -87,6 +87,7 @@ function getBootstrapSnapshot_(actor) {
           return Object.assign({}, a, {
             linkMeeting: '',
             linkBahan: '',
+            catatanDisposisi: '',
             notulensi: '',
             tindakLanjut: '',
             statusTindakLanjut: '',

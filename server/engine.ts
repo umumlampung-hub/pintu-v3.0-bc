@@ -351,6 +351,7 @@ export class PintuEngine {
               ...a,
               linkMeeting: undefined,
               linkBahan: undefined,
+              catatanDisposisi: undefined,
               notulensi: undefined,
               tindakLanjut: undefined,
               statusTindakLanjut: undefined,
@@ -747,6 +748,10 @@ export class PintuEngine {
             linkMeeting: payload.linkMeeting ? String(payload.linkMeeting) : undefined,
             linkBahan: payload.linkBahan ? String(payload.linkBahan) : undefined,
             prioritas: payload.prioritas as AgendaItem['prioritas'],
+            catatanDisposisi:
+              payload.catatanDisposisi !== undefined
+                ? String(payload.catatanDisposisi || '').trim() || undefined
+                : target.catatanDisposisi,
             butuhMobil: Boolean(payload.butuhMobil),
           });
           this.addAudit(user, 'Agenda', 'UPDATE', editingId, `Ubah agenda "${target.judul}"`);
@@ -879,6 +884,7 @@ export class PintuEngine {
             linkBahan: payload.linkBahan ? String(payload.linkBahan) : undefined,
             prioritas: (payload.prioritas as AgendaItem['prioritas']) || 'Sedang',
             status: 'Terjadwal',
+            catatanDisposisi: payload.catatanDisposisi ? String(payload.catatanDisposisi).trim() : undefined,
             butuhMobil: Boolean(payload.butuhMobil),
             peminjamanMobilId: pinjamMobilId,
             batchMultiHariId: batchId,

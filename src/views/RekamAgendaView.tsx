@@ -40,6 +40,7 @@ export const RekamAgendaView: React.FC = () => {
   const [linkMeeting, setLinkMeeting] = useState(editingAgenda?.linkMeeting || '');
   const [linkBahan, setLinkBahan] = useState(editingAgenda?.linkBahan || '');
   const [prioritas, setPrioritas] = useState<AgendaPrioritas>(editingAgenda?.prioritas || 'Sedang');
+  const [catatanDisposisi, setCatatanDisposisi] = useState(editingAgenda?.catatanDisposisi || '');
   const [butuhMobil, setButuhMobil] = useState(editingAgenda?.butuhMobil || false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -221,6 +222,7 @@ export const RekamAgendaView: React.FC = () => {
         linkMeeting,
         linkBahan,
         prioritas,
+        catatanDisposisi: catatanDisposisi.trim(),
         butuhMobil,
         loanDetails: butuhMobil ? loanDraft : undefined,
       });
@@ -472,6 +474,26 @@ export const RekamAgendaView: React.FC = () => {
               className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
             />
           </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor="agenda-catatan-disposisi"
+            className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
+          >
+            Catatan / Disposisi Arahan Pimpinan (Opsional)
+          </label>
+          <textarea
+            id="agenda-catatan-disposisi"
+            rows={3}
+            value={catatanDisposisi}
+            onChange={(e) => setCatatanDisposisi(e.target.value)}
+            placeholder="Contoh: Mohon menyiapkan bahan paparan realisasi APBN dan dikoordinasikan bersama unit terkait sesuai arahan pimpinan..."
+            className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:focus:border-pintu-accent"
+          />
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Catatan tambahan dari sekretaris atau arahan pimpinan ini hanya ditampilkan untuk pengguna internal.
+          </p>
         </div>
 
         {!editingAgenda && (

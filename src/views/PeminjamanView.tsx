@@ -9,7 +9,6 @@ import {
   Plus,
   Trash2,
   Users,
-  Wrench,
 } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { usePintu } from '../context/PintuContext';
@@ -38,7 +37,7 @@ export const PeminjamanView: React.FC = () => {
   const { snapshot, currentUser, performAction, notify } = usePintu();
   const today = getTodayWib();
 
-  const [subTab, setSubTab] = useState<'permohonan' | 'ketersediaan' | 'pemeliharaan' | 'kelola'>('permohonan');
+  const [subTab, setSubTab] = useState<'permohonan' | 'ketersediaan' | 'pemeliharaan'>('permohonan');
   const [page, setPage] = useState(1);
   const [formOpen, setFormOpen] = useState(false);
   const [approvalTarget, setApprovalTarget] = useState<PeminjamanAset | null>(null);
@@ -62,10 +61,6 @@ export const PeminjamanView: React.FC = () => {
   const [kmAkhir, setKmAkhir] = useState<number>(0);
   const [bbmLiter, setBbmLiter] = useState<number>(0);
 
-  // Add Master Driver / Vehicle quick forms
-  const [newDriverName, setNewDriverName] = useState('');
-  const [newDriverWa, setNewDriverWa] = useState('');
-
   // Pemeliharaan Kendaraan dan BBM (khusus Admin & Pelaksana TURT)
   const [mntFilterKendaraan, setMntFilterKendaraan] = useState<string>('ALL');
   const [mntFilterJenis, setMntFilterJenis] = useState<string>('ALL');
@@ -86,7 +81,7 @@ export const PeminjamanView: React.FC = () => {
 
   const canManageTurt = hasRole(currentUser, 'Admin', 'Pelaksana TURT');
   const activeSubTab =
-    !canManageTurt && (subTab === 'kelola' || subTab === 'pemeliharaan') ? 'permohonan' : subTab;
+    !canManageTurt && subTab === 'pemeliharaan' ? 'permohonan' : subTab;
   const canApprove = canApproveTransactions(currentUser);
   const canRequest = hasRole(
     currentUser,
@@ -172,28 +167,6 @@ export const PeminjamanView: React.FC = () => {
       notify('error', err instanceof Error ? err.message : 'Gagal memperbarui peminjaman.');
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleAddDriver = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await performAction('saveMasterRecord', {
-        collection: 'drivers',
-        op: 'add',
-        idField: 'driverId',
-        record: {
-          driverId: `DRV-${Date.now()}`,
-          nama: newDriverName,
-          noWa: newDriverWa,
-          status: 'Siaga',
-        },
-      });
-      setNewDriverName('');
-      setNewDriverWa('');
-      notify('success', 'Data driver berhasil ditambahkan.');
-    } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Gagal menambah driver.');
     }
   };
 
@@ -396,10 +369,7 @@ export const PeminjamanView: React.FC = () => {
           { id: 'permohonan' as const, label: 'Daftar Permohonan & Approval' },
           { id: 'ketersediaan' as const, label: 'Status Ketersediaan Armada & Alat' },
           ...(canManageTurt
-            ? [
-                { id: 'pemeliharaan' as const, label: 'Pemeliharaan Kendaraan dan BBM' },
-                { id: 'kelola' as const, label: 'Kelola Driver, Mobil & Peralatan' },
-              ]
+            ? [{ id: 'pemeliharaan' as const, label: 'Pemeliharaan Kendaraan dan BBM' }]
             : []),
         ].map((t) => (
           <button
@@ -511,20 +481,39 @@ export const PeminjamanView: React.FC = () => {
               Armada Kendaraan Dinas
             </h2>
             <div className="space-y-2.5">
-              {snapshot.kendaraan.map((k) => (
-                <div
-                  key={k.kendaraanId}
-                  className="flex items-center justify-between rounded-lg border border-[#E5EAF1] p-3 text-xs dark:border-[#1E3557]"
-                >
-                  <div>
-                    <p className="font-semibold text-slate-900 dark:text-white">{k.merkJenis}</p>
-                    <p className="font-mono-tabular text-slate-500 dark:text-slate-400">
-                      {k.nopol} · Kapasitas {k.kapasitas} orang · {k.konsumsiBbmKmPerLiter} km/L
-                    </p>
+              {snapshot.kendaraan.map((k) => {
+                const activeLoan = snapshot.peminjaman.find(
+                  (ln) =>
+                    ln.jenisAset === 'Kendaraan' &&
+                    ln.asetId === k.kendaraanId &&
+                    (ln.status === 'Digunakan' || ln.status === 'Disetujui'),
+                );
+                const resolvedStatus =
+                  k.status === 'Perawatan'
+                    ? 'Perawatan'
+                    : k.status === 'Digunakan' || Boolean(activeLoan)
+                      ? 'Digunakan'
+                      : 'Tersedia';
+                return (
+                  <div
+                    key={k.kendaraanId}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-[#E5EAF1] p-3 text-xs dark:border-[#1E3557]"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 dark:text-white">{k.merkJenis}</p>
+                      <p className="font-mono-tabular text-slate-500 dark:text-slate-400">
+                        {k.nopol} · Kapasitas {k.kapasitas} orang · {k.konsumsiBbmKmPerLiter} km/L
+                      </p>
+                      {resolvedStatus === 'Digunakan' && activeLoan && (
+                        <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-blue-300">
+                          Pemohon: {activeLoan.namaPemohon} · {activeLoan.tujuan}
+                        </p>
+                      )}
+                    </div>
+                    <StatusLabel status={resolvedStatus} />
                   </div>
-                  <StatusLabel status={k.status} />
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -534,21 +523,84 @@ export const PeminjamanView: React.FC = () => {
               Peralatan Elektronik
             </h2>
             <div className="space-y-2.5">
-              {snapshot.peralatan.map((a) => (
-                <div
-                  key={a.alatId}
-                  className="flex items-center justify-between rounded-lg border border-[#E5EAF1] p-3 text-xs dark:border-[#1E3557]"
-                >
-                  <div>
-                    <p className="font-semibold text-slate-900 dark:text-white">{a.namaAlat}</p>
-                    <p className="text-slate-500 dark:text-slate-400">
-                      {a.kode} · Kategori: {a.kategori} · Kondisi: {a.kondisi}
-                    </p>
+              {snapshot.peralatan.map((a) => {
+                const activeEqLoan = snapshot.peminjaman.find(
+                  (ln) =>
+                    ln.jenisAset === 'Peralatan' &&
+                    ln.asetId === a.alatId &&
+                    (ln.status === 'Digunakan' || ln.status === 'Disetujui'),
+                );
+                const resolvedEqStatus =
+                  a.status === 'Dipinjam' || Boolean(activeEqLoan) ? 'Dipinjam' : 'Tersedia';
+                return (
+                  <div
+                    key={a.alatId}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-[#E5EAF1] p-3 text-xs dark:border-[#1E3557]"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 dark:text-white">{a.namaAlat}</p>
+                      <p className="text-slate-500 dark:text-slate-400">
+                        {a.kode} · Kategori: {a.kategori} · Kondisi: {a.kondisi}
+                      </p>
+                    </div>
+                    <StatusLabel status={resolvedEqStatus} />
                   </div>
-                  <StatusLabel status={a.status} />
-                </div>
-              ))}
+                );
+              })}
             </div>
+          </div>
+
+          <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 lg:col-span-2 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
+                <Users className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
+                Data Driver / Pengemudi Dinas
+              </h2>
+              <span className="font-mono-tabular text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                {snapshot.drivers.length} Driver
+              </span>
+            </div>
+            {snapshot.drivers.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-[#E5EAF1] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                Belum ada data driver tercatat. Pengelolaan data driver tersedia di menu Pengaturan → Kendaraan, Alat &amp; Driver.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {snapshot.drivers.map((d) => {
+                  const activeDrvLoan = snapshot.peminjaman.find(
+                    (ln) =>
+                      ln.jenisAset === 'Kendaraan' &&
+                      ln.driverId === d.driverId &&
+                      (ln.status === 'Digunakan' || ln.status === 'Disetujui'),
+                  );
+                  const resolvedDriverStatus =
+                    d.status === 'Izin'
+                      ? 'Izin'
+                      : d.status === 'Bertugas' || Boolean(activeDrvLoan)
+                        ? 'Bertugas'
+                        : 'Siaga';
+                  return (
+                    <div
+                      key={d.driverId}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-[#E5EAF1] p-3 text-xs dark:border-[#1E3557]"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-slate-900 dark:text-white">{d.nama}</p>
+                        <p className="font-mono-tabular text-slate-500 dark:text-slate-400">
+                          WA: {d.noWa || '-'}
+                        </p>
+                        {resolvedDriverStatus === 'Bertugas' && activeDrvLoan && (
+                          <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-blue-300">
+                            Tugas: {activeDrvLoan.namaAset} · {activeDrvLoan.tujuan}
+                          </p>
+                        )}
+                      </div>
+                      <StatusLabel status={resolvedDriverStatus} />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -819,69 +871,6 @@ export const PeminjamanView: React.FC = () => {
               totalItems={filteredMaintenance.length}
               onPageChange={setMntPage}
             />
-          </div>
-        </div>
-      )}
-
-      {activeSubTab === 'kelola' && canManageTurt && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-            <h2 className="mb-3 flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
-              <Users className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
-              Daftar Driver Operasional
-            </h2>
-            <div className="space-y-2 text-xs">
-              {snapshot.drivers.map((d) => (
-                <div
-                  key={d.driverId}
-                  className="flex items-center justify-between rounded-lg border border-[#E5EAF1] p-2.5 dark:border-[#1E3557]"
-                >
-                  <div>
-                    <p className="font-semibold text-slate-900 dark:text-white">{d.nama}</p>
-                    <p className="font-mono-tabular text-slate-500 dark:text-slate-400">WA: {d.noWa}</p>
-                  </div>
-                  <StatusLabel status={d.status} />
-                </div>
-              ))}
-            </div>
-            <form onSubmit={handleAddDriver} className="mt-4 space-y-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
-              <p className="text-xs font-semibold text-slate-900 dark:text-white">Tambah Driver Baru</p>
-              <div className="flex flex-wrap gap-2">
-                <input
-                  type="text"
-                  required
-                  value={newDriverName}
-                  onChange={(e) => setNewDriverName(e.target.value)}
-                  placeholder="Nama Driver"
-                  className="flex-1 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-                />
-                <input
-                  type="text"
-                  required
-                  value={newDriverWa}
-                  onChange={(e) => setNewDriverWa(e.target.value)}
-                  placeholder="No. WA (628xxx)"
-                  className="w-36 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-                />
-                <button
-                  type="submit"
-                  className="rounded-lg bg-pintu-primary px-3 py-1.5 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
-                >
-                  Simpan
-                </button>
-              </div>
-            </form>
-          </div>
-
-          <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-            <h2 className="mb-2 flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
-              <Wrench className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
-              Ringkasan Pengelolaan Armada & Peralatan
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Penambahan armada kendaraan dan inventaris peralatan elektronik baru tersedia lengkap di menu{' '}
-              <strong>Pengaturan → Kendaraan, Peralatan & Driver</strong>.
-            </p>
           </div>
         </div>
       )}

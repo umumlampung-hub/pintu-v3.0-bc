@@ -1087,12 +1087,41 @@ export class PintuEngine {
           const drv = this.state.snapshot.drivers.find((d) => d.driverId === updates.driverId);
           if (drv) {
             loan.namaDriver = drv.nama;
-            if (loan.status === 'Digunakan') drv.status = 'Bertugas';
           }
         }
-        if (loan.status === 'Selesai' && loan.driverId) {
+        if (loan.jenisAset === 'Kendaraan' && loan.asetId) {
+          const veh = this.state.snapshot.kendaraan.find((k) => k.kendaraanId === loan.asetId);
+          if (veh && veh.status !== 'Perawatan') {
+            const hasActiveVeh = this.state.snapshot.peminjaman.some(
+              (ln) =>
+                ln.jenisAset === 'Kendaraan' &&
+                ln.asetId === loan.asetId &&
+                (ln.status === 'Disetujui' || ln.status === 'Digunakan'),
+            );
+            veh.status = hasActiveVeh ? 'Digunakan' : 'Tersedia';
+          }
+        } else if (loan.jenisAset === 'Peralatan' && loan.asetId) {
+          const eq = this.state.snapshot.peralatan.find((a) => a.alatId === loan.asetId);
+          if (eq) {
+            const hasActiveEq = this.state.snapshot.peminjaman.some(
+              (ln) =>
+                ln.jenisAset === 'Peralatan' &&
+                ln.asetId === loan.asetId &&
+                (ln.status === 'Disetujui' || ln.status === 'Digunakan'),
+            );
+            eq.status = hasActiveEq ? 'Dipinjam' : 'Tersedia';
+          }
+        }
+        if (loan.driverId) {
           const drv = this.state.snapshot.drivers.find((d) => d.driverId === loan.driverId);
-          if (drv) drv.status = 'Siaga';
+          if (drv && drv.status !== 'Izin') {
+            const hasActiveDrv = this.state.snapshot.peminjaman.some(
+              (ln) =>
+                ln.driverId === loan.driverId &&
+                (ln.status === 'Disetujui' || ln.status === 'Digunakan'),
+            );
+            drv.status = hasActiveDrv ? 'Bertugas' : 'Siaga';
+          }
         }
         this.addNotification(
           ['Pegawai', 'Pelaksana TURT'],

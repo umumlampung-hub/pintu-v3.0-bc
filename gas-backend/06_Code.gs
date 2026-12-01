@@ -289,17 +289,58 @@ function doPost(e) {
           for (var di = 0; di < driversList.length; di++) {
             if (String(driversList[di].driverId) === String(loanUpdates.driverId)) {
               loanUpdates.namaDriver = driversList[di].nama;
-              if (loanUpdates.status === 'Digunakan') {
-                updateRecordById_('DB_CORE', 'Drivers', 'driverId', driversList[di].driverId, { status: 'Bertugas' });
-              }
               break;
             }
           }
         }
         var loanUpd = updateRecordById_('DB_OPERATIONAL', 'PeminjamanAset', 'pinjamId', payload.pinjamId, loanUpdates);
-        if (loanUpd.status === 'Selesai' && loanUpd.driverId) {
+        var allLoansAfter = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
+
+        if (loanUpd.jenisAset === 'Kendaraan' && loanUpd.asetId) {
           try {
-            updateRecordById_('DB_CORE', 'Drivers', 'driverId', loanUpd.driverId, { status: 'Siaga' });
+            var hasActiveVeh = allLoansAfter.some(function (ln) {
+              return ln.jenisAset === 'Kendaraan' &&
+                String(ln.asetId) === String(loanUpd.asetId) &&
+                (ln.status === 'Disetujui' || ln.status === 'Digunakan');
+            });
+            var curVehList = readTable_('DB_CORE', 'Kendaraan');
+            for (var kvi = 0; kvi < curVehList.length; kvi++) {
+              if (String(curVehList[kvi].kendaraanId) === String(loanUpd.asetId) && curVehList[kvi].status !== 'Perawatan') {
+                var targetVehStatus = hasActiveVeh ? 'Digunakan' : 'Tersedia';
+                if (curVehList[kvi].status !== targetVehStatus) {
+                  updateRecordById_('DB_CORE', 'Kendaraan', 'kendaraanId', curVehList[kvi].kendaraanId, { status: targetVehStatus });
+                }
+                break;
+              }
+            }
+          } catch (eVeh) {}
+        } else if (loanUpd.jenisAset === 'Peralatan' && loanUpd.asetId) {
+          try {
+            var hasActiveEq = allLoansAfter.some(function (ln) {
+              return ln.jenisAset === 'Peralatan' &&
+                String(ln.asetId) === String(loanUpd.asetId) &&
+                (ln.status === 'Disetujui' || ln.status === 'Digunakan');
+            });
+            updateRecordById_('DB_CORE', 'Peralatan', 'alatId', loanUpd.asetId, { status: hasActiveEq ? 'Dipinjam' : 'Tersedia' });
+          } catch (eEq) {}
+        }
+
+        if (loanUpd.driverId) {
+          try {
+            var hasActiveDrv = allLoansAfter.some(function (ln) {
+              return String(ln.driverId || '') === String(loanUpd.driverId) &&
+                (ln.status === 'Disetujui' || ln.status === 'Digunakan');
+            });
+            var curDrvList = readTable_('DB_CORE', 'Drivers');
+            for (var dri = 0; dri < curDrvList.length; dri++) {
+              if (String(curDrvList[dri].driverId) === String(loanUpd.driverId) && curDrvList[dri].status !== 'Izin') {
+                var targetDrvStatus = hasActiveDrv ? 'Bertugas' : 'Siaga';
+                if (curDrvList[dri].status !== targetDrvStatus) {
+                  updateRecordById_('DB_CORE', 'Drivers', 'driverId', curDrvList[dri].driverId, { status: targetDrvStatus });
+                }
+                break;
+              }
+            }
           } catch (eDrv) {}
         }
         createNotification_(['Pegawai', 'Pelaksana TURT'], loanUpd.pemohonId, 'Pembaruan Peminjaman: ' + loanUpd.status, loanUpd.namaAset + ' kini berstatus ' + loanUpd.status + '.', 'peminjaman', loanUpd.pinjamId);

@@ -523,11 +523,51 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const pinjamId = String(payload.pinjamId || '');
           const updates = (payload.updates || {}) as Partial<PintuDatabaseSnapshot['peminjaman'][number]>;
           const updated = result && typeof result === 'object' ? (result as PintuDatabaseSnapshot['peminjaman'][number]) : null;
+          const nextPeminjaman = prev.peminjaman.map((p) =>
+            p.pinjamId === pinjamId ? { ...p, ...updates, ...(updated || {}) } : p,
+          );
+          const changedLoan = nextPeminjaman.find((p) => p.pinjamId === pinjamId);
+          const nextKendaraan = changedLoan?.jenisAset === 'Kendaraan'
+            ? prev.kendaraan.map((k) => {
+                if (k.kendaraanId !== changedLoan.asetId || k.status === 'Perawatan') return k;
+                const active = nextPeminjaman.some(
+                  (ln) =>
+                    ln.jenisAset === 'Kendaraan' &&
+                    ln.asetId === k.kendaraanId &&
+                    (ln.status === 'Disetujui' || ln.status === 'Digunakan'),
+                );
+                return { ...k, status: active ? ('Digunakan' as const) : ('Tersedia' as const) };
+              })
+            : prev.kendaraan;
+          const nextPeralatan = changedLoan?.jenisAset === 'Peralatan'
+            ? prev.peralatan.map((a) => {
+                if (a.alatId !== changedLoan.asetId) return a;
+                const active = nextPeminjaman.some(
+                  (ln) =>
+                    ln.jenisAset === 'Peralatan' &&
+                    ln.asetId === a.alatId &&
+                    (ln.status === 'Disetujui' || ln.status === 'Digunakan'),
+                );
+                return { ...a, status: active ? ('Dipinjam' as const) : ('Tersedia' as const) };
+              })
+            : prev.peralatan;
+          const nextDrivers = changedLoan?.driverId
+            ? prev.drivers.map((d) => {
+                if (d.driverId !== changedLoan.driverId || d.status === 'Izin') return d;
+                const active = nextPeminjaman.some(
+                  (ln) =>
+                    ln.driverId === d.driverId &&
+                    (ln.status === 'Disetujui' || ln.status === 'Digunakan'),
+                );
+                return { ...d, status: active ? ('Bertugas' as const) : ('Siaga' as const) };
+              })
+            : prev.drivers;
           return {
             ...prev,
-            peminjaman: prev.peminjaman.map((p) =>
-              p.pinjamId === pinjamId ? { ...p, ...updates, ...(updated || {}) } : p,
-            ),
+            peminjaman: nextPeminjaman,
+            kendaraan: nextKendaraan,
+            peralatan: nextPeralatan,
+            drivers: nextDrivers,
             lastSyncedAt: nowIso,
           };
         }

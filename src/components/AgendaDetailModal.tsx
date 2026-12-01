@@ -18,7 +18,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
-import { formatTanggalIndo } from '../utils/formatters';
+import { formatTanggalIndo, safeExternalUrl } from '../utils/formatters';
 import { canManageAgendaFlags, hasRole, isSekelikGuest } from '../utils/rbac';
 import { ModalShell, StatusLabel } from './CommonUI';
 
@@ -200,13 +200,13 @@ export const AgendaDetailModal: React.FC = () => {
           </div>
         </div>
 
-        {!isSekelik && (agenda.linkMeeting || agenda.linkBahan) && (
+        {!isSekelik && (safeExternalUrl(agenda.linkMeeting) || safeExternalUrl(agenda.linkBahan)) && (
           <div className="flex flex-wrap gap-2.5">
-            {agenda.linkMeeting && (
+            {safeExternalUrl(agenda.linkMeeting) && (
               <a
-                href={agenda.linkMeeting}
+                href={safeExternalUrl(agenda.linkMeeting)}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
               >
                 <Video className="h-4 w-4" />
@@ -214,11 +214,11 @@ export const AgendaDetailModal: React.FC = () => {
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             )}
-            {agenda.linkBahan && (
+            {safeExternalUrl(agenda.linkBahan) && (
               <a
-                href={agenda.linkBahan}
+                href={safeExternalUrl(agenda.linkBahan)}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 rounded-lg border border-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-ink hover:bg-slate-50 dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-slate-800"
               >
                 <FileText className="h-4 w-4" />

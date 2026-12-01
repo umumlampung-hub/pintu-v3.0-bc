@@ -67,6 +67,7 @@ interface PintuContextValue {
   refreshData: (silent?: boolean) => Promise<void>;
   performAction: <T = unknown>(action: string, payload?: Record<string, unknown>, forceLocal?: boolean) => Promise<T>;
   loginUser: (username: string, password: string, role?: UserRole) => Promise<void>;
+  claimInitialAdmin: (password: string, username?: string) => Promise<void>;
   switchUserRole: (role: UserRole) => Promise<void>;
   logoutUser: () => void;
   notify: (type: ToastMessage['type'], text: string) => void;
@@ -76,8 +77,6 @@ interface PintuContextValue {
 
 const PintuContext = createContext<PintuContextValue | null>(null);
 
-const STORAGE_TOKEN_KEY = 'pintu_session_token_v3';
-const STORAGE_USER_KEY = 'pintu_session_user_v3';
 const STORAGE_THEME_KEY = 'pintu_theme_v3';
 const STORAGE_COLOR_THEME_KEY = 'pintu_color_theme_v3';
 
@@ -173,6 +172,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     ketidakhadiran: arr(data.ketidakhadiran),
     penunjukanPlh: arr(data.penunjukanPlh),
     pengajuanLembur: arr(data.pengajuanLembur),
+    dataPegawai: arr(data.dataPegawai),
     rumahDinas: arr(data.rumahDinas),
     hunianRumdin: arr(data.hunianRumdin),
     users: arr(data.users),
@@ -213,6 +213,7 @@ function sanitizeSnapshotForSekelik(snap: PintuDatabaseSnapshot): PintuDatabaseS
     ketidakhadiran: [],
     penunjukanPlh: [],
     pengajuanLembur: [],
+    dataPegawai: [],
     rumahDinas: [],
     hunianRumdin: [],
     users: [],
@@ -223,42 +224,19 @@ function sanitizeSnapshotForSekelik(snap: PintuDatabaseSnapshot): PintuDatabaseS
 }
 
 export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [token, setToken] = useState<string | null>(() => {
+  const [token, setToken] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const [snapshot, setSnapshot] = useState<PintuDatabaseSnapshot>(() => sanitizeSnapshotForSekelik(createKanwilSeedData()));
+
+  useEffect(() => {
     try {
-      return localStorage.getItem(STORAGE_TOKEN_KEY);
+      localStorage.removeItem('pintu_session_token_v3');
+      localStorage.removeItem('pintu_session_user_v3');
+      localStorage.removeItem('pintu_offline_cache_v3');
     } catch {
-      return null;
+      // ignore storage cleanup errors
     }
-  });
-  const [currentUser, setCurrentUser] = useState<UserAccount | null>(() => {
-    try {
-      const storedToken = localStorage.getItem(STORAGE_TOKEN_KEY);
-      if (!storedToken) {
-        localStorage.removeItem(STORAGE_USER_KEY);
-        return null;
-      }
-      const raw = localStorage.getItem(STORAGE_USER_KEY);
-      const normalized = raw ? normalizeUserAccount(JSON.parse(raw)) : null;
-      if (!normalized) {
-        localStorage.removeItem(STORAGE_USER_KEY);
-      }
-      return normalized;
-    } catch {
-      return null;
-    }
-  });
-  const [snapshot, setSnapshot] = useState<PintuDatabaseSnapshot>(() => {
-    const seed = createKanwilSeedData();
-    let storedUser: UserAccount | null = null;
-    try {
-      const storedToken = localStorage.getItem(STORAGE_TOKEN_KEY);
-      const raw = storedToken ? localStorage.getItem(STORAGE_USER_KEY) : null;
-      storedUser = raw ? normalizeUserAccount(JSON.parse(raw)) : null;
-    } catch {
-      storedUser = null;
-    }
-    return isSekelikGuest(storedUser) ? sanitizeSnapshotForSekelik(seed) : seed;
-  });
+  }, []);
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [activeMenu, setActiveMenuState] = useState<MenuId>('dashboard');
@@ -373,14 +351,8 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const bootstrapInFlightRef = React.useRef<Promise<void> | null>(null);
   const bgSyncTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const persistOfflineCache = useCallback((data: PintuDatabaseSnapshot) => {
-    setTimeout(() => {
-      try {
-        localStorage.setItem('pintu_offline_cache_v3', JSON.stringify(data));
-      } catch {
-        // ignore quota/storage errors
-      }
-    }, 0);
+  const persistOfflineCache = useCallback((_data: PintuDatabaseSnapshot) => {
+    // Sengaja tidak menyimpan snapshot internal/sensitif ke localStorage agar aman di perangkat bersama
   }, []);
 
   const applyMutationToSnapshot = useCallback(
@@ -652,6 +624,60 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             lastSyncedAt: nowIso,
           };
         }
+        case 'savePegawaiBatch': {
+          const resObj = result && typeof result === 'object' ? (result as { items?: NonNullable<PintuDatabaseSnapshot['dataPegawai']> }) : null;
+          if (resObj && Array.isArray(resObj.items)) {
+            return { ...prev, dataPegawai: resObj.items, lastSyncedAt: nowIso };
+          }
+          const incoming = Array.isArray(payload.items) ? (payload.items as Array<Record<string, unknown>>) : [];
+          const current = [...(prev.dataPegawai || [])];
+          incoming.forEach((row, idx) => {
+            const nip = String(row.nip || '').trim();
+            const nama = String(row.nama || '').trim();
+            if (!nip || !nama) return;
+            const existingIdx = current.findIndex((p) => String(p.nip).trim() === nip);
+            const record = {
+              pegawaiId: existingIdx !== -1 ? current[existingIdx].pegawaiId : `PGW-${Date.now()}-${idx}`,
+              nama,
+              nip,
+              tanggalLahir: String(row.tanggalLahir || '').trim(),
+              pangkatGol: String(row.pangkatGol || '').trim(),
+              unitId: String(row.unitId || '').trim(),
+              unitKerja: String(row.unitKerja || '').trim(),
+              pendidikanTerakhir: String(row.pendidikanTerakhir || '').trim(),
+              eselon: String(row.eselon || 'Non-Eselon').trim(),
+              jabatan: String(row.jabatan || '').trim(),
+              createdAt: existingIdx !== -1 ? current[existingIdx].createdAt : nowIso,
+              updatedAt: nowIso,
+            };
+            if (existingIdx !== -1) current[existingIdx] = record;
+            else current.push(record);
+          });
+          return { ...prev, dataPegawai: current, lastSyncedAt: nowIso };
+        }
+        case 'updatePegawai': {
+          const pegawaiId = String(payload.pegawaiId || '');
+          const updated =
+            result && typeof result === 'object'
+              ? (result as NonNullable<PintuDatabaseSnapshot['dataPegawai']>[number])
+              : null;
+          const updates = (payload.updates || {}) as Record<string, unknown>;
+          return {
+            ...prev,
+            dataPegawai: (prev.dataPegawai || []).map((p) =>
+              p.pegawaiId === pegawaiId ? { ...p, ...updates, ...(updated || {}) } : p,
+            ),
+            lastSyncedAt: nowIso,
+          };
+        }
+        case 'deletePegawai': {
+          const pegawaiId = String(payload.pegawaiId || '');
+          return {
+            ...prev,
+            dataPegawai: (prev.dataPegawai || []).filter((p) => p.pegawaiId !== pegawaiId),
+            lastSyncedAt: nowIso,
+          };
+        }
         case 'saveMasterRecord': {
           const collection = String(payload.collection || '') as keyof Pick<
             PintuDatabaseSnapshot,
@@ -722,30 +748,24 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       const run = (async () => {
         try {
-          const activeToken = token || localStorage.getItem(STORAGE_TOKEN_KEY);
-          const rawData = await callPintuApi<PintuDatabaseSnapshot>('bootstrap', {}, activeToken);
+          const rawData = await callPintuApi<PintuDatabaseSnapshot>('bootstrap', {}, token);
           const data = normalizeSnapshot(rawData);
           let resolvedUser = currentUser;
-          if (activeToken && data.sessionValid === false) {
-            localStorage.removeItem(STORAGE_TOKEN_KEY);
-            localStorage.removeItem(STORAGE_USER_KEY);
-            localStorage.removeItem('pintu_offline_cache_v3');
-            setToken(null);
-            setCurrentUser(null);
-            setActiveMenuState('dashboard');
-            setAuthModalMode('login');
-            resolvedUser = null;
-            notify('info', 'Sesi login Anda telah berakhir atau tidak valid di server. Silakan login kembali.');
-          } else if (activeToken && data.sessionValid === true && data.sessionUser) {
+          if (data.sessionValid === true && data.sessionUser) {
             setCurrentUser(data.sessionUser);
-            localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(data.sessionUser));
             resolvedUser = data.sessionUser;
-          } else if (!activeToken) {
+          } else {
+            if (token || currentUser) {
+              setToken(null);
+              setCurrentUser(null);
+              setActiveMenuState('dashboard');
+              setAuthModalMode('login');
+              notify('info', 'Sesi login Anda telah berakhir atau tidak valid di server. Silakan login kembali.');
+            }
             resolvedUser = null;
           }
           const finalSnapshot = isSekelikGuest(resolvedUser) ? sanitizeSnapshotForSekelik(data) : data;
           setSnapshot(finalSnapshot);
-          persistOfflineCache(finalSnapshot);
           try {
             if (data.config?.warnaUtama && data.config?.warnaAksen) {
               localStorage.setItem(
@@ -763,15 +783,6 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             // ignore quota/storage errors
           }
         } catch (err) {
-          try {
-            const cached = localStorage.getItem('pintu_offline_cache_v3');
-            if (cached) {
-              const parsed = normalizeSnapshot(JSON.parse(cached));
-              setSnapshot(isSekelikGuest(currentUser) ? sanitizeSnapshotForSekelik(parsed) : parsed);
-            }
-          } catch {
-            // ignore
-          }
           if (!silent) {
             notify('error', err instanceof Error ? err.message : 'Gagal menyinkronkan data.');
           }
@@ -785,7 +796,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       bootstrapInFlightRef.current = run;
       return run;
     },
-    [token, notify, persistOfflineCache],
+    [token, currentUser, notify],
   );
 
   const scheduleBackgroundRefresh = useCallback(
@@ -823,7 +834,6 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const performAction = useCallback(
     async <T = unknown>(action: string, payload: Record<string, unknown> = {}, forceLocal = false): Promise<T> => {
-      const activeToken = token || localStorage.getItem(STORAGE_TOKEN_KEY);
       const effectivePayload = (() => {
         if (action !== 'saveMasterRecord') return payload;
         const collection = String(payload.collection || '');
@@ -836,7 +846,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       })();
       try {
-        const result = await callPintuApi<T>(action, effectivePayload, activeToken, forceLocal);
+        const result = await callPintuApi<T>(action, effectivePayload, token, forceLocal);
 
         setSnapshot((prev) => {
           const next = applyMutationToSnapshot(prev, action, effectivePayload, result);
@@ -850,21 +860,11 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const updatedUsr = normalizeUserAccount(result);
           if (updatedUsr) {
             setCurrentUser(updatedUsr);
-            try {
-              localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(updatedUsr));
-            } catch {
-              // ignore
-            }
           }
         } else if (action === 'manageUser' && String(payload.mode || '') === 'update' && currentUser?.userId === String(payload.userId || '')) {
           const updatedSelf = normalizeUserAccount(result);
           if (updatedSelf) {
             setCurrentUser(updatedSelf);
-            try {
-              localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(updatedSelf));
-            } catch {
-              // ignore
-            }
           }
         }
 
@@ -895,17 +895,15 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ) {
           setToken(null);
           setCurrentUser(null);
-          localStorage.removeItem(STORAGE_TOKEN_KEY);
-          localStorage.removeItem(STORAGE_USER_KEY);
           setAuthModalMode('login');
-          if (activeToken) {
+          if (token || currentUser) {
             throw new Error('Sesi login Anda telah berakhir atau tidak valid di server. Silakan login kembali.');
           }
         }
         throw err;
       }
     },
-    [token, currentUser?.userId, applyMutationToSnapshot, persistOfflineCache, scheduleBackgroundRefresh],
+    [token, currentUser, applyMutationToSnapshot, persistOfflineCache, scheduleBackgroundRefresh],
   );
 
   const loginUser = useCallback(
@@ -921,53 +919,68 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       setToken(res.token);
       setCurrentUser(normalizedUser);
-      localStorage.setItem(STORAGE_TOKEN_KEY, res.token);
-      localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(normalizedUser));
       setAuthModalMode(null);
       notify('success', `Selamat datang, ${normalizedUser.nama} (${normalizedUser.roles.join(', ')})`);
     },
     [notify],
   );
 
+  const claimInitialAdmin = useCallback(
+    async (password: string, username?: string) => {
+      const res = await callPintuApi<{ token: string; user: UserAccount }>('claimInitialAdmin', {
+        password,
+        username: username || undefined,
+      });
+      const normalizedUser = normalizeUserAccount(res.user);
+      if (!normalizedUser) {
+        throw new Error('Data akun Admin tidak valid.');
+      }
+      setToken(res.token);
+      setCurrentUser(normalizedUser);
+      setAuthModalMode(null);
+      notify('success', `Aktivasi Admin berhasil. Selamat datang, ${normalizedUser.nama}.`);
+    },
+    [notify],
+  );
+
   const switchUserRole = useCallback(
     async (role: UserRole) => {
-      const activeToken = token || localStorage.getItem(STORAGE_TOKEN_KEY);
-      if (!activeToken) {
+      if (!currentUser && !token) {
         throw new Error('Silakan login terlebih dahulu.');
       }
       const res = await callPintuApi<{ token: string; user: UserAccount }>(
         'switchRole',
         { role },
-        activeToken,
+        token,
       );
       const normalizedUser = normalizeUserAccount(res.user);
       if (!normalizedUser) {
         throw new Error('Data peran pengguna tidak valid.');
       }
-      localStorage.setItem(STORAGE_TOKEN_KEY, res.token);
-      localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(normalizedUser));
       setToken(res.token);
       setCurrentUser(normalizedUser);
       setActiveMenuState((prevMenu) => (canAccessMenu(normalizedUser, prevMenu) ? prevMenu : 'dashboard'));
       notify('success', `Peran aktif beralih ke ${normalizedUser.roles.join(', ')}.`);
     },
-    [token, notify],
+    [token, currentUser, notify],
   );
 
   const logoutUser = useCallback(() => {
+    const activeTok = token;
     setToken(null);
     setCurrentUser(null);
-    localStorage.removeItem(STORAGE_TOKEN_KEY);
-    localStorage.removeItem(STORAGE_USER_KEY);
-    localStorage.removeItem('pintu_offline_cache_v3');
     setSnapshot((prev) => sanitizeSnapshotForSekelik(prev));
     setActiveMenuState('dashboard');
     setAuthModalMode(null);
     notify('info', 'Anda telah keluar. Kembali ke mode tamu Sekelik.');
-    callPintuApi<PintuDatabaseSnapshot>('bootstrap', {}, null)
-      .then((snap) => setSnapshot(sanitizeSnapshotForSekelik(normalizeSnapshot(snap))))
-      .catch(() => {});
-  }, [notify]);
+    callPintuApi('logout', {}, activeTok)
+      .catch(() => {})
+      .finally(() => {
+        callPintuApi<PintuDatabaseSnapshot>('bootstrap', {}, null)
+          .then((snap) => setSnapshot(sanitizeSnapshotForSekelik(normalizeSnapshot(snap))))
+          .catch(() => {});
+      });
+  }, [token, notify]);
 
   return (
     <PintuContext.Provider
@@ -1000,6 +1013,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         refreshData,
         performAction,
         loginUser,
+        claimInitialAdmin,
         switchUserRole,
         logoutUser,
         notify,

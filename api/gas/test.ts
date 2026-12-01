@@ -16,13 +16,26 @@ export default async function handler(req: VercelReq, res: VercelRes) {
 
   try {
     const url = String(req.body?.gasWebAppUrl || '').trim();
-    if (!url || !url.startsWith('https://script.google.com/')) {
+    let parsedUrl: URL | null = null;
+    try {
+      parsedUrl = new URL(url);
+    } catch {
+      parsedUrl = null;
+    }
+    if (
+      !parsedUrl ||
+      parsedUrl.protocol !== 'https:' ||
+      parsedUrl.hostname !== 'script.google.com' ||
+      !parsedUrl.pathname.startsWith('/macros/s/') ||
+      Boolean(parsedUrl.username) ||
+      Boolean(parsedUrl.password)
+    ) {
       return res.status(400).json({
         ok: false,
         error: 'URL harus diawali https://script.google.com/macros/s/.../exec',
       });
     }
-    const response = await fetch(`${url}${url.includes('?') ? '&' : '?'}action=ping`, {
+    const response = await fetch(`${parsedUrl.toString()}${parsedUrl.toString().includes('?') ? '&' : '?'}action=ping`, {
       method: 'GET',
       redirect: 'follow',
     });

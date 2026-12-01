@@ -9,6 +9,12 @@ function jsonResponse_(ok, dataOrError) {
   return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(ContentService.MimeType.JSON);
 }
 
+function isValidGasUrlString_(rawUrl) {
+  var u = String(rawUrl || '').trim();
+  if (!u) return true;
+  return /^https:\/\/script\.google\.com\/macros\/s\/[^/\s]+(\/.*)?$/.test(u);
+}
+
 function doGet(e) {
   try {
     var action = (e && e.parameter && e.parameter.action) ? e.parameter.action : 'ping';
@@ -23,7 +29,25 @@ function doGet(e) {
     }
     if (action === 'bootstrap') {
       var token = e.parameter.token || '';
-      var actor = token ? verifySessionToken_(token) : null;
+      var payload = token ? verifySessionToken_(token) : null;
+      var actor = null;
+      if (payload) {
+        var users = readTable_('DB_CORE', 'Users');
+        for (var i = 0; i < users.length; i++) {
+          if (String(users[i].userId) === String(payload.userId)) {
+            var u = sanitizeUser_(users[i]);
+            if (u.statusAkun === 'Aktif') {
+              u.availableRoles = (u.roles || []).slice();
+              if (payload.roles && payload.roles.length > 0) {
+                var scoped = payload.roles.filter(function (r) { return u.roles.indexOf(r) !== -1; });
+                if (scoped.length > 0) u.roles = scoped;
+              }
+              actor = u;
+            }
+            break;
+          }
+        }
+      }
       return jsonResponse_(true, getBootstrapSnapshot_(actor));
     }
     return jsonResponse_(false, 'Aksi GET tidak dikenal: ' + action);
@@ -36,7 +60,7 @@ function doPost(e) {
   try {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var ids = getDbIds_();
-    if (ids.API_SECRET && body.apiSecret !== ids.API_SECRET) {
+    if (ids.API_SECRET && !constantTimeEqual_(ids.API_SECRET, body.apiSecret)) {
       return jsonResponse_(false, 'Unauthorized API secret.');
     }
 
@@ -53,8 +77,11 @@ function doPost(e) {
         configured: Boolean(ids.DB_CORE)
       });
     }
-    if (action === 'getUserRoles') {
-      return jsonResponse_(true, getUserRolesByUsername_(payload.username));
+    if (action === 'logout') {
+      return jsonResponse_(true, true);
+    }
+    if (action === 'claimInitialAdmin') {
+      return jsonResponse_(true, claimInitialAdmin_(payload));
     }
     if (action === 'login') {
       return jsonResponse_(true, authenticateUser_(payload.username, payload.password, payload.role));
@@ -68,41 +95,47 @@ function doPost(e) {
     if (action === 'confirmReset') {
       return jsonResponse_(true, confirmPasswordReset_(payload.email, payload.code, payload.newPassword));
     }
+
+    var optSession = body.token ? verifySessionToken_(body.token) : null;
+    var optActor = null;
+    if (optSession) {
+      var bootUsers = readTable_('DB_CORE', 'Users');
+      for (var bi = 0; bi < bootUsers.length; bi++) {
+        if (String(bootUsers[bi].userId) === String(optSession.userId)) {
+          var cand = sanitizeUser_(bootUsers[bi]);
+          if (cand.statusAkun === 'Aktif') {
+            cand.availableRoles = (cand.roles || []).slice();
+            if (optSession.roles && optSession.roles.length > 0) {
+              var optScoped = optSession.roles.filter(function (r) { return cand.roles.indexOf(r) !== -1; });
+              if (optScoped.length > 0) cand.roles = optScoped;
+            }
+            optActor = cand;
+          }
+          break;
+        }
+      }
+    }
+
     if (action === 'bootstrap') {
-      var optActor = body.token ? verifySessionToken_(body.token) : null;
       return jsonResponse_(true, getBootstrapSnapshot_(optActor));
     }
 
     // Endpoint Terautentikasi
-    var session = verifySessionToken_(body.token);
-    if (!session) {
+    if (!optActor) {
       return jsonResponse_(false, 'Sesi tidak valid atau telah kedaluwarsa. Silakan login kembali.');
     }
 
-    var users = readTable_('DB_CORE', 'Users');
-    var actor = null;
-    for (var i = 0; i < users.length; i++) {
-      if (String(users[i].userId) === String(session.userId)) { actor = sanitizeUser_(users[i]); break; }
-    }
-    if (!actor || actor.statusAkun !== 'Aktif') {
-      return jsonResponse_(false, 'Akun pengguna tidak aktif.');
-    }
-
+    var actor = optActor;
     var roles = actor.roles || [];
-    actor.availableRoles = roles.slice();
-    if (session.roles && session.roles.length > 0) {
-      var scopedRoles = session.roles.filter(function (r) { return roles.indexOf(r) !== -1; });
-      if (scopedRoles.length > 0) {
-        roles = scopedRoles;
-        actor.roles = scopedRoles;
-      }
-    }
     function requireRoles(allowed) {
       var ok = roles.some(function (r) { return allowed.indexOf(r) !== -1; });
       if (!ok) throw new Error('Akses ditolak. Peran Anda tidak memiliki izin untuk aksi ini.');
     }
 
     switch (action) {
+      case 'getUserRoles':
+        return jsonResponse_(true, getUserRolesByActor_(actor, payload.username));
+
       case 'switchRole':
         return jsonResponse_(
           true,
@@ -110,9 +143,75 @@ function doPost(e) {
             ? switchUserRole_(actor.userId, payload.role)
             : executeSwitchRoleFallback_(actor.userId, payload.role)
         );
+
+      case 'updateProfile':
+        var profUpd = {};
+        if (payload.nama) profUpd.nama = String(payload.nama).trim();
+        if (payload.noWa !== undefined) profUpd.noWa = String(payload.noWa || '');
+        if (payload.avatarUrl !== undefined) {
+          var rawProfAvatar = String(payload.avatarUrl || '');
+          if (rawProfAvatar.indexOf('data:') === 0) {
+            var pAvId = savePrivateDriveFile_(rawProfAvatar, 'avatar_' + actor.userId + '.jpg', 'FotoProfil');
+            profUpd.avatarUrl = pAvId ? ('drive:' + pAvId) : rawProfAvatar;
+          } else {
+            profUpd.avatarUrl = rawProfAvatar;
+          }
+        }
+        var updatedProf = updateRecordById_('DB_CORE', 'Users', 'userId', actor.userId, profUpd);
+        var sanitizedProf = sanitizeUser_(updatedProf);
+        sanitizedProf.availableRoles = actor.availableRoles ? actor.availableRoles.slice() : sanitizedProf.roles.slice();
+        sanitizedProf.roles = roles.slice();
+        recordAudit_(actor.userId, actor.nama, 'Profil', 'UPDATE', actor.userId, 'Pembaruan profil pengguna');
+        return jsonResponse_(true, sanitizedProf);
+
+      case 'changePassword':
+        var oldPass = String(payload.oldPassword || '');
+        var newPass = String(payload.newPassword || '');
+        if (newPass.length < 6) {
+          return jsonResponse_(false, 'Kata sandi baru minimal 6 karakter.');
+        }
+        var allPassUsers = readTable_('DB_CORE', 'Users');
+        var rawPassUser = null;
+        for (var pi0 = 0; pi0 < allPassUsers.length; pi0++) {
+          if (String(allPassUsers[pi0].userId) === String(actor.userId)) {
+            rawPassUser = allPassUsers[pi0];
+            break;
+          }
+        }
+        if (!rawPassUser || !verifyPasswordKdf_(oldPass, rawPassUser.salt, rawPassUser.passwordHash)) {
+          return jsonResponse_(false, 'Kata sandi lama tidak sesuai.');
+        }
+        var nextSalt = generateRandomHex_(16);
+        updateRecordById_('DB_CORE', 'Users', 'userId', actor.userId, {
+          salt: nextSalt,
+          passwordHash: hashPasswordKdf_(newPass, nextSalt)
+        });
+        recordAuthLog_(actor.username, 'CHANGE_PASSWORD', true, 'Pengguna mengganti kata sandi');
+        return jsonResponse_(true, true);
+
       case 'saveAgenda':
         requireRoles(['Admin', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2']);
         return jsonResponse_(true, saveAgendaWithValidation_(actor, payload));
+
+      case 'duplicateAgendaTomorrow':
+        requireRoles(['Admin', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2']);
+        var agdSrcList = readTable_('DB_OPERATIONAL', 'Agenda');
+        var agdSrc = null;
+        for (var ai = 0; ai < agdSrcList.length; ai++) {
+          if (String(agdSrcList[ai].agendaId) === String(payload.agendaId)) { agdSrc = agdSrcList[ai]; break; }
+        }
+        if (!agdSrc) throw new Error('Agenda sumber tidak ditemukan.');
+        var dtNext = new Date(agdSrc.tanggal + 'T00:00:00Z');
+        dtNext.setUTCDate(dtNext.getUTCDate() + 1);
+        var nextDateStr = dtNext.toISOString().slice(0, 10);
+        var dupPayload = Object.assign({}, agdSrc, {
+          agendaId: undefined,
+          tanggal: nextDateStr,
+          tanggalMulai: nextDateStr,
+          tanggalSelesai: nextDateStr,
+          butuhMobil: false
+        });
+        return jsonResponse_(true, saveAgendaWithValidation_(actor, dupPayload));
 
       case 'updateAgendaStatus':
         requireRoles(['Admin', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2']);
@@ -159,8 +258,30 @@ function doPost(e) {
 
       case 'approveLoan':
         requireRoles(['Approver', 'Pelaksana TURT']);
-        var loanUpd = updateRecordById_('DB_OPERATIONAL', 'PeminjamanAset', 'pinjamId', payload.pinjamId, payload.updates);
-        recordAudit_(actor.userId, actor.nama, 'PeminjamanAset', 'APPROVE', payload.pinjamId, 'Update status peminjaman');
+        var loanUpdates = Object.assign({}, payload.updates || {}, { approverId: actor.userId });
+        if (loanUpdates.status === 'Disetujui' && roles.indexOf('Approver') === -1) {
+          throw new Error('Hanya peran Approver yang berwenang menyetujui permohonan peminjaman.');
+        }
+        if (loanUpdates.driverId) {
+          var driversList = readTable_('DB_CORE', 'Drivers');
+          for (var di = 0; di < driversList.length; di++) {
+            if (String(driversList[di].driverId) === String(loanUpdates.driverId)) {
+              loanUpdates.namaDriver = driversList[di].nama;
+              if (loanUpdates.status === 'Digunakan') {
+                updateRecordById_('DB_CORE', 'Drivers', 'driverId', driversList[di].driverId, { status: 'Bertugas' });
+              }
+              break;
+            }
+          }
+        }
+        var loanUpd = updateRecordById_('DB_OPERATIONAL', 'PeminjamanAset', 'pinjamId', payload.pinjamId, loanUpdates);
+        if (loanUpd.status === 'Selesai' && loanUpd.driverId) {
+          try {
+            updateRecordById_('DB_CORE', 'Drivers', 'driverId', loanUpd.driverId, { status: 'Siaga' });
+          } catch (eDrv) {}
+        }
+        createNotification_(['Pegawai', 'Pelaksana TURT'], loanUpd.pemohonId, 'Pembaruan Peminjaman: ' + loanUpd.status, loanUpd.namaAset + ' kini berstatus ' + loanUpd.status + '.', 'peminjaman', loanUpd.pinjamId);
+        recordAudit_(actor.userId, actor.nama, 'PeminjamanAset', 'UPDATE', payload.pinjamId, 'Status peminjaman -> ' + loanUpd.status);
         return jsonResponse_(true, loanUpd);
 
       case 'savePemeliharaanKendaraan':
@@ -221,20 +342,23 @@ function doPost(e) {
 
       case 'createAtkRequest':
         requireRoles(['Admin', 'Pegawai', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT', 'Approver']);
+        var atkItemsList = Array.isArray(payload.items) ? payload.items : [];
+        if (atkItemsList.length === 0) throw new Error('Pilih minimal 1 item ATK.');
         var reqAtk = {
           reqId: 'REQ-ATK-' + Date.now(),
           pemohonId: actor.userId,
           namaPemohon: actor.nama,
           unitId: actor.unitId,
           tanggal: new Date().toISOString().slice(0, 10),
-          itemsJson: JSON.stringify(payload.items || []),
+          itemsJson: JSON.stringify(atkItemsList),
           keperluan: payload.keperluan || '',
           status: 'Menunggu',
           createdAt: new Date().toISOString()
         };
         appendRecord_('DB_SUPPORT', 'PermintaanATK', reqAtk);
-        createNotification_(['Approver', 'Pelaksana TURT'], '', 'Permintaan ATK Baru', actor.nama + ' mengajukan permintaan ATK.', 'atk', reqAtk.reqId);
-        return jsonResponse_(true, reqAtk);
+        createNotification_(['Approver', 'Pelaksana TURT', 'Admin'], '', 'Permintaan ATK Baru', actor.nama + ' mengajukan ' + atkItemsList.length + ' jenis ATK.', 'atk', reqAtk.reqId);
+        recordAudit_(actor.userId, actor.nama, 'PermintaanATK', 'CREATE', reqAtk.reqId, 'Permohonan ATK oleh ' + actor.nama);
+        return jsonResponse_(true, Object.assign({}, reqAtk, { items: atkItemsList }));
 
       case 'approveAtkRequest':
         requireRoles(['Approver', 'Pelaksana TURT']);
@@ -242,26 +366,53 @@ function doPost(e) {
 
       case 'createRumdinRequest':
         requireRoles(['Admin', 'Pegawai', 'Pelaksana TURT', 'Approver', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2']);
+        var rumdinUnits = readTable_('DB_RUMDIN', 'RumahDinas');
+        var rumdinUnit = null;
+        for (var rui = 0; rui < rumdinUnits.length; rui++) {
+          if (String(rumdinUnits[rui].rumdinId) === String(payload.rumdinId)) { rumdinUnit = rumdinUnits[rui]; break; }
+        }
+        if (!rumdinUnit) throw new Error('Unit Rumah Dinas tidak ditemukan.');
+        if (rumdinUnit.statusKondisi === 'Renovasi') {
+          throw new Error('Rumah Dinas "' + rumdinUnit.namaRumah + '" sedang dalam status Renovasi.');
+        }
+        var tglMasuk = String(payload.tanggalMasuk || '');
+        var tglKeluar = String(payload.tanggalKeluar || '');
+        if (!tglMasuk || !tglKeluar || tglKeluar < tglMasuk) {
+          throw new Error('Tanggal keluar tidak boleh sebelum tanggal masuk.');
+        }
+        var existingHunians = readTable_('DB_RUMDIN', 'HunianRumdin');
+        for (var hi = 0; hi < existingHunians.length; hi++) {
+          var eh = existingHunians[hi];
+          if (eh.rumdinId === rumdinUnit.rumdinId && eh.status === 'Aktif') {
+            if (!(tglKeluar < eh.tanggalMasuk || tglMasuk > eh.tanggalKeluar)) {
+              throw new Error('Rumah Dinas "' + rumdinUnit.namaRumah + '" masih aktif ditempati oleh ' + eh.namaPenghuni + ' pada periode tersebut.');
+            }
+          }
+        }
         var hun = {
           hunianId: 'HUN-' + Date.now(),
-          rumdinId: payload.rumdinId,
-          namaRumah: payload.namaRumah,
+          rumdinId: rumdinUnit.rumdinId,
+          namaRumah: rumdinUnit.namaRumah,
           penghuniId: actor.userId,
           namaPenghuni: actor.nama,
           nipPenghuni: actor.nip,
           unitId: actor.unitId,
-          tanggalMasuk: payload.tanggalMasuk,
-          tanggalKeluar: payload.tanggalKeluar,
+          tanggalMasuk: tglMasuk,
+          tanggalKeluar: tglKeluar,
           keperluan: payload.keperluan || '',
           status: 'Menunggu',
           createdAt: new Date().toISOString()
         };
         appendRecord_('DB_RUMDIN', 'HunianRumdin', hun);
-        createNotification_(['Approver', 'Pelaksana TURT'], '', 'Permohonan Rumah Dinas Baru', actor.nama + ' mengajukan ' + payload.namaRumah, 'rumah-dinas', hun.hunianId);
+        createNotification_(['Approver', 'Pelaksana TURT', 'Admin'], '', 'Permohonan Rumah Dinas', actor.nama + ' mengajukan penempatan ' + rumdinUnit.namaRumah + '.', 'rumah-dinas', hun.hunianId);
+        recordAudit_(actor.userId, actor.nama, 'HunianRumdin', 'CREATE', hun.hunianId, 'Pengajuan ' + rumdinUnit.namaRumah);
         return jsonResponse_(true, hun);
 
       case 'approveRumdin':
-        requireRoles(['Approver']);
+        requireRoles(['Approver', 'Pelaksana TURT']);
+        if (payload.decision === 'Aktif' && roles.indexOf('Approver') === -1) {
+          throw new Error('Hanya peran Approver yang berwenang menyetujui penempatan Rumah Dinas.');
+        }
         return jsonResponse_(true, processRumdinApproval_(actor, payload.hunianId, payload.decision, payload.catatan));
 
       case 'createKetidakhadiran':
@@ -310,31 +461,49 @@ function doPost(e) {
           createdAt: new Date().toISOString()
         };
         appendRecord_('DB_KEPEGAWAIAN', 'PenunjukanPlh', plh);
+        createNotification_(['Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1'], '', 'Penunjukan ' + plh.jenis + ' Baru', plh.namaPejabatPlh + ' ditunjuk sebagai ' + plh.jenis + ' ' + plh.jabatanDefinitif + '.', 'kehadiran-plh', plh.plhId);
         recordAudit_(actor.userId, actor.nama, 'PenunjukanPlh', 'CREATE', plh.plhId, plh.jenis + ' ' + plh.namaPejabatPlh);
         return jsonResponse_(true, plh);
 
       case 'createLembur':
         requireRoles(['Pegawai', 'Admin', 'Pelaksana TURT', 'Approver', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana SDM']);
-        var lmbStartParts = String(payload.jamMulai || '00:00').split(':');
-        var lmbEndParts = String(payload.jamSelesai || '00:00').split(':');
+        var lmbTgl = String(payload.tanggal || '').trim();
+        var lmbStartStr = String(payload.jamMulai || '').trim();
+        var lmbEndStr = String(payload.jamSelesai || '').trim();
+        var lmbUraian = String(payload.uraianTugas || '').trim();
+        if (!lmbTgl || !lmbStartStr || !lmbEndStr || !lmbUraian) {
+          return jsonResponse_(false, 'Tanggal, jam mulai, jam selesai, dan uraian tugas lembur wajib diisi.');
+        }
+        var lmbStartParts = lmbStartStr.split(':');
+        var lmbEndParts = lmbEndStr.split(':');
         var lmbDiff = ((Number(lmbEndParts[0]) || 0) * 60 + (Number(lmbEndParts[1]) || 0)) - ((Number(lmbStartParts[0]) || 0) * 60 + (Number(lmbStartParts[1]) || 0));
         if (lmbDiff <= 0) {
           return jsonResponse_(false, 'Jam selesai lembur harus lebih besar dari jam mulai.');
+        }
+        var lmbTarget = actor;
+        if ((roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM') !== -1) && payload.pegawaiId) {
+          var allPgwUsers = readTable_('DB_CORE', 'Users');
+          for (var lu = 0; lu < allPgwUsers.length; lu++) {
+            if (String(allPgwUsers[lu].userId) === String(payload.pegawaiId)) {
+              lmbTarget = sanitizeUser_(allPgwUsers[lu]);
+              break;
+            }
+          }
         }
         var rawLmbDoc = payload.docBase64 || payload.docDataUrl || '';
         var lmbDocId = rawLmbDoc ? savePrivateDriveFile_(rawLmbDoc, payload.namaDokumen || ('lembur_' + Date.now() + '.pdf'), 'SuratLembur') : '';
         var lmb = {
           lemburId: 'LMB-' + Date.now(),
-          pegawaiId: actor.userId,
-          namaPegawai: actor.nama,
-          nip: actor.nip || '-',
-          unitId: actor.unitId,
-          tanggal: payload.tanggal,
-          jamMulai: payload.jamMulai,
-          jamSelesai: payload.jamSelesai,
+          pegawaiId: lmbTarget.userId,
+          namaPegawai: lmbTarget.nama,
+          nip: lmbTarget.nip || '-',
+          unitId: lmbTarget.unitId,
+          tanggal: lmbTgl,
+          jamMulai: lmbStartStr,
+          jamSelesai: lmbEndStr,
           durasiJam: Number((lmbDiff / 60).toFixed(2)),
-          uraianTugas: payload.uraianTugas || '',
-          outputLembur: payload.outputLembur || '',
+          uraianTugas: lmbUraian,
+          outputLembur: payload.outputLembur ? String(payload.outputLembur).trim() : '',
           namaDokumen: payload.namaDokumen || '',
           docDriveId: lmbDocId,
           status: 'Diajukan',
@@ -344,12 +513,19 @@ function doPost(e) {
           createdAt: new Date().toISOString()
         };
         appendRecord_('DB_KEPEGAWAIAN', 'PengajuanLembur', lmb);
-        createNotification_(['Pelaksana SDM', 'Admin'], '', 'Pengajuan Lembur Pegawai', actor.nama + ' mengajukan lembur pada ' + lmb.tanggal, 'kehadiran-lembur', lmb.lemburId);
+        createNotification_(['Pelaksana SDM', 'Admin'], '', 'Pengajuan Lembur Pegawai', lmb.namaPegawai + ' mengajukan lembur pada ' + lmb.tanggal + ' (' + lmb.jamMulai + '–' + lmb.jamSelesai + ' WIB).', 'kehadiran-lembur', lmb.lemburId);
         recordAudit_(actor.userId, actor.nama, 'PengajuanLembur', 'CREATE', lmb.lemburId, 'Pengajuan lembur ' + lmb.namaPegawai);
         return jsonResponse_(true, lmb);
 
       case 'confirmLembur':
         requireRoles(['Pelaksana SDM', 'Admin']);
+        var lemburRows = readTable_('DB_KEPEGAWAIAN', 'PengajuanLembur');
+        var curLmb = null;
+        for (var cli = 0; cli < lemburRows.length; cli++) {
+          if (String(lemburRows[cli].lemburId) === String(payload.lemburId)) { curLmb = lemburRows[cli]; break; }
+        }
+        if (!curLmb) return jsonResponse_(false, 'Data pengajuan lembur tidak ditemukan.');
+        if (curLmb.status === 'Terkonfirmasi') return jsonResponse_(false, 'Pengajuan lembur ini sudah terkonfirmasi.');
         var updatedLmb = updateRecordById_('DB_KEPEGAWAIAN', 'PengajuanLembur', 'lemburId', payload.lemburId, {
           status: 'Terkonfirmasi',
           konfirmatorId: actor.userId,
@@ -360,22 +536,103 @@ function doPost(e) {
         recordAudit_(actor.userId, actor.nama, 'PengajuanLembur', 'CONFIRM', updatedLmb.lemburId, 'Konfirmasi lembur ' + updatedLmb.namaPegawai);
         return jsonResponse_(true, updatedLmb);
 
+      case 'savePegawaiBatch':
+        requireRoles(['Admin', 'Pelaksana SDM']);
+        var pgwItems = Array.isArray(payload.items) ? payload.items : [];
+        if (pgwItems.length === 0) return jsonResponse_(false, 'Tidak ada data pegawai untuk disimpan.');
+        var existingPgw = readTable_('DB_KEPEGAWAIAN', 'DataPegawai');
+        var pgwByNip = {};
+        existingPgw.forEach(function (p) {
+          if (p.nip) pgwByNip[String(p.nip).trim()] = p;
+        });
+        var pgwNow = new Date().toISOString();
+        var pgwTs = Date.now();
+        var pgwInsertBatch = [];
+        var pgwUpdatedList = [];
+        for (var pgi = 0; pgi < pgwItems.length; pgi++) {
+          var rowP = pgwItems[pgi] || {};
+          var pNama = String(rowP.nama || '').trim();
+          var pNip = String(rowP.nip || '').trim();
+          if (!pNama || !pNip) continue;
+          var pObj = {
+            nama: pNama,
+            nip: pNip,
+            tanggalLahir: String(rowP.tanggalLahir || '').trim(),
+            pangkatGol: String(rowP.pangkatGol || '').trim(),
+            unitId: String(rowP.unitId || '').trim(),
+            unitKerja: String(rowP.unitKerja || '').trim(),
+            pendidikanTerakhir: String(rowP.pendidikanTerakhir || '').trim(),
+            eselon: String(rowP.eselon || 'Non-Eselon').trim(),
+            jabatan: String(rowP.jabatan || '').trim(),
+            updatedAt: pgwNow
+          };
+          if (pgwByNip[pNip]) {
+            var updP = updateRecordById_('DB_KEPEGAWAIAN', 'DataPegawai', 'pegawaiId', pgwByNip[pNip].pegawaiId, pObj);
+            pgwUpdatedList.push(updP);
+          } else {
+            var newP = Object.assign({
+              pegawaiId: 'PGW-' + pgwTs + '-' + pgi,
+              createdBy: actor.userId,
+              createdAt: pgwNow
+            }, pObj);
+            pgwInsertBatch.push(newP);
+            pgwByNip[pNip] = newP;
+          }
+        }
+        if (pgwInsertBatch.length === 0 && pgwUpdatedList.length === 0) {
+          return jsonResponse_(false, 'Tidak ada baris data pegawai yang valid (Nama dan NIP wajib diisi).');
+        }
+        if (pgwInsertBatch.length > 0) {
+          appendRecordsBatch_('DB_KEPEGAWAIAN', 'DataPegawai', pgwInsertBatch);
+        }
+        recordAudit_(actor.userId, actor.nama, 'DataPegawai', 'IMPORT', 'PGW-' + pgwTs, 'Simpan ' + pgwInsertBatch.length + ' baru & perbarui ' + pgwUpdatedList.length + ' pegawai');
+        return jsonResponse_(true, {
+          insertedCount: pgwInsertBatch.length,
+          updatedCount: pgwUpdatedList.length,
+          items: readTable_('DB_KEPEGAWAIAN', 'DataPegawai')
+        });
+
+      case 'updatePegawai':
+        requireRoles(['Admin', 'Pelaksana SDM']);
+        var pgwUpd = updateRecordById_('DB_KEPEGAWAIAN', 'DataPegawai', 'pegawaiId', String(payload.pegawaiId || ''), Object.assign({}, payload.updates || {}, {
+          updatedAt: new Date().toISOString()
+        }));
+        recordAudit_(actor.userId, actor.nama, 'DataPegawai', 'UPDATE', String(payload.pegawaiId || ''), 'Perbarui data pegawai ' + (pgwUpd.nama || ''));
+        return jsonResponse_(true, pgwUpd);
+
+      case 'deletePegawai':
+        requireRoles(['Admin', 'Pelaksana SDM']);
+        var pgwDel = deleteRecordById_('DB_KEPEGAWAIAN', 'DataPegawai', 'pegawaiId', String(payload.pegawaiId || ''));
+        recordAudit_(actor.userId, actor.nama, 'DataPegawai', 'DELETE', String(payload.pegawaiId || ''), 'Hapus data pegawai');
+        return jsonResponse_(true, pgwDel);
+
       case 'saveRencanaBelanja':
         requireRoles(['Admin', 'Pelaksana Keuangan', 'Sekretaris Pimpinan Tingkat 2']);
+        var rncAkun = String(payload.akunBelanja || '').trim();
+        var rncJenis = String(payload.jenisBelanja || (/^5[123]/.test(rncAkun) ? rncAkun.slice(0, 2) : '52'));
         var rncBulan = Number(payload.bulan);
         var validRncBulan = rncBulan >= 1 && rncBulan <= 12 ? Math.round(rncBulan) : '';
         var rncTw = validRncBulan ? Math.ceil(validRncBulan / 3) : (Number(payload.triwulan) || 1);
         var rnc = Object.assign({ rencanaId: 'RNC-' + Date.now(), updatedAt: new Date().toISOString() }, payload, {
-          triwulan: rncTw,
+          jenisBelanja: rncJenis,
+          akunBelanja: rncAkun,
+          triwulan: rncTw >= 1 && rncTw <= 4 ? rncTw : 1,
           bulan: validRncBulan
         });
         appendRecord_('DB_SUPPORT', 'RencanaBelanja', rnc);
+        recordAudit_(actor.userId, actor.nama, 'RencanaBelanja', 'CREATE', rnc.rencanaId, rnc.jenisBelanja + ' · ' + rnc.akunBelanja);
         return jsonResponse_(true, rnc);
 
       case 'saveRealisasiBelanja':
         requireRoles(['Admin', 'Pelaksana Keuangan']);
-        var rls = Object.assign({ realisasiId: 'RLS-' + Date.now(), createdBy: actor.userId, createdAt: new Date().toISOString() }, payload);
+        var rlsAkun = String(payload.akunBelanja || '').trim();
+        var rlsJenis = String(payload.jenisBelanja || (/^5[123]/.test(rlsAkun) ? rlsAkun.slice(0, 2) : '52'));
+        var rls = Object.assign({ realisasiId: 'RLS-' + Date.now(), createdBy: actor.userId, createdAt: new Date().toISOString() }, payload, {
+          jenisBelanja: rlsJenis,
+          akunBelanja: rlsAkun
+        });
         appendRecord_('DB_SUPPORT', 'RealisasiBelanja', rls);
+        recordAudit_(actor.userId, actor.nama, 'RealisasiBelanja', 'CREATE', rls.realisasiId, 'Realisasi Rp ' + rls.nominalRealisasi);
         return jsonResponse_(true, rls);
 
       case 'saveRevisiBelanja':
@@ -409,61 +666,124 @@ function doPost(e) {
             : ['Admin', 'Pelaksana Keuangan', 'Sekretaris Pimpinan Tingkat 2']
         );
         var pokTahun = Number(payload.tahun || new Date().getFullYear());
-        var pokTw = Number(payload.triwulan || 1);
+        var pokTwRaw = Number(payload.triwulan || 1);
+        var pokTw = pokTwRaw >= 1 && pokTwRaw <= 4 ? pokTwRaw : 1;
+        var pokStrategy = payload.duplicateStrategy === 'append' ? 'append' : 'upsert';
         var pokItems = Array.isArray(payload.items) ? payload.items : [];
         if (pokItems.length === 0) return jsonResponse_(false, 'Tidak ada data POK untuk diimpor.');
         var pokNow = new Date().toISOString();
         var pokTs = Date.now();
         var pokBatch = [];
-        for (var pi = 0; pi < pokItems.length; pi++) {
-          var pRow = pokItems[pi] || {};
-          if (pokMode === 'rencana') {
+        var pokUpdatedCount = 0;
+        var pokTotalNominal = 0;
+        var pokNetNominal = 0;
+
+        if (pokMode === 'rencana') {
+          var existingRnc = readTable_('DB_SUPPORT', 'RencanaBelanja');
+          var normStr = function (v) { return String(v || '').toLowerCase().replace(/\s+/g, ' ').trim(); };
+          var extractAkun = function (v) {
+            var m = String(v || '').match(/\b(5[123]\d{4})\b/);
+            return m ? m[1] : normStr(v);
+          };
+          for (var pi = 0; pi < pokItems.length; pi++) {
+            var pRow = pokItems[pi] || {};
+            var pAkun = String(pRow.akunBelanja || '').trim();
+            var pUraian = String(pRow.uraian || '').trim();
             var pPagu = Math.round(Number(pRow.pagu) || 0);
-            if (!pRow.akunBelanja || !pRow.uraian || pPagu <= 0) continue;
+            if (!pAkun || !pUraian || pPagu <= 0) continue;
+            var pUnit = String(pRow.unitId || payload.defaultUnitId || 'UNIT-UMUM');
+            var pJenis = String(pRow.jenisBelanja || (/^5[123]/.test(pAkun) ? pAkun.slice(0, 2) : '52'));
+            var pTarget = Math.round(Number(pRow.targetRealisasi) || pPagu);
+
+            var matchedRnc = null;
+            if (pokStrategy === 'upsert') {
+              var keyAkun = extractAkun(pAkun);
+              var keyUraian = normStr(pUraian);
+              for (var eri = 0; eri < existingRnc.length; eri++) {
+                var exR = existingRnc[eri];
+                if (Number(exR.tahun) === pokTahun && Number(exR.triwulan) === pokTw && exR.unitId === pUnit &&
+                    extractAkun(exR.akunBelanja) === keyAkun && normStr(exR.uraian) === keyUraian) {
+                  matchedRnc = exR;
+                  break;
+                }
+              }
+            }
+            if (matchedRnc) {
+              updateRecordById_('DB_SUPPORT', 'RencanaBelanja', 'rencanaId', matchedRnc.rencanaId, {
+                jenisBelanja: pJenis,
+                akunBelanja: pAkun,
+                uraian: pUraian,
+                pagu: pPagu,
+                targetRealisasi: pTarget,
+                updatedAt: pokNow
+              });
+              pokUpdatedCount++;
+            } else {
+              pokBatch.push({
+                rencanaId: 'RNC-POK-' + pokTs + '-' + pi,
+                tahun: pokTahun,
+                triwulan: pokTw,
+                unitId: pUnit,
+                jenisBelanja: pJenis,
+                akunBelanja: pAkun,
+                uraian: pUraian,
+                pagu: pPagu,
+                targetRealisasi: pTarget,
+                updatedAt: pokNow
+              });
+            }
+            pokTotalNominal += pPagu;
+          }
+          if (pokBatch.length === 0 && pokUpdatedCount === 0) {
+            return jsonResponse_(false, 'Tidak ada baris POK rencana yang valid untuk disimpan.');
+          }
+          if (pokBatch.length > 0) {
+            appendRecordsBatch_('DB_SUPPORT', 'RencanaBelanja', pokBatch);
+          }
+          recordAudit_(actor.userId, actor.nama, 'RencanaBelanja', 'IMPORT_POK', 'POK-RNC-' + pokTahun + '-TW' + pokTw, 'Impor POK Rencana: ' + pokBatch.length + ' baru, ' + pokUpdatedCount + ' diperbarui');
+          return jsonResponse_(true, { importMode: pokMode, insertedCount: pokBatch.length, updatedCount: pokUpdatedCount, totalNominal: pokTotalNominal });
+        } else {
+          for (var pri = 0; pri < pokItems.length; pri++) {
+            var rRow = pokItems[pri] || {};
+            var rAkun = String(rRow.akunBelanja || '').trim();
+            var rNom = Math.round(Number(rRow.nominalRevisi) || 0);
+            if (!rAkun || rNom <= 0) continue;
+            var rJenisRev = rRow.jenisRevisi === 'Pengurangan' ? 'Pengurangan' : 'Penambahan';
             pokBatch.push({
-              rencanaId: 'RNC-POK-' + pokTs + '-' + pi,
-              tahun: pokTahun,
-              triwulan: pokTw,
-              unitId: pRow.unitId || payload.defaultUnitId || 'UNIT-UMUM',
-              jenisBelanja: pRow.jenisBelanja || '52',
-              akunBelanja: String(pRow.akunBelanja),
-              uraian: String(pRow.uraian),
-              pagu: pPagu,
-              targetRealisasi: Math.round(Number(pRow.targetRealisasi) || pPagu),
-              updatedAt: pokNow
-            });
-          } else {
-            var pRevNom = Math.round(Number(pRow.nominalRevisi) || 0);
-            if (!pRow.akunBelanja || pRevNom <= 0) continue;
-            pokBatch.push({
-              revisiId: 'REV-POK-' + pokTs + '-' + pi,
+              revisiId: 'REV-POK-' + pokTs + '-' + pri,
               tahun: pokTahun,
               triwulan: pokTw,
               tanggalRevisi: payload.tanggalRevisi || pokNow.slice(0, 10),
-              unitId: pRow.unitId || payload.defaultUnitId || 'UNIT-UMUM',
-              jenisBelanja: pRow.jenisBelanja || '52',
-              akunBelanja: String(pRow.akunBelanja),
-              uraian: pRow.uraian ? String(pRow.uraian) : '',
-              jenisRevisi: pRow.jenisRevisi === 'Pengurangan' ? 'Pengurangan' : 'Penambahan',
-              nominalRevisi: pRevNom,
-              nomorDokumen: payload.nomorDokumen || '',
-              keterangan: pRow.keterangan || 'Impor Revisi POK',
+              unitId: String(rRow.unitId || payload.defaultUnitId || 'UNIT-UMUM'),
+              jenisBelanja: String(rRow.jenisBelanja || (/^5[123]/.test(rAkun) ? rAkun.slice(0, 2) : '52')),
+              akunBelanja: rAkun,
+              uraian: rRow.uraian ? String(rRow.uraian).trim() : '',
+              jenisRevisi: rJenisRev,
+              nominalRevisi: rNom,
+              nomorDokumen: payload.nomorDokumen || (rRow.nomorDokumen ? String(rRow.nomorDokumen).trim() : ''),
+              keterangan: rRow.keterangan || 'Impor Revisi POK',
               createdBy: actor.userId,
               createdAt: pokNow
             });
+            pokNetNominal += (rJenisRev === 'Pengurangan' ? -rNom : rNom);
           }
+          if (pokBatch.length === 0) return jsonResponse_(false, 'Tidak ada baris POK revisi yang valid untuk disimpan.');
+          appendRecordsBatch_('DB_SUPPORT', 'RevisiBelanja', pokBatch);
+          recordAudit_(actor.userId, actor.nama, 'RevisiBelanja', 'IMPORT_POK', 'POK-REV-' + pokTahun + '-TW' + pokTw, 'Impor ' + pokBatch.length + ' baris POK Revisi');
+          return jsonResponse_(true, { importMode: pokMode, insertedCount: pokBatch.length, updatedCount: 0, netNominal: pokNetNominal });
         }
-        if (pokBatch.length === 0) return jsonResponse_(false, 'Tidak ada baris POK yang valid untuk disimpan.');
-        appendRecordsBatch_('DB_SUPPORT', pokMode === 'revisi' ? 'RevisiBelanja' : 'RencanaBelanja', pokBatch);
-        var pokCount = pokBatch.length;
-        recordAudit_(actor.userId, actor.nama, pokMode === 'revisi' ? 'RevisiBelanja' : 'RencanaBelanja', 'IMPORT_POK', 'POK-' + pokTs, 'Impor ' + pokCount + ' baris POK (' + pokMode + ')');
-        return jsonResponse_(true, { importMode: pokMode, insertedCount: pokCount });
 
       case 'manageUser':
         requireRoles(['Admin']);
+        var validUserRoles = [
+          'Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2',
+          'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2',
+          'Pelaksana TURT', 'Pelaksana SDM', 'Pelaksana Keuangan', 'Approver', 'Pegawai'
+        ];
+        var validStatuses = ['Aktif', 'Menunggu Persetujuan', 'Nonaktif'];
         if (payload.mode === 'create') {
-          var newUsrName = String(payload.username || '').trim().toLowerCase();
           var newEmail = String(payload.email || '').trim().toLowerCase();
+          var newUsrName = String(payload.username || newEmail.split('@')[0] || '').trim().toLowerCase();
           if (!payload.nama || !newEmail || !newUsrName || !payload.password || String(payload.password).length < 6) {
             return jsonResponse_(false, 'Nama, username, email, dan kata sandi (min 6 karakter) wajib diisi.');
           }
@@ -473,6 +793,9 @@ function doPost(e) {
               return jsonResponse_(false, 'Username atau email sudah terdaftar.');
             }
           }
+          var reqCreateRoles = Array.isArray(payload.roles)
+            ? payload.roles.filter(function (r) { return validUserRoles.indexOf(r) !== -1; })
+            : [];
           var newUserId = 'USR-' + Date.now();
           var newSalt = generateRandomHex_(16);
           var newUserRec = {
@@ -483,10 +806,10 @@ function doPost(e) {
             nip: String(payload.nip || '-'),
             jabatan: String(payload.jabatan || 'Pegawai'),
             unitId: String(payload.unitId || 'UNIT-UMUM'),
-            rolesJson: JSON.stringify(Array.isArray(payload.roles) && payload.roles.length > 0 ? payload.roles : ['Pegawai']),
+            rolesJson: JSON.stringify(reqCreateRoles.length > 0 ? reqCreateRoles : ['Pegawai']),
             passwordHash: hashPasswordKdf_(String(payload.password), newSalt),
             salt: newSalt,
-            statusAkun: payload.statusAkun || 'Aktif',
+            statusAkun: validStatuses.indexOf(payload.statusAkun) !== -1 ? payload.statusAkun : 'Aktif',
             noWa: payload.noWa || '',
             createdAt: new Date().toISOString()
           };
@@ -496,22 +819,64 @@ function doPost(e) {
         }
         if (payload.mode === 'update') {
           var upd = {};
-          if (payload.nama) upd.nama = String(payload.nama).trim();
-          if (payload.username) upd.username = String(payload.username).trim().toLowerCase();
-          if (payload.email) upd.email = String(payload.email).trim().toLowerCase();
+          var allUsersUpd = readTable_('DB_CORE', 'Users');
+          var targetId = String(payload.userId || '');
+          if (payload.nama !== undefined) {
+            var nStr = String(payload.nama).trim();
+            if (!nStr) return jsonResponse_(false, 'Nama pegawai tidak boleh kosong.');
+            upd.nama = nStr;
+          }
+          if (payload.username !== undefined) {
+            var uStr = String(payload.username).trim().toLowerCase();
+            if (!uStr) return jsonResponse_(false, 'Username tidak boleh kosong.');
+            for (var ui0 = 0; ui0 < allUsersUpd.length; ui0++) {
+              if (String(allUsersUpd[ui0].userId) !== targetId && String(allUsersUpd[ui0].username || '').toLowerCase() === uStr) {
+                return jsonResponse_(false, 'Username sudah digunakan oleh akun lain.');
+              }
+            }
+            upd.username = uStr;
+          }
+          if (payload.email !== undefined) {
+            var eStr = String(payload.email).trim().toLowerCase();
+            if (!eStr || eStr.indexOf('@') === -1) return jsonResponse_(false, 'Format email tidak valid.');
+            for (var ei0 = 0; ei0 < allUsersUpd.length; ei0++) {
+              if (String(allUsersUpd[ei0].userId) !== targetId && String(allUsersUpd[ei0].email || '').toLowerCase() === eStr) {
+                return jsonResponse_(false, 'Email sudah digunakan oleh akun lain.');
+              }
+            }
+            upd.email = eStr;
+          }
           if (payload.nip !== undefined) upd.nip = String(payload.nip || '-');
           if (payload.jabatan !== undefined) upd.jabatan = String(payload.jabatan || 'Pegawai');
           if (payload.noWa !== undefined) upd.noWa = String(payload.noWa || '');
-          if (payload.statusAkun) upd.statusAkun = payload.statusAkun;
-          if (payload.roles) upd.rolesJson = JSON.stringify(payload.roles);
+          if (payload.statusAkun !== undefined) {
+            if (validStatuses.indexOf(payload.statusAkun) === -1) return jsonResponse_(false, 'Status akun tidak valid.');
+            if (targetId === String(actor.userId) && payload.statusAkun === 'Nonaktif') {
+              return jsonResponse_(false, 'Tidak dapat menonaktifkan akun Anda sendiri.');
+            }
+            upd.statusAkun = payload.statusAkun;
+          }
+          if (payload.roles !== undefined) {
+            var filtRoles = Array.isArray(payload.roles)
+              ? payload.roles.filter(function (r) { return validUserRoles.indexOf(r) !== -1; })
+              : [];
+            if (filtRoles.length === 0) return jsonResponse_(false, 'Setiap pengguna minimal harus memiliki 1 peran.');
+            if (targetId === String(actor.userId) && filtRoles.indexOf('Admin') === -1) {
+              return jsonResponse_(false, 'Tidak dapat mencabut peran Admin dari akun Anda sendiri.');
+            }
+            upd.rolesJson = JSON.stringify(filtRoles);
+          }
           if (payload.unitId) upd.unitId = payload.unitId;
-          if (payload.newPassword && String(payload.newPassword).length >= 6) {
+          if (payload.newPassword !== undefined && String(payload.newPassword).length > 0) {
+            if (String(payload.newPassword).length < 6) {
+              return jsonResponse_(false, 'Kata sandi baru minimal 6 karakter.');
+            }
             var slt = generateRandomHex_(16);
             upd.salt = slt;
-            upd.passwordHash = hashPasswordKdf_(payload.newPassword, slt);
+            upd.passwordHash = hashPasswordKdf_(String(payload.newPassword), slt);
           }
-          var updatedUsr = updateRecordById_('DB_CORE', 'Users', 'userId', payload.userId, upd);
-          recordAudit_(actor.userId, actor.nama, 'Users', 'UPDATE', payload.userId, 'Perbarui akun ' + (upd.username || payload.userId));
+          var updatedUsr = updateRecordById_('DB_CORE', 'Users', 'userId', targetId, upd);
+          recordAudit_(actor.userId, actor.nama, 'Users', 'UPDATE', targetId, 'Perbarui akun ' + (upd.username || targetId));
           return jsonResponse_(true, sanitizeUser_(updatedUsr));
         }
         if (payload.mode === 'delete') {
@@ -536,12 +901,68 @@ function doPost(e) {
           rumahDinas: { dbKey: 'DB_RUMDIN', sheetName: 'RumahDinas' }
         };
         var resolvedMaster = masterTargetMap[String(payload.collection || '')] || {};
-        var targetDbKey = payload.dbKey || resolvedMaster.dbKey;
-        var targetSheetName = payload.sheetName || resolvedMaster.sheetName;
+        var targetDbKey = resolvedMaster.dbKey;
+        var targetSheetName = resolvedMaster.sheetName;
         if (!targetDbKey || !targetSheetName) {
           return jsonResponse_(false, 'Target database/sheet master tidak valid.');
         }
         requireRoles(targetSheetName === 'UnitKerja' ? ['Admin'] : ['Admin', 'Pelaksana TURT']);
+
+        if (targetSheetName === 'UnitKerja') {
+          var existingUnits = readTable_('DB_CORE', 'UnitKerja');
+          var uRec = payload.record || {};
+          if (payload.op === 'add') {
+            var uId = String(uRec.unitId || ('UNIT-' + Date.now())).trim();
+            var uKode = String(uRec.kodeUnit || '').trim();
+            var uNama = String(uRec.namaUnit || '').trim();
+            var uPimp = String(uRec.namaPimpinan || '').trim();
+            if (!uKode || !uNama || !uPimp) {
+              return jsonResponse_(false, 'Kode unit, nama unit kerja, dan nama pimpinan aktif wajib diisi.');
+            }
+            for (var uai = 0; uai < existingUnits.length; uai++) {
+              if (existingUnits[uai].unitId === uId || String(existingUnits[uai].kodeUnit || '').toLowerCase() === uKode.toLowerCase()) {
+                return jsonResponse_(false, 'Kode unit atau ID unit kerja sudah terdaftar.');
+              }
+            }
+            var newUnitRec = {
+              unitId: uId,
+              kodeUnit: uKode,
+              namaUnit: uNama,
+              tingkatPimpinan: Number(uRec.tingkatPimpinan) === 1 ? 1 : 2,
+              namaPimpinan: uPimp,
+              nipPimpinan: String(uRec.nipPimpinan || '-').trim() || '-',
+              jabatanPimpinan: String(uRec.jabatanPimpinan || '').trim() || uNama
+            };
+            appendRecord_('DB_CORE', 'UnitKerja', newUnitRec);
+            recordAudit_(actor.userId, actor.nama, 'UnitKerja', 'CREATE', uId, 'Rekam unit ' + uKode);
+            return jsonResponse_(true, readTable_('DB_CORE', 'UnitKerja'));
+          }
+          if (payload.op === 'update') {
+            var uTargetId = String(payload.idValue || '');
+            if (uRec.kodeUnit !== undefined) {
+              var updKode = String(uRec.kodeUnit || '').trim();
+              if (!updKode) return jsonResponse_(false, 'Kode unit tidak boleh kosong.');
+              for (var uui = 0; uui < existingUnits.length; uui++) {
+                if (String(existingUnits[uui].unitId) !== uTargetId && String(existingUnits[uui].kodeUnit || '').toLowerCase() === updKode.toLowerCase()) {
+                  return jsonResponse_(false, 'Kode unit sudah digunakan oleh unit kerja lain.');
+                }
+              }
+            }
+            updateRecordById_('DB_CORE', 'UnitKerja', 'unitId', uTargetId, uRec);
+            recordAudit_(actor.userId, actor.nama, 'UnitKerja', 'UPDATE', uTargetId, 'Perbarui unit kerja');
+            return jsonResponse_(true, readTable_('DB_CORE', 'UnitKerja'));
+          }
+          if (payload.op === 'delete') {
+            if (existingUnits.length <= 1) {
+              return jsonResponse_(false, 'Minimal harus tersisa 1 unit kerja aktif dalam struktur organisasi.');
+            }
+            deleteRecordById_('DB_CORE', 'UnitKerja', 'unitId', String(payload.idValue || ''));
+            recordAudit_(actor.userId, actor.nama, 'UnitKerja', 'DELETE', String(payload.idValue || '-'), 'Hapus unit kerja');
+            return jsonResponse_(true, readTable_('DB_CORE', 'UnitKerja'));
+          }
+          return jsonResponse_(false, 'Operasi unit kerja tidak valid.');
+        }
+
         if (payload.op === 'add') {
           var addedMaster = appendRecord_(targetDbKey, targetSheetName, payload.record);
           recordAudit_(actor.userId, actor.nama, targetSheetName, 'CREATE', (payload.record && payload.idField ? payload.record[payload.idField] : '') || '-', 'Tambah data master ' + targetSheetName);
@@ -561,6 +982,9 @@ function doPost(e) {
 
       case 'updateConfig':
         requireRoles(['Admin']);
+        if (payload.gasWebAppUrl !== undefined && !isValidGasUrlString_(payload.gasWebAppUrl)) {
+          return jsonResponse_(false, 'URL Google Apps Script harus diawali https://script.google.com/macros/s/...');
+        }
         var configKeys = [
           'namaAplikasi', 'tagline', 'namaInstansi', 'namaKementerian', 'namaEselon1', 'alamatKantor',
           'warnaUtama', 'warnaSekunder', 'warnaAksen', 'temaWarna', 'gasWebAppUrl', 'modeKoneksi',
@@ -597,6 +1021,9 @@ function doPost(e) {
         }
         recordAudit_(actor.userId, actor.nama, 'Config', 'UPDATE', 'APP_CONFIG', 'Pembaruan konfigurasi aplikasi');
         return jsonResponse_(true, Object.assign({}, payload));
+
+      case 'markNotificationsRead':
+        return jsonResponse_(true, markNotificationsRead_(actor, payload.notifIds));
 
       case 'getPrivateFile':
         requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM', 'Pelaksana TURT', 'Approver']);

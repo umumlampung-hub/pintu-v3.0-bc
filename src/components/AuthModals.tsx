@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
 import { callPintuApi } from '../services/pintuApi';
-import type { AccountStatus, UserRole } from '../types/pintu';
+import type { UserRole } from '../types/pintu';
 
 const AUTH_SLIDES = [
   {
@@ -43,9 +43,11 @@ export const AuthModals: React.FC = () => {
     authModalMode,
     setAuthModalMode,
     loginUser,
+    claimInitialAdmin,
     switchUserRole,
     logoutUser,
     currentUser,
+    token,
     snapshot,
     performAction,
     notify,
@@ -56,13 +58,12 @@ export const AuthModals: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [slideIdx, setSlideIdx] = useState(0);
-  const [availableRoles, setAvailableRoles] = useState<UserRole[]>([]);
-  const [selectedRole, setSelectedRole] = useState<UserRole | ''>('');
-  const [roleLookupStatus, setRoleLookupStatus] = useState<'idle' | 'loading' | 'found' | 'not-found'>('idle');
-  const [userAccountStatus, setUserAccountStatus] = useState<AccountStatus | ''>('');
   const [submitting, setSubmitting] = useState(false);
-  const lookupSeqRef = useRef(0);
-  const lastLookedUpRef = useRef('');
+
+  // First-run initial Admin setup state
+  const [setupAdminUsername, setSetupAdminUsername] = useState('admin');
+  const [setupAdminPassword, setSetupAdminPassword] = useState('');
+  const [setupAdminConfirm, setSetupAdminConfirm] = useState('');
 
   // Register state
   const [regNama, setRegNama] = useState('');
@@ -75,7 +76,6 @@ export const AuthModals: React.FC = () => {
   // Forgot password state
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotCode, setForgotCode] = useState('');
-  const [issuedCodeHint, setIssuedCodeHint] = useState('');
   const [forgotNewPass, setForgotNewPass] = useState('');
   const [forgotStep, setForgotStep] = useState<1 | 2>(1);
 
@@ -97,9 +97,11 @@ export const AuthModals: React.FC = () => {
   useEffect(() => {
     if (authModalMode !== 'profile' || !currentUser?.username) return;
     let active = true;
-    callPintuApi<{ found: boolean; roles: UserRole[] }>('getUserRoles', {
-      username: currentUser.username,
-    })
+    callPintuApi<{ found: boolean; roles: UserRole[] }>(
+      'getUserRoles',
+      { username: currentUser.username },
+      token,
+    )
       .then((res) => {
         if (!active) return;
         if (res.found && Array.isArray(res.roles) && res.roles.length > 0) {
@@ -112,7 +114,7 @@ export const AuthModals: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [authModalMode, currentUser?.username]);
+  }, [authModalMode, currentUser?.username, token]);
 
   useEffect(() => {
     if (!authModalMode) return;
@@ -155,87 +157,37 @@ export const AuthModals: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
-  const lookupRoles = useCallback(async (rawUsername: string) => {
-    const trimmed = rawUsername.trim();
-    const key = trimmed.toLowerCase();
-
-    if (!trimmed) {
-      lastLookedUpRef.current = '';
-      setAvailableRoles([]);
-      setSelectedRole('');
-      setRoleLookupStatus('idle');
-      setUserAccountStatus('');
-      return;
-    }
-
-    if (lastLookedUpRef.current === key) {
-      return;
-    }
-    lastLookedUpRef.current = key;
-    const seq = ++lookupSeqRef.current;
-
-    setRoleLookupStatus('loading');
-    try {
-      const res = await callPintuApi<{
-        found: boolean;
-        roles: UserRole[];
-        statusAkun?: AccountStatus;
-      }>('getUserRoles', { username: trimmed });
-
-      if (seq !== lookupSeqRef.current) return;
-
-      if (res.found && Array.isArray(res.roles) && res.roles.length > 0) {
-        setAvailableRoles(res.roles);
-        setSelectedRole((prev) => (prev && res.roles.includes(prev) ? prev : res.roles[0]));
-        setRoleLookupStatus('found');
-        setUserAccountStatus(res.statusAkun || '');
-      } else {
-        setAvailableRoles([]);
-        setSelectedRole('');
-        setRoleLookupStatus('not-found');
-        setUserAccountStatus('');
-      }
-    } catch {
-      if (seq !== lookupSeqRef.current) return;
-      lastLookedUpRef.current = '';
-      setAvailableRoles([]);
-      setSelectedRole('');
-      setRoleLookupStatus('idle');
-      setUserAccountStatus('');
-    }
-  }, []);
-
-  useEffect(() => {
-    if (authModalMode !== 'login') return;
-    if (!username.trim()) {
-      lookupSeqRef.current += 1;
-      lastLookedUpRef.current = '';
-      setAvailableRoles([]);
-      setSelectedRole('');
-      setRoleLookupStatus('idle');
-      setUserAccountStatus('');
-      return;
-    }
-    const timer = setTimeout(() => {
-      lookupRoles(username);
-    }, 320);
-    return () => clearTimeout(timer);
-  }, [username, authModalMode, lookupRoles]);
-
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await loginUser(username, password, selectedRole || undefined);
+      await loginUser(username, password);
       setUsername('');
       setPassword('');
-      lastLookedUpRef.current = '';
-      setAvailableRoles([]);
-      setSelectedRole('');
-      setRoleLookupStatus('idle');
-      setUserAccountStatus('');
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Login gagal.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleClaimInitialAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (setupAdminPassword.length < 6) {
+      notify('error', 'Kata sandi Admin minimal 6 karakter.');
+      return;
+    }
+    if (setupAdminPassword !== setupAdminConfirm) {
+      notify('error', 'Konfirmasi kata sandi Admin tidak cocok.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await claimInitialAdmin(setupAdminPassword, setupAdminUsername.trim() || 'admin');
+      setSetupAdminPassword('');
+      setSetupAdminConfirm('');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Aktivasi awal Admin gagal.');
     } finally {
       setSubmitting(false);
     }
@@ -270,14 +222,17 @@ export const AuthModals: React.FC = () => {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const res = await performAction<{ email: string; resetCode: string }>('requestReset', {
+      const res = await performAction<{ accepted?: boolean; message?: string }>('requestReset', {
         email: forgotEmail,
       });
-      setIssuedCodeHint(res.resetCode);
       setForgotStep(2);
-      notify('info', 'Kode rahasia reset kata sandi telah dibuat.');
+      notify(
+        'info',
+        res?.message ||
+          'Jika email terdaftar dan aktif, instruksi kode verifikasi telah dikirim ke email dinas Anda.',
+      );
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Gagal meminta kode reset.');
+      notify('error', err instanceof Error ? err.message : 'Gagal memproses permintaan reset.');
     } finally {
       setSubmitting(false);
     }
@@ -294,10 +249,11 @@ export const AuthModals: React.FC = () => {
       });
       notify('success', 'Kata sandi berhasil diperbarui. Silakan login.');
       setForgotStep(1);
-      setIssuedCodeHint('');
+      setForgotCode('');
+      setForgotNewPass('');
       setAuthModalMode('login');
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Kode rahasia tidak valid.');
+      notify('error', err instanceof Error ? err.message : 'Kode verifikasi tidak valid atau kedaluwarsa.');
     } finally {
       setSubmitting(false);
     }
@@ -307,8 +263,7 @@ export const AuthModals: React.FC = () => {
     if (!profileAvatar) return;
     setSubmitting(true);
     try {
-      const updated = await performAction('updateProfile', { avatarUrl: profileAvatar });
-      localStorage.setItem('pintu_session_user_v3', JSON.stringify(updated));
+      await performAction('updateProfile', { avatarUrl: profileAvatar });
       setPendingAvatarName('');
       notify('success', 'Foto profil berhasil diperbarui.');
     } catch (err) {
@@ -522,8 +477,70 @@ export const AuthModals: React.FC = () => {
                   <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{headingSubtitle}</p>
                 </div>
 
-                {/* LOGIN FORM */}
-                {authModalMode === 'login' && (
+                {/* LOGIN OR FIRST-RUN ADMIN ACTIVATION */}
+                {authModalMode === 'login' && snapshot.needsAdminSetup && (
+                  <form onSubmit={handleClaimInitialAdmin} className="space-y-2.5">
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] leading-relaxed text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
+                      <strong>Aktivasi Awal Admin:</strong> Belum ada kata sandi bawaan yang aktif. Tetapkan kata sandi Admin perdana untuk mulai menggunakan sistem.
+                    </div>
+                    <div>
+                      <label htmlFor="setup-admin-username" className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                        Username Admin
+                      </label>
+                      <input
+                        id="setup-admin-username"
+                        type="text"
+                        required
+                        value={setupAdminUsername}
+                        onChange={(e) => setSetupAdminUsername(e.target.value)}
+                        placeholder="admin"
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="setup-admin-password" className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                        Kata Sandi Baru Admin
+                      </label>
+                      <input
+                        id="setup-admin-password"
+                        type="password"
+                        required
+                        minLength={6}
+                        value={setupAdminPassword}
+                        onChange={(e) => setSetupAdminPassword(e.target.value)}
+                        placeholder="Minimal 6 karakter"
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="setup-admin-confirm" className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                        Konfirmasi Kata Sandi
+                      </label>
+                      <input
+                        id="setup-admin-confirm"
+                        type="password"
+                        required
+                        minLength={6}
+                        value={setupAdminConfirm}
+                        onChange={(e) => setSetupAdminConfirm(e.target.value)}
+                        placeholder="Ulangi kata sandi Admin"
+                        className={inputCls}
+                      />
+                    </div>
+                    <div className="pt-1">
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-pintu-primary px-6 text-sm font-semibold text-pintu-on-primary shadow-sm transition hover:bg-pintu-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pintu-accent/60 disabled:opacity-50 dark:bg-pintu-accent dark:text-pintu-on-accent dark:hover:bg-[#E5B852]"
+                      >
+                        <ShieldCheck className="h-4 w-4" />
+                        {submitting ? 'Mengaktifkan...' : 'Aktifkan Akun Admin & Masuk'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {authModalMode === 'login' && !snapshot.needsAdminSetup && (
                   <form onSubmit={handleLogin} className="space-y-2.5">
                     <div>
                       <label htmlFor="login-username-input" className="sr-only">
@@ -535,51 +552,9 @@ export const AuthModals: React.FC = () => {
                         required
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
-                        onBlur={() => lookupRoles(username)}
                         placeholder="Username atau Email Dinas"
                         className={inputCls}
                       />
-                    </div>
-
-                    <div>
-                      <label htmlFor="login-role-select" className="sr-only">
-                        Role / Peran Masuk
-                      </label>
-                      <div className="relative">
-                        <select
-                          id="login-role-select"
-                          value={selectedRole}
-                          onChange={(e) => setSelectedRole(e.target.value as UserRole)}
-                          disabled={availableRoles.length === 0}
-                          required={availableRoles.length > 0}
-                          className={`${inputCls} appearance-none pr-9 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 dark:disabled:bg-[#071326] dark:disabled:text-slate-500`}
-                        >
-                          {roleLookupStatus === 'loading' ? (
-                            <option value="">Memuat role pengguna...</option>
-                          ) : !username.trim() ? (
-                            <option value="">Role / Peran Masuk (otomatis terdeteksi)</option>
-                          ) : availableRoles.length === 0 ? (
-                            <option value="">Username belum terdaftar</option>
-                          ) : (
-                            availableRoles.map((role) => (
-                              <option key={role} value={role}>
-                                {role}
-                              </option>
-                            ))
-                          )}
-                        </select>
-                        <ChevronDown className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                      </div>
-                      {availableRoles.length > 1 && (
-                        <p className="mt-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                          {availableRoles.length} role tersedia untuk akun ini
-                        </p>
-                      )}
-                      {userAccountStatus && userAccountStatus !== 'Aktif' && (
-                        <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
-                          Status akun: {userAccountStatus}. Hubungi Admin untuk aktivasi.
-                        </p>
-                      )}
                     </div>
 
                     <div>
@@ -605,6 +580,9 @@ export const AuthModals: React.FC = () => {
                           {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
                       </div>
+                      <p className="mt-1 text-[10px] text-slate-400 dark:text-slate-500">
+                        Akun multi-peran dapat berganti peran melalui menu Profil setelah masuk.
+                      </p>
                     </div>
 
                     <div className="flex items-center justify-end pt-0.5 text-xs">
@@ -816,12 +794,9 @@ export const AuthModals: React.FC = () => {
                       </form>
                     ) : (
                       <form onSubmit={handleForgotConfirm} className="space-y-3.5">
-                        {issuedCodeHint && (
-                          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-center text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
-                            Kode rahasia verifikasi Anda:{' '}
-                            <strong className="font-mono-tabular text-sm">{issuedCodeHint}</strong>
-                          </div>
-                        )}
+                        <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-[11px] leading-relaxed text-blue-900 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200">
+                          Jika email terdaftar dan aktif, kode verifikasi 6 digit dikirim ke email dinas Anda (atau hubungi Admin untuk reset kata sandi melalui menu User &amp; Audit jika pengiriman email belum dikonfigurasi).
+                        </div>
                         <div>
                           <label htmlFor="forgot-code-input" className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                             Kode Rahasia (6 Digit)

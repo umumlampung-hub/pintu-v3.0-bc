@@ -10,6 +10,7 @@ import type {
   MenuId,
   PemeliharaanJenis,
   PemeliharaanKendaraanBbm,
+  PegawaiRecord,
   PeminjamanAset,
   PengajuanLembur,
   PermintaanATK,
@@ -25,7 +26,10 @@ interface StoredCredential {
   salt: string;
   hash: string;
   resetCode?: string;
+  resetSalt?: string;
   resetExpiry?: number;
+  resetAttempts?: number;
+  resetLockedUntil?: number;
 }
 
 interface PersistedState {
@@ -36,10 +40,41 @@ interface PersistedState {
 const STORE_FILE = process.env.VERCEL
   ? path.join('/tmp', '.pintu-store.json')
   : path.resolve(process.cwd(), '.pintu-store.json');
-const SESSION_SECRET = process.env.GAS_API_SECRET || crypto.createHash('sha256').update('pintu-kanwil-lampung-v3').digest('hex');
+const SESSION_SECRET =
+  process.env.SESSION_SECRET ||
+  process.env.GAS_API_SECRET ||
+  crypto.randomBytes(32).toString('hex');
 
 function hashPassword(password: string, salt: string): string {
   return crypto.pbkdf2Sync(password, salt, 10000, 32, 'sha256').toString('hex');
+}
+
+function hashResetCode(code: string, salt: string): string {
+  return crypto.createHmac('sha256', salt).update(String(code)).digest('hex');
+}
+
+function constantTimeEqualStr(a: string, b: string): boolean {
+  const bufA = Buffer.from(String(a || ''), 'utf-8');
+  const bufB = Buffer.from(String(b || ''), 'utf-8');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function isValidGasWebAppUrl(rawUrl: string): boolean {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      parsed.protocol === 'https:' &&
+      parsed.hostname === 'script.google.com' &&
+      parsed.pathname.startsWith('/macros/s/') &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
 }
 
 function toMinutes(hhmm: string): number {
@@ -80,10 +115,11 @@ function dateRangeDays(startStr: string, endStr: string): string[] {
 export class PintuEngine {
   private state: PersistedState;
   private failedAttempts: Map<string, { count: number; lockedUntil: number }> = new Map();
+  private resetRequestLimits: Map<string, { count: number; windowStart: number }> = new Map();
 
   constructor() {
     this.state = this.loadOrInit();
-    if (process.env.GAS_WEB_APP_URL) {
+    if (process.env.GAS_WEB_APP_URL && isValidGasWebAppUrl(process.env.GAS_WEB_APP_URL)) {
       this.state.snapshot.config.gasWebAppUrl = process.env.GAS_WEB_APP_URL;
       this.state.snapshot.config.modeKoneksi = 'gas';
       this.persist();
@@ -91,6 +127,7 @@ export class PintuEngine {
   }
 
   private loadOrInit(): PersistedState {
+    const envAdminPass = String(process.env.PINTU_BOOTSTRAP_ADMIN_PASSWORD || '').trim();
     try {
       if (fs.existsSync(STORE_FILE)) {
         const raw = fs.readFileSync(STORE_FILE, 'utf-8');
@@ -105,6 +142,22 @@ export class PintuEngine {
           if (!Array.isArray(parsed.snapshot.revisiBelanja)) {
             parsed.snapshot.revisiBelanja = createKanwilSeedData().revisiBelanja || [];
           }
+          if (!Array.isArray(parsed.snapshot.dataPegawai)) {
+            parsed.snapshot.dataPegawai = [];
+          }
+          if (envAdminPass.length >= 6) {
+            const adminUser =
+              parsed.snapshot.users.find((u) => u.userId === 'USR-01') ||
+              parsed.snapshot.users.find((u) => u.roles.includes('Admin'));
+            if (adminUser) {
+              const adminSalt = crypto.randomBytes(16).toString('hex');
+              parsed.credentials[adminUser.userId] = {
+                userId: adminUser.userId,
+                salt: adminSalt,
+                hash: hashPassword(envAdminPass, adminSalt),
+              };
+            }
+          }
           return parsed;
         }
       }
@@ -112,19 +165,37 @@ export class PintuEngine {
       // Fallback to fresh seed if corrupted
     }
     const seed = createKanwilSeedData();
-    const sharedSalt = crypto.randomBytes(16).toString('hex');
-    const sharedHash = hashPassword('Pintu2027!', sharedSalt);
+    const envDemoPass = String(process.env.PINTU_UAT_DEMO_PASSWORD || '').trim();
     const credentials: Record<string, StoredCredential> = {};
     for (const user of seed.users) {
+      const salt = crypto.randomBytes(16).toString('hex');
+      let hash = '';
+      if (user.userId === 'USR-01' && envAdminPass.length >= 6) {
+        hash = hashPassword(envAdminPass, salt);
+      } else if (envDemoPass.length >= 6) {
+        hash = hashPassword(envDemoPass, salt);
+      }
       credentials[user.userId] = {
         userId: user.userId,
-        salt: sharedSalt,
-        hash: sharedHash,
+        salt,
+        hash,
       };
     }
     const initial: PersistedState = { snapshot: seed, credentials };
     this.saveToDisk(initial);
     return initial;
+  }
+
+  private hasInitialAdminSetupPending(): boolean {
+    if (String(process.env.PINTU_BOOTSTRAP_ADMIN_PASSWORD || '').trim().length >= 6) {
+      return false;
+    }
+    const adminUser =
+      this.state.snapshot.users.find((u) => u.userId === 'USR-01') ||
+      this.state.snapshot.users.find((u) => u.roles.includes('Admin'));
+    if (!adminUser) return false;
+    const cred = this.state.credentials[adminUser.userId];
+    return !cred || !cred.hash;
   }
 
   private saveToDisk(data: PersistedState): void {
@@ -160,7 +231,7 @@ export class PintuEngine {
     if (!token || !token.includes('.')) return null;
     const [encoded, sig] = token.split('.');
     const expected = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
-    if (sig !== expected) return null;
+    if (!constantTimeEqualStr(sig, expected)) return null;
     try {
       const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8')) as {
         userId: string;
@@ -295,6 +366,7 @@ export class PintuEngine {
           snap.ketidakhadiran = [];
           snap.penunjukanPlh = [];
           snap.pengajuanLembur = [];
+          snap.dataPegawai = [];
           snap.rumahDinas = [];
           snap.hunianRumdin = [];
         } else if (!actor.roles.includes('Admin')) {
@@ -306,24 +378,66 @@ export class PintuEngine {
         }
         snap.sessionValid = Boolean(actor);
         snap.sessionUser = actor ? structuredClone(actor) : null;
+        snap.needsAdminSetup = this.hasInitialAdminSetupPending();
         return snap;
       }
 
-      case 'getUserRoles': {
-        const usernameOrEmail = String(payload.username || '').trim().toLowerCase();
-        if (!usernameOrEmail) {
-          return { found: false, roles: [] as UserRole[] };
+      case 'claimInitialAdmin': {
+        if (!this.hasInitialAdminSetupPending()) {
+          throw new Error('Aktivasi awal Admin sudah selesai atau dikunci oleh konfigurasi server.');
         }
-        const user = this.state.snapshot.users.find(
-          (u) => u.username.toLowerCase() === usernameOrEmail || u.email.toLowerCase() === usernameOrEmail,
-        );
-        if (!user) {
-          return { found: false, roles: [] as UserRole[] };
+        const newPassword = String(payload.password || '');
+        if (newPassword.length < 6) {
+          throw new Error('Kata sandi Admin minimal 6 karakter.');
+        }
+        const adminUser =
+          this.state.snapshot.users.find((u) => u.userId === 'USR-01') ||
+          this.state.snapshot.users.find((u) => u.roles.includes('Admin'));
+        if (!adminUser) {
+          throw new Error('Akun Admin awal tidak ditemukan.');
+        }
+        const requestedUsername = String(payload.username || '').trim().toLowerCase();
+        if (requestedUsername && requestedUsername !== adminUser.username.toLowerCase()) {
+          const dup = this.state.snapshot.users.some(
+            (u) => u.userId !== adminUser.userId && u.username.toLowerCase() === requestedUsername,
+          );
+          if (dup) throw new Error('Username sudah digunakan oleh akun lain.');
+          adminUser.username = requestedUsername;
+        }
+        adminUser.statusAkun = 'Aktif';
+        adminUser.lastLoginAt = new Date().toISOString();
+        const salt = crypto.randomBytes(16).toString('hex');
+        this.state.credentials[adminUser.userId] = {
+          userId: adminUser.userId,
+          salt,
+          hash: hashPassword(newPassword, salt),
+        };
+        const sessionUser: UserAccount = {
+          ...adminUser,
+          roles: [...adminUser.roles],
+          availableRoles: [...adminUser.roles],
+        };
+        this.addAuthLog(adminUser.username, 'ADMIN_CLAIMED', true, 'Aktivasi awal Admin berhasil');
+        this.persist();
+        return { token: this.signToken(sessionUser), user: sessionUser };
+      }
+
+      case 'getUserRoles': {
+        if (!actor) {
+          throw new Error('Silakan login terlebih dahulu.');
+        }
+        const usernameOrEmail = String(payload.username || '').trim().toLowerCase();
+        if (actor.roles.includes('Admin') && usernameOrEmail) {
+          const user = this.state.snapshot.users.find(
+            (u) => u.username.toLowerCase() === usernameOrEmail || u.email.toLowerCase() === usernameOrEmail,
+          );
+          if (!user) return { found: false, roles: [] as UserRole[] };
+          return { found: true, roles: user.roles, statusAkun: user.statusAkun };
         }
         return {
           found: true,
-          roles: user.roles,
-          statusAkun: user.statusAkun,
+          roles: actor.availableRoles && actor.availableRoles.length > 0 ? actor.availableRoles : actor.roles,
+          statusAkun: actor.statusAkun,
         };
       }
 
@@ -341,14 +455,19 @@ export class PintuEngine {
         const user = this.state.snapshot.users.find(
           (u) => u.username.toLowerCase() === usernameOrEmail || u.email.toLowerCase() === usernameOrEmail,
         );
-        if (!user) {
+        const cred = user ? this.state.credentials[user.userId] : undefined;
+        const dummySalt = '00000000000000000000000000000000';
+        const candidateHash = hashPassword(password, cred?.salt || dummySalt);
+        const passwordMatches = Boolean(user && cred && cred.hash && constantTimeEqualStr(candidateHash, cred.hash));
+
+        if (!passwordMatches || !user) {
           const prev = this.failedAttempts.get(usernameOrEmail) || { count: 0, lockedUntil: 0 };
           const count = prev.count + 1;
           this.failedAttempts.set(usernameOrEmail, {
             count,
             lockedUntil: count >= 5 ? Date.now() + 15 * 60 * 1000 : 0,
           });
-          this.addAuthLog(usernameOrEmail, 'LOGIN_FAILED', false, 'Akun tidak ditemukan');
+          this.addAuthLog(user ? user.username : usernameOrEmail, 'LOGIN_FAILED', false, 'Kredensial tidak valid');
           this.persist();
           throw new Error('Username atau kata sandi tidak valid.');
         }
@@ -357,19 +476,6 @@ export class PintuEngine {
           this.addAuthLog(user.username, 'LOGIN_DENIED', false, `Status akun ${user.statusAkun}`);
           this.persist();
           throw new Error(`Akun berstatus "${user.statusAkun}". Hubungi Admin untuk aktivasi.`);
-        }
-
-        const cred = this.state.credentials[user.userId];
-        if (!cred || hashPassword(password, cred.salt) !== cred.hash) {
-          const prev = this.failedAttempts.get(usernameOrEmail) || { count: 0, lockedUntil: 0 };
-          const count = prev.count + 1;
-          this.failedAttempts.set(usernameOrEmail, {
-            count,
-            lockedUntil: count >= 5 ? Date.now() + 15 * 60 * 1000 : 0,
-          });
-          this.addAuthLog(user.username, 'LOGIN_FAILED', false, 'Kata sandi salah');
-          this.persist();
-          throw new Error('Username atau kata sandi tidak valid.');
         }
 
         let activeRoles: UserRole[] = user.roles.length > 0 ? user.roles : ['Pegawai'];
@@ -460,17 +566,47 @@ export class PintuEngine {
 
       case 'requestReset': {
         const email = String(payload.email || '').trim().toLowerCase();
-        const user = this.state.snapshot.users.find((u) => u.email.toLowerCase() === email);
-        if (!user) throw new Error('Email tidak terdaftar pada sistem PINTU.');
-        const code = String(Math.floor(100000 + Math.random() * 900000));
-        const cred = this.state.credentials[user.userId];
-        if (cred) {
-          cred.resetCode = code;
-          cred.resetExpiry = Date.now() + 15 * 60 * 1000;
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          throw new Error('Masukkan format email dinas yang valid.');
         }
-        this.addAuthLog(user.username, 'RESET_REQUEST', true, 'Kode verifikasi reset dibuat');
-        this.persist();
-        return { email: user.email, resetCode: code };
+        const now = Date.now();
+        const rl = this.resetRequestLimits.get(email);
+        if (rl && now - rl.windowStart < 15 * 60 * 1000) {
+          if (rl.count >= 3) {
+            throw new Error('Terlalu banyak permintaan reset kata sandi. Silakan tunggu 15 menit.');
+          }
+          rl.count += 1;
+        } else {
+          this.resetRequestLimits.set(email, { count: 1, windowStart: now });
+        }
+
+        const user = this.state.snapshot.users.find((u) => u.email.toLowerCase() === email);
+        if (user && user.statusAkun === 'Aktif') {
+          const cred = this.state.credentials[user.userId];
+          if (cred) {
+            const code = String(crypto.randomInt(100000, 1000000));
+            const resetSalt = crypto.randomBytes(16).toString('hex');
+            cred.resetSalt = resetSalt;
+            cred.resetCode = hashResetCode(code, resetSalt);
+            cred.resetExpiry = now + 15 * 60 * 1000;
+            cred.resetAttempts = 0;
+            cred.resetLockedUntil = undefined;
+            this.addNotification(
+              ['Admin'],
+              'Permintaan Reset Kata Sandi',
+              `${user.nama} (${user.email}) meminta reset kata sandi. Jika layanan email belum aktif, Admin dapat membantu reset melalui User & Audit.`,
+              'pengaturan',
+              user.userId,
+            );
+            this.addAuthLog(user.username, 'RESET_REQUEST', true, 'Permintaan reset kata sandi diproses');
+            this.persist();
+          }
+        }
+        return {
+          accepted: true,
+          message:
+            'Jika email terdaftar dan berstatus aktif, permintaan reset kata sandi telah diproses. Periksa kotak masuk email dinas Anda atau hubungi Admin untuk bantuan.',
+        };
       }
 
       case 'confirmReset': {
@@ -479,16 +615,41 @@ export class PintuEngine {
         const newPassword = String(payload.newPassword || '');
         if (newPassword.length < 6) throw new Error('Kata sandi baru minimal 6 karakter.');
         const user = this.state.snapshot.users.find((u) => u.email.toLowerCase() === email);
-        if (!user) throw new Error('Akun tidak ditemukan.');
-        const cred = this.state.credentials[user.userId];
-        if (!cred || cred.resetCode !== code || !cred.resetExpiry || Date.now() > cred.resetExpiry) {
-          throw new Error('Kode rahasia salah atau sudah kedaluwarsa.');
+        const cred = user ? this.state.credentials[user.userId] : undefined;
+        if (!user || user.statusAkun !== 'Aktif' || !cred) {
+          throw new Error('Kode verifikasi tidak valid atau sudah kedaluwarsa.');
+        }
+        if (cred.resetLockedUntil && Date.now() < cred.resetLockedUntil) {
+          throw new Error('Terlalu banyak percobaan kode salah. Minta kode baru setelah 15 menit.');
+        }
+        const expectedHash = cred.resetCode || '';
+        const providedHash = cred.resetSalt ? hashResetCode(code, cred.resetSalt) : '';
+        const isValidCode =
+          Boolean(expectedHash && cred.resetExpiry && Date.now() <= cred.resetExpiry) &&
+          constantTimeEqualStr(providedHash, expectedHash);
+        if (!isValidCode) {
+          const attempts = (cred.resetAttempts || 0) + 1;
+          cred.resetAttempts = attempts;
+          if (attempts >= 5) {
+            cred.resetCode = undefined;
+            cred.resetSalt = undefined;
+            cred.resetExpiry = undefined;
+            cred.resetLockedUntil = Date.now() + 15 * 60 * 1000;
+            this.addAuthLog(user.username, 'RESET_BLOCKED', false, 'Reset diblokir setelah 5 percobaan kode salah');
+          } else {
+            this.addAuthLog(user.username, 'RESET_FAILED', false, 'Kode verifikasi reset tidak sesuai');
+          }
+          this.persist();
+          throw new Error('Kode verifikasi tidak valid atau sudah kedaluwarsa.');
         }
         const salt = crypto.randomBytes(16).toString('hex');
         cred.salt = salt;
         cred.hash = hashPassword(newPassword, salt);
         cred.resetCode = undefined;
+        cred.resetSalt = undefined;
         cred.resetExpiry = undefined;
+        cred.resetAttempts = undefined;
+        cred.resetLockedUntil = undefined;
         this.addAuthLog(user.username, 'RESET_CONFIRM', true, 'Kata sandi diperbarui via lupa password');
         this.persist();
         return true;
@@ -1337,6 +1498,21 @@ export class PintuEngine {
         return lembur;
       }
 
+      case 'savePegawaiBatch': {
+        const user = this.requireRoles(actor, ['Pelaksana SDM', 'Admin']);
+        return this.executePegawaiAction('savePegawaiBatch', payload, user);
+      }
+
+      case 'updatePegawai': {
+        const user = this.requireRoles(actor, ['Pelaksana SDM', 'Admin']);
+        return this.executePegawaiAction('updatePegawai', payload, user);
+      }
+
+      case 'deletePegawai': {
+        const user = this.requireRoles(actor, ['Pelaksana SDM', 'Admin']);
+        return this.executePegawaiAction('deletePegawai', payload, user);
+      }
+
       case 'saveRencanaBelanja': {
         const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan', 'Sekretaris Pimpinan Tingkat 2']);
         const akunStr = String(payload.akunBelanja || '').trim();
@@ -1910,9 +2086,16 @@ export class PintuEngine {
 
       case 'updateConfig': {
         const admin = this.requireRoles(actor, ['Admin']);
+        const cfgUpdates = { ...(payload as Partial<AppConfiguration>) };
+        if (cfgUpdates.gasWebAppUrl !== undefined && String(cfgUpdates.gasWebAppUrl).trim() !== '') {
+          if (!isValidGasWebAppUrl(String(cfgUpdates.gasWebAppUrl))) {
+            throw new Error('URL Google Apps Script harus diawali https://script.google.com/macros/s/...');
+          }
+          cfgUpdates.gasWebAppUrl = String(cfgUpdates.gasWebAppUrl).trim();
+        }
         this.state.snapshot.config = {
           ...this.state.snapshot.config,
-          ...(payload as Partial<AppConfiguration>),
+          ...cfgUpdates,
         };
         this.addAudit(admin, 'Config', 'UPDATE', 'APP_CONFIG', 'Pembaruan konfigurasi aplikasi');
         this.persist();
@@ -1931,6 +2114,25 @@ export class PintuEngine {
         }
         this.persist();
         return true;
+      }
+
+      case 'getPrivateFile': {
+        this.requireRoles(actor, ['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM', 'Pelaksana TURT', 'Approver']);
+        const fileId = String(payload.fileId || '').trim();
+        if (!fileId) throw new Error('Parameter fileId wajib diisi.');
+        const fromAbs = this.state.snapshot.ketidakhadiran.find((k) => k.absenId === fileId && k.docDataUrl);
+        if (fromAbs?.docDataUrl) {
+          return { fileName: fromAbs.namaDokumen || `${fileId}.pdf`, mimeType: 'application/octet-stream', dataUrl: fromAbs.docDataUrl };
+        }
+        const fromPlh = this.state.snapshot.penunjukanPlh.find((p) => p.plhId === fileId && p.docDataUrl);
+        if (fromPlh?.docDataUrl) {
+          return { fileName: fromPlh.namaDokumen || `${fileId}.pdf`, mimeType: 'application/octet-stream', dataUrl: fromPlh.docDataUrl };
+        }
+        const fromLmb = this.state.snapshot.pengajuanLembur.find((l) => l.lemburId === fileId && l.docDataUrl);
+        if (fromLmb?.docDataUrl) {
+          return { fileName: fromLmb.namaDokumen || `${fileId}.pdf`, mimeType: 'application/octet-stream', dataUrl: fromLmb.docDataUrl };
+        }
+        throw new Error('Berkas privat hanya tersedia saat terhubung ke Google Drive GAS.');
       }
 
       default:
@@ -1955,5 +2157,107 @@ export class PintuEngine {
     );
     this.persist();
     return this.state.snapshot.config;
+  }
+
+  public getDataPegawai(): PegawaiRecord[] {
+    if (!Array.isArray(this.state.snapshot.dataPegawai)) {
+      this.state.snapshot.dataPegawai = [];
+    }
+    return structuredClone(this.state.snapshot.dataPegawai);
+  }
+
+  public executePegawaiAction(
+    action: 'savePegawaiBatch' | 'updatePegawai' | 'deletePegawai',
+    payload: Record<string, unknown>,
+    actor: { userId: string; nama: string },
+  ): unknown {
+    if (!Array.isArray(this.state.snapshot.dataPegawai)) {
+      this.state.snapshot.dataPegawai = [];
+    }
+    const list = this.state.snapshot.dataPegawai;
+
+    if (action === 'savePegawaiBatch') {
+      const items = Array.isArray(payload.items) ? (payload.items as Array<Record<string, unknown>>) : [];
+      if (items.length === 0) throw new Error('Tidak ada data pegawai untuk disimpan.');
+      const nowIso = new Date().toISOString();
+      const ts = Date.now();
+      let insertedCount = 0;
+      let updatedCount = 0;
+
+      items.forEach((row, idx) => {
+        const nama = String(row.nama || '').trim();
+        const nip = String(row.nip || '').trim();
+        if (!nama || !nip) return;
+
+        const existingIdx = list.findIndex((p) => String(p.nip).trim() === nip);
+        const normalized: Omit<PegawaiRecord, 'pegawaiId' | 'createdAt' | 'createdBy'> = {
+          nama,
+          nip,
+          tanggalLahir: String(row.tanggalLahir || '').trim(),
+          pangkatGol: String(row.pangkatGol || '').trim(),
+          unitId: String(row.unitId || '').trim(),
+          unitKerja: String(row.unitKerja || '').trim(),
+          pendidikanTerakhir: String(row.pendidikanTerakhir || '').trim(),
+          eselon: String(row.eselon || 'Non-Eselon').trim(),
+          jabatan: String(row.jabatan || '').trim(),
+          updatedAt: nowIso,
+        };
+
+        if (existingIdx !== -1) {
+          list[existingIdx] = { ...list[existingIdx], ...normalized };
+          updatedCount += 1;
+        } else {
+          list.push({
+            pegawaiId: `PGW-${ts}-${idx}`,
+            createdBy: actor.userId,
+            createdAt: nowIso,
+            ...normalized,
+          });
+          insertedCount += 1;
+        }
+      });
+
+      if (insertedCount === 0 && updatedCount === 0) {
+        throw new Error('Tidak ada baris data pegawai yang valid (Nama dan NIP wajib diisi).');
+      }
+
+      this.addAudit(
+        actor,
+        'DataPegawai',
+        'IMPORT',
+        `PGW-${ts}`,
+        `Simpan ${insertedCount} baru & perbarui ${updatedCount} pegawai`,
+      );
+      this.persist();
+      return {
+        insertedCount,
+        updatedCount,
+        items: structuredClone(list),
+      };
+    }
+
+    if (action === 'updatePegawai') {
+      const pegawaiId = String(payload.pegawaiId || '');
+      const idx = list.findIndex((p) => p.pegawaiId === pegawaiId);
+      if (idx === -1) throw new Error('Data pegawai tidak ditemukan.');
+      const updates = (payload.updates || {}) as Partial<PegawaiRecord>;
+      list[idx] = {
+        ...list[idx],
+        ...updates,
+        pegawaiId: list[idx].pegawaiId,
+        updatedAt: new Date().toISOString(),
+      };
+      this.addAudit(actor, 'DataPegawai', 'UPDATE', pegawaiId, `Perbarui data pegawai ${list[idx].nama}`);
+      this.persist();
+      return structuredClone(list[idx]);
+    }
+
+    const pegawaiId = String(payload.pegawaiId || '');
+    const idx = list.findIndex((p) => p.pegawaiId === pegawaiId);
+    if (idx === -1) return false;
+    const [removed] = list.splice(idx, 1);
+    this.addAudit(actor, 'DataPegawai', 'DELETE', pegawaiId, `Hapus data pegawai ${removed.nama}`);
+    this.persist();
+    return true;
   }
 }

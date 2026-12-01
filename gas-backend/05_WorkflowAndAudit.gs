@@ -119,6 +119,7 @@ function getBootstrapSnapshot_(actor) {
     ketidakhadiran: isPublicOnly ? [] : readTable_('DB_KEPEGAWAIAN', 'Ketidakhadiran'),
     penunjukanPlh: isPublicOnly ? [] : readTable_('DB_KEPEGAWAIAN', 'PenunjukanPlh'),
     pengajuanLembur: isPublicOnly ? [] : readTable_('DB_KEPEGAWAIAN', 'PengajuanLembur'),
+    dataPegawai: isPublicOnly ? [] : readTable_('DB_KEPEGAWAIAN', 'DataPegawai'),
     rumahDinas: isPublicOnly ? [] : readTable_('DB_RUMDIN', 'RumahDinas'),
     hunianRumdin: isPublicOnly ? [] : readTable_('DB_RUMDIN', 'HunianRumdin'),
     users: roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM') !== -1 ? readTable_('DB_CORE', 'Users').map(sanitizeUser_) : [],
@@ -139,7 +140,28 @@ function getBootstrapSnapshot_(actor) {
     }).reverse(),
     sessionValid: Boolean(actor && !isPublicOnly),
     sessionUser: actor && !isPublicOnly ? actor : null,
+    needsAdminSetup: typeof hasInitialAdminSetupPending_ === 'function' ? hasInitialAdminSetupPending_() : false,
     lastSyncedAt: new Date().toISOString()
   };
   return snapshot;
+}
+
+function markNotificationsRead_(actor, notifIds) {
+  if (!actor) return false;
+  var ids = Array.isArray(notifIds) ? notifIds : [];
+  var list = readTable_('DB_AUDIT', 'Notifications');
+  for (var i = 0; i < list.length; i++) {
+    var n = list[i];
+    if (ids.length === 0 || ids.indexOf(n.notifId) !== -1) {
+      var readBy = [];
+      try { readBy = JSON.parse(n.isReadByJson || '[]'); } catch (e) {}
+      if (readBy.indexOf(actor.userId) === -1) {
+        readBy.push(actor.userId);
+        updateRecordById_('DB_AUDIT', 'Notifications', 'notifId', n.notifId, {
+          isReadByJson: JSON.stringify(readBy)
+        });
+      }
+    }
+  }
+  return true;
 }

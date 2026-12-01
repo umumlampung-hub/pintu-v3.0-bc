@@ -53,6 +53,8 @@ const PintuWorkspace: React.FC = () => {
         return <KehadiranView mode="plh" />;
       case 'kehadiran-lembur':
         return <KehadiranView mode="lembur" />;
+      case 'kehadiran-pegawai':
+        return <KehadiranView mode="pegawai" />;
       case 'belanja-ringkasan':
         return <BelanjaView mode="ringkasan" />;
       case 'belanja-rencana':

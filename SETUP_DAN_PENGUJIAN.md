@@ -16,7 +16,7 @@
 ### Langkah 1 — Menyiapkan 6 Google Spreadsheet & Google Apps Script
 1. Buka **https://script.google.com** dan login dengan akun Google instansi/pribadi Anda.
 2. Klik **New Project**, beri nama `PINTU_Backend_Kanwil_Lampung`.
-3. Di aplikasi PINTU, login sebagai `admin` (kata sandi awal: `Pintu2027!`), lalu buka menu **Pengaturan → Konfigurasi & GAS**.
+3. Di aplikasi PINTU, buka menu **Masuk → Aktivasi Awal Admin** pada saat pertama kali aplikasi dijalankan untuk menentukan kata sandi `admin` (atau atur `PINTU_BOOTSTRAP_ADMIN_PASSWORD` / `GAS_API_SECRET` di `.env` dan Script Properties Apps Script), lalu buka menu **Pengaturan → Konfigurasi & GAS**.
 4. Salin 7 file kode dari panel **Kode Google Apps Script Siap Salin** ke editor Apps Script dengan nama file yang sama:
    - `01_Config`
    - `02_DatabaseRepo`
@@ -45,8 +45,8 @@
 
 ---
 
-## Bagian 3: Checklist Pengujian & Akun Bawaan
-Kata sandi awal seluruh akun demo pengujian: **`Pintu2027!`** (segera ubah melalui menu Profil setelah masuk ke produksi).
+## Bagian 3: Checklist Pengujian & Akun Awal
+Akun awal dibuat tanpa kata sandi bawaan yang tertanam di kode. Pada pemakaian perdana, aktivasi Admin dilakukan melalui form **Aktivasi Awal Admin** (atau variabel lingkungan `PINTU_BOOTSTRAP_ADMIN_PASSWORD` / `INITIAL_ADMIN_PASSWORD`), lalu akun lainnya dibuat/diaktifkan melalui menu **Pengaturan → User & Audit**.
 
 - `admin` (Admin) · `kakanwil` (Pimpinan Tk 1) · `kabagumum` (Pimpinan Tk 2 + Approver)
 - `sespri1` (Sekretaris Tk 1) · `sespri2` (Sekretaris Tk 2) · `turt` (Pelaksana TURT)

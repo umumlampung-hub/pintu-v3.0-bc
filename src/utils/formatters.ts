@@ -111,16 +111,31 @@ export function paginateList<T>(items: T[], page: number, pageSize = 10): {
   };
 }
 
+export function safeExternalUrl(rawUrl?: string): string | undefined {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 export function downloadCsv(filename: string, rows: Array<Record<string, unknown>>): void {
   if (!rows.length) return;
   const headers = Object.keys(rows[0]);
+  const sanitizeCsvValue = (val: unknown): string => {
+    const str = String(val ?? '');
+    const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+    return `"${neutralized.replace(/"/g, '""')}"`;
+  };
   const csvLines = [
     headers.join(','),
-    ...rows.map((r) =>
-      headers
-        .map((h) => `"${String(r[h] ?? '').replace(/"/g, '""')}"`)
-        .join(','),
-    ),
+    ...rows.map((r) => headers.map((h) => sanitizeCsvValue(r[h])).join(',')),
   ];
   const blob = new Blob([`\uFEFF${csvLines.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);

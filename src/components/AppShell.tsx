@@ -262,7 +262,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
         )}
 
-        {(canAccessMenu(currentUser, 'kehadiran-cuti') || canAccessMenu(currentUser, 'kehadiran-plh')) && (
+        {(canAccessMenu(currentUser, 'kehadiran-cuti') ||
+          canAccessMenu(currentUser, 'kehadiran-plh') ||
+          canAccessMenu(currentUser, 'kehadiran-pegawai')) && (
           <div className="pt-1">
             <button
               type="button"
@@ -300,6 +302,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   >
                     <UserCheck className="h-3.5 w-3.5 shrink-0" />
                     <span className="truncate">Penunjukan Plh / Plt</span>
+                  </button>
+                )}
+                {canAccessMenu(currentUser, 'kehadiran-pegawai') && (
+                  <button
+                    type="button"
+                    onClick={() => navClick('kehadiran-pegawai')}
+                    className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition ${
+                      activeMenu === 'kehadiran-pegawai' ? 'bg-pintu-secondary text-pintu-accent' : 'text-pintu-on-primary-muted hover:bg-pintu-on-primary-surface hover:text-pintu-on-primary'
+                    }`}
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Unggah Data Pegawai</span>
                   </button>
                 )}
               </div>
@@ -776,7 +790,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     canAccessMenu(currentUser, 'rumah-dinas') ||
                     canAccessMenu(currentUser, 'kehadiran-lembur') ||
                     canAccessMenu(currentUser, 'kehadiran-cuti') ||
-                    canAccessMenu(currentUser, 'kehadiran-plh')) && (
+                    canAccessMenu(currentUser, 'kehadiran-plh') ||
+                    canAccessMenu(currentUser, 'kehadiran-pegawai')) && (
                     <div className="space-y-2">
                       <p className="text-[11px] font-bold tracking-wide text-slate-400 uppercase">
                         Layanan Umum &amp; Kehadiran
@@ -789,6 +804,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           { id: 'kehadiran-lembur' as MenuId, label: 'Pengajuan Lembur', icon: Clock },
                           { id: 'kehadiran-cuti' as MenuId, label: 'Cuti / DL', icon: Briefcase },
                           { id: 'kehadiran-plh' as MenuId, label: 'Plh / Plt', icon: UserCheck },
+                          { id: 'kehadiran-pegawai' as MenuId, label: 'Data Pegawai', icon: FileSpreadsheet },
                         ]
                           .filter((item) => canAccessMenu(currentUser, item.id))
                           .map((item) => {

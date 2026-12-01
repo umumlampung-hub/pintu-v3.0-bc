@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Briefcase, CheckCircle2, Clock, Plus, UserCheck } from 'lucide-react';
+import { Briefcase, CheckCircle2, Clock, FileSpreadsheet, Plus, UserCheck } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
+import { PegawaiManagerSection } from '../components/PegawaiManagerSection';
 import { usePintu } from '../context/PintuContext';
 import { formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
 import { canAccessMenu, hasRole } from '../utils/rbac';
@@ -12,7 +13,7 @@ function calcDurationHours(jamMulai: string, jamSelesai: string): number {
   return diff > 0 ? Number((diff / 60).toFixed(2)) : 0;
 }
 
-export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' }> = ({ mode }) => {
+export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawai' }> = ({ mode }) => {
   const { snapshot, currentUser, performAction, notify, setActiveMenu } = usePintu();
   const today = getTodayWib();
 
@@ -98,9 +99,35 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' }> = ({ m
     reader.readAsDataURL(file);
   };
 
+  const combinedPegawaiOptions = useMemo(() => {
+    const map = new Map<string, { id: string; nama: string; nip: string; jabatan: string; unitId: string }>();
+    for (const u of snapshot.users) {
+      map.set(u.userId, {
+        id: u.userId,
+        nama: u.nama,
+        nip: u.nip,
+        jabatan: u.jabatan,
+        unitId: u.unitId,
+      });
+    }
+    const existingNips = new Set(snapshot.users.map((u) => String(u.nip || '').trim()).filter(Boolean));
+    for (const p of snapshot.dataPegawai || []) {
+      const cleanNip = String(p.nip || '').trim();
+      if (cleanNip && existingNips.has(cleanNip)) continue;
+      map.set(p.pegawaiId, {
+        id: p.pegawaiId,
+        nama: p.nama,
+        nip: p.nip,
+        jabatan: p.jabatan,
+        unitId: p.unitId || 'UNIT-UMUM',
+      });
+    }
+    return Array.from(map.values()).sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+  }, [snapshot.users, snapshot.dataPegawai]);
+
   const handleSubmitAbsen = async (e: React.FormEvent) => {
     e.preventDefault();
-    const usr = snapshot.users.find((u) => u.userId === pegawaiId);
+    const usr = combinedPegawaiOptions.find((u) => u.id === pegawaiId);
     setSubmitting(true);
     try {
       await performAction('createKetidakhadiran', {
@@ -211,17 +238,21 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' }> = ({ m
               ? 'Manajemen Cuti, Izin, Diklat & Dinas Luar'
               : mode === 'plh'
                 ? 'Penunjukan Pejabat Plh & Plt'
-                : 'Pengajuan Lembur Pegawai'}
+                : mode === 'pegawai'
+                  ? 'Unggah & Kelola Data Pegawai'
+                  : 'Pengajuan Lembur Pegawai'}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {mode === 'lembur'
               ? 'Formulir pengajuan lembur pegawai dan konfirmasi persetujuan oleh Pelaksana SDM'
-              : 'Pencatatan ketersediaan pegawai real-time dan delegasi pejabat pengganti harian terdokumentasi'}
+              : mode === 'pegawai'
+                ? 'Impor massal file Excel atau perekaman cepat form (< 5 pegawai) oleh Pelaksana SDM'
+                : 'Pencatatan ketersediaan pegawai real-time dan delegasi pejabat pengganti harian terdokumentasi'}
           </p>
         </div>
 
         {mode !== 'lembur' && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2 whitespace-nowrap sm:flex-nowrap">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 whitespace-nowrap">
             <div className="flex shrink-0 flex-wrap rounded-lg bg-[#F3F5F9] p-1 dark:bg-[#091830]">
               {canAccessMenu(currentUser, 'kehadiran-cuti') && (
                 <button
@@ -257,8 +288,25 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' }> = ({ m
                   Pejabat Plh / Plt
                 </button>
               )}
+              {canAccessMenu(currentUser, 'kehadiran-pegawai') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPage(1);
+                    setActiveMenu('kehadiran-pegawai');
+                  }}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
+                    mode === 'pegawai'
+                      ? 'bg-pintu-primary text-pintu-on-primary'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                  }`}
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" />
+                  Unggah Data Pegawai
+                </button>
+              )}
             </div>
-            {canManageSdm && (
+            {canManageSdm && mode !== 'pegawai' && (
               <button
                 type="button"
                 onClick={() => setFormOpen(true)}
@@ -272,7 +320,9 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' }> = ({ m
         )}
       </div>
 
-      {mode === 'cuti' ? (
+      {mode === 'pegawai' ? (
+        <PegawaiManagerSection />
+      ) : mode === 'cuti' ? (
         <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -614,8 +664,8 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' }> = ({ m
                   onChange={(e) => setPegawaiId(e.target.value)}
                   className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                 >
-                  {snapshot.users.map((u) => (
-                    <option key={u.userId} value={u.userId}>
+                  {combinedPegawaiOptions.map((u) => (
+                    <option key={u.id} value={u.id}>
                       {u.nama} ({u.jabatan})
                     </option>
                   ))}

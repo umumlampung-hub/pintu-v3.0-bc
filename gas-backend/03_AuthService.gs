@@ -2,12 +2,12 @@
  * PINTU v3.0 — Google Apps Script Backend
  * File: 03_AuthService.gs
  * Autentikasi internal, KDF Password Hashing (iterated HMAC-SHA256 + Salt),
- * Session Token HMAC, Rate Limiting, Registrasi, dan Reset Password.
+ * Session Token HMAC, Rate Limiting, Claim Admin Awal, dan Reset Password Aman.
  */
 
 function generateRandomHex_(byteLen) {
-  var raw = Utilities.getUuid() + '-' + Date.now() + '-' + Math.random();
-  var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, raw);
+  var raw = Utilities.getUuid() + '-' + Utilities.getUuid() + '-' + Date.now();
+  var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_512, raw);
   return bytesToHex_(digest).slice(0, (byteLen || 16) * 2);
 }
 
@@ -16,6 +16,17 @@ function bytesToHex_(bytes) {
     var v = (b < 0 ? b + 256 : b).toString(16);
     return v.length === 1 ? '0' + v : v;
   }).join('');
+}
+
+function constantTimeEqual_(a, b) {
+  var strA = String(a || '');
+  var strB = String(b || '');
+  if (!strA || strA.length !== strB.length) return false;
+  var diff = 0;
+  for (var i = 0; i < strA.length; i++) {
+    diff |= strA.charCodeAt(i) ^ strB.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
 /**
@@ -37,13 +48,14 @@ function hashPasswordKdf_(password, salt) {
 
 function verifyPasswordKdf_(password, salt, storedHash) {
   var raw = String(storedHash || '');
+  if (!raw || !salt) return false;
   if (raw.indexOf('v2$') === 0) {
     var parts = raw.split('$');
     var rounds = Number(parts[1]) || (PINTU_CONFIG.FAST_KDF_ITERATIONS || 64);
     var expected = parts[2] || '';
-    return runHmacRounds_(password, salt, rounds) === expected;
+    return constantTimeEqual_(runHmacRounds_(password, salt, rounds), expected);
   }
-  return runHmacRounds_(password, salt, PINTU_CONFIG.PBKDF2_ITERATIONS || 1000) === raw;
+  return constantTimeEqual_(runHmacRounds_(password, salt, PINTU_CONFIG.PBKDF2_ITERATIONS || 1000), raw);
 }
 
 function signSessionToken_(payloadObj) {
@@ -60,7 +72,7 @@ function verifySessionToken_(token) {
   var sig = parts[1];
   var secret = getDbIds_().HMAC_SECRET;
   var expected = Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(encoded, secret));
-  if (sig !== expected) return null;
+  if (!constantTimeEqual_(sig, expected)) return null;
   var payload = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(encoded)).getDataAsString());
   if (!payload.exp || Date.now() > payload.exp) return null;
   return payload;
@@ -90,17 +102,109 @@ function clearRateLimit_(username) {
   CacheService.getScriptCache().remove('rl_' + String(username || '').toLowerCase());
 }
 
-function getUserRolesByUsername_(usernameOrEmail) {
-  var key = String(usernameOrEmail || '').trim().toLowerCase();
-  if (!key) return { found: false, roles: [] };
+function hasInitialAdminSetupPending_() {
+  var envPass = String(PropertiesService.getScriptProperties().getProperty('INITIAL_ADMIN_PASSWORD') || '').trim();
+  if (envPass.length >= 6) return false;
   var users = readTable_('DB_CORE', 'Users');
+  var admin = null;
   for (var i = 0; i < users.length; i++) {
-    if (String(users[i].username).toLowerCase() === key || String(users[i].email).toLowerCase() === key) {
-      var roles = JSON.parse(users[i].rolesJson || '["Pegawai"]');
-      return { found: true, roles: roles, statusAkun: users[i].statusAkun };
+    var u = users[i];
+    if (String(u.userId) === 'USR-01') {
+      admin = u;
+      break;
+    }
+    try {
+      var r = JSON.parse(u.rolesJson || '[]');
+      if (r.indexOf('Admin') !== -1 && !admin) admin = u;
+    } catch (e) {}
+  }
+  if (!admin) return false;
+  return !String(admin.passwordHash || '').trim();
+}
+
+function claimInitialAdmin_(payload) {
+  if (!hasInitialAdminSetupPending_()) {
+    throw new Error('Aktivasi awal Admin sudah selesai atau dikunci oleh konfigurasi server.');
+  }
+  var newPassword = String((payload && payload.password) || '');
+  if (newPassword.length < 6) {
+    throw new Error('Kata sandi Admin minimal 6 karakter.');
+  }
+  var users = readTable_('DB_CORE', 'Users');
+  var admin = null;
+  for (var i = 0; i < users.length; i++) {
+    if (String(users[i].userId) === 'USR-01') {
+      admin = users[i];
+      break;
     }
   }
-  return { found: false, roles: [] };
+  if (!admin) {
+    for (var j = 0; j < users.length; j++) {
+      try {
+        var r = JSON.parse(users[j].rolesJson || '[]');
+        if (r.indexOf('Admin') !== -1) {
+          admin = users[j];
+          break;
+        }
+      } catch (e) {}
+    }
+  }
+  if (!admin) throw new Error('Akun Admin awal tidak ditemukan.');
+
+  var updates = {
+    statusAkun: 'Aktif',
+    lastLoginAt: new Date().toISOString()
+  };
+  var reqUsername = String((payload && payload.username) || '').trim().toLowerCase();
+  if (reqUsername && reqUsername !== String(admin.username || '').toLowerCase()) {
+    for (var k = 0; k < users.length; k++) {
+      if (String(users[k].userId) !== String(admin.userId) && String(users[k].username || '').toLowerCase() === reqUsername) {
+        throw new Error('Username sudah digunakan oleh akun lain.');
+      }
+    }
+    updates.username = reqUsername;
+  }
+  var newSalt = generateRandomHex_(16);
+  updates.salt = newSalt;
+  updates.passwordHash = hashPasswordKdf_(newPassword, newSalt);
+  var updated = updateRecordById_('DB_CORE', 'Users', 'userId', admin.userId, updates);
+  var roles = JSON.parse(updated.rolesJson || '["Admin"]');
+  recordAuthLog_(updated.username, 'ADMIN_CLAIMED', true, 'Aktivasi awal Admin berhasil');
+
+  var token = signSessionToken_({
+    userId: updated.userId,
+    username: updated.username,
+    roles: roles,
+    unitId: updated.unitId,
+    exp: Date.now() + PINTU_CONFIG.SESSION_TTL_HOURS * 3600 * 1000
+  });
+  var sanitized = sanitizeUser_(updated);
+  sanitized.availableRoles = roles.slice();
+  sanitized.roles = roles.slice();
+  return { token: token, user: sanitized };
+}
+
+function getUserRolesByActor_(actor, usernameOrEmail) {
+  if (!actor) {
+    throw new Error('Silakan login terlebih dahulu.');
+  }
+  var key = String(usernameOrEmail || '').trim().toLowerCase();
+  var isAdmin = (actor.roles || []).indexOf('Admin') !== -1;
+  if (isAdmin && key) {
+    var users = readTable_('DB_CORE', 'Users');
+    for (var i = 0; i < users.length; i++) {
+      if (String(users[i].username).toLowerCase() === key || String(users[i].email).toLowerCase() === key) {
+        var roles = JSON.parse(users[i].rolesJson || '["Pegawai"]');
+        return { found: true, roles: roles, statusAkun: users[i].statusAkun };
+      }
+    }
+    return { found: false, roles: [] };
+  }
+  return {
+    found: true,
+    roles: actor.availableRoles && actor.availableRoles.length > 0 ? actor.availableRoles : (actor.roles || []),
+    statusAkun: actor.statusAkun
+  };
 }
 
 function authenticateUser_(usernameOrEmail, password, selectedRole) {
@@ -120,21 +224,17 @@ function authenticateUser_(usernameOrEmail, password, selectedRole) {
     }
   }
 
-  if (!user) {
+  // Verifikasi kata sandi terlebih dahulu sebelum memeriksa status akun agar tidak membocorkan eksistensi/status akun
+  var passwordValid = user ? verifyPasswordKdf_(password, user.salt, user.passwordHash) : false;
+  if (!user || !passwordValid) {
     recordFailedLogin_(key);
-    recordAuthLog_(key, 'LOGIN_FAILED', false, 'Username/email tidak ditemukan');
+    recordAuthLog_(user ? user.username : key, 'LOGIN_FAILED', false, 'Kredensial tidak valid');
     throw new Error('Username atau kata sandi tidak valid.');
   }
 
   if (user.statusAkun !== 'Aktif') {
     recordAuthLog_(user.username, 'LOGIN_DENIED', false, 'Status akun: ' + user.statusAkun);
     throw new Error('Akun berstatus "' + user.statusAkun + '". Hubungi Admin untuk aktivasi.');
-  }
-
-  if (!verifyPasswordKdf_(password, user.salt, user.passwordHash)) {
-    recordFailedLogin_(key);
-    recordAuthLog_(user.username, 'LOGIN_FAILED', false, 'Kata sandi salah');
-    throw new Error('Username atau kata sandi tidak valid.');
   }
 
   var roles = JSON.parse(user.rolesJson || '["Pegawai"]');
@@ -235,6 +335,10 @@ function registerUser_(payload) {
   var users = readTable_('DB_CORE', 'Users');
   var emailLower = String(payload.email || '').trim().toLowerCase();
   var usernameLower = String(payload.username || emailLower.split('@')[0]).trim().toLowerCase();
+  var password = String(payload.password || '');
+  if (!payload.nama || !emailLower || password.length < 6) {
+    throw new Error('Nama, email, dan kata sandi (minimal 6 karakter) wajib diisi.');
+  }
 
   for (var i = 0; i < users.length; i++) {
     if (String(users[i].email).toLowerCase() === emailLower || String(users[i].username).toLowerCase() === usernameLower) {
@@ -243,7 +347,7 @@ function registerUser_(payload) {
   }
 
   var salt = generateRandomHex_(16);
-  var hash = hashPasswordKdf_(payload.password, salt);
+  var hash = hashPasswordKdf_(password, salt);
   var userId = 'USR-' + Date.now();
   var rawAvatar = payload.avatarBase64 || payload.avatarUrl || '';
   var avatarId = String(rawAvatar).indexOf('data:') === 0
@@ -276,36 +380,113 @@ function registerUser_(payload) {
   return sanitizeUser_(newUser);
 }
 
+function generateCryptoSixDigitCode_() {
+  var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + ':' + Utilities.getUuid() + ':' + Date.now());
+  var num = ((digest[0] & 0xff) << 24) | ((digest[1] & 0xff) << 16) | ((digest[2] & 0xff) << 8) | (digest[3] & 0xff);
+  num = Math.abs(num) % 900000 + 100000;
+  return String(num);
+}
+
 function requestPasswordReset_(email) {
+  var emailLower = String(email || '').trim().toLowerCase();
+  if (!emailLower || emailLower.indexOf('@') === -1) {
+    throw new Error('Masukkan format email dinas yang valid.');
+  }
+
+  var cache = CacheService.getScriptCache();
+  var reqKey = 'reset_req_' + emailLower;
+  var reqCount = Number(cache.get(reqKey) || '0');
+  if (reqCount >= 3) {
+    throw new Error('Terlalu banyak permintaan reset kata sandi. Silakan tunggu 15 menit.');
+  }
+  cache.put(reqKey, String(reqCount + 1), 900);
+
   var users = readTable_('DB_CORE', 'Users');
   var target = null;
   for (var i = 0; i < users.length; i++) {
-    if (String(users[i].email).toLowerCase() === String(email || '').trim().toLowerCase()) {
+    if (String(users[i].email).toLowerCase() === emailLower) {
       target = users[i];
       break;
     }
   }
-  if (!target) throw new Error('Email tidak ditemukan dalam database pengguna.');
-  var code = String(Math.floor(100000 + Math.random() * 900000));
-  var expiry = String(Date.now() + 15 * 60 * 1000);
-  updateRecordById_('DB_CORE', 'Users', 'userId', target.userId, { resetCode: code, resetExpiry: expiry });
-  recordAuthLog_(target.username, 'RESET_REQUEST', true, 'Kode reset dibuat');
-  return { email: target.email, resetCode: code };
+
+  if (target && target.statusAkun === 'Aktif') {
+    var code = generateCryptoSixDigitCode_();
+    var codeSalt = generateRandomHex_(16);
+    var codeHash = codeSalt + ':' + hashPasswordKdf_(code, codeSalt);
+    var expiry = String(Date.now() + 15 * 60 * 1000);
+    updateRecordById_('DB_CORE', 'Users', 'userId', target.userId, { resetCode: codeHash, resetExpiry: expiry });
+    cache.remove('reset_fail_' + emailLower);
+
+    // Kirim kode secara out-of-band melalui email dinas; JANGAN pernah kembalikan ke HTTP response
+    try {
+      MailApp.sendEmail({
+        to: target.email,
+        subject: '[PINTU] Kode Verifikasi Reset Kata Sandi',
+        body: 'Yth. ' + target.nama + ',\n\nKode verifikasi reset kata sandi akun PINTU Anda adalah: ' + code + '\nKode ini berlaku selama 15 menit. Jangan bagikan kode ini kepada siapa pun.\n\nJika Anda tidak meminta reset kata sandi, abaikan email ini.'
+      });
+    } catch (mailErr) {
+      // Tetap lanjutkan tanpa mengembalikan kode ke klien
+    }
+
+    createNotification_(['Admin'], '', 'Permintaan Reset Kata Sandi', target.nama + ' (' + target.email + ') meminta reset kata sandi.', 'pengaturan', target.userId);
+    recordAuthLog_(target.username, 'RESET_REQUEST', true, 'Kode reset dibuat dan dikirim ke email');
+  }
+
+  return {
+    accepted: true,
+    message: 'Jika email terdaftar dan berstatus aktif, kode verifikasi 6 digit telah dikirimkan ke email dinas Anda.'
+  };
 }
 
 function confirmPasswordReset_(email, code, newPassword) {
+  var emailLower = String(email || '').trim().toLowerCase();
+  if (String(newPassword || '').length < 6) {
+    throw new Error('Kata sandi baru minimal 6 karakter.');
+  }
+
+  var cache = CacheService.getScriptCache();
+  var failKey = 'reset_fail_' + emailLower;
+  var failCount = Number(cache.get(failKey) || '0');
+  if (failCount >= 5) {
+    throw new Error('Terlalu banyak percobaan kode salah. Minta kode baru setelah 15 menit.');
+  }
+
   var users = readTable_('DB_CORE', 'Users');
   var target = null;
   for (var i = 0; i < users.length; i++) {
-    if (String(users[i].email).toLowerCase() === String(email || '').trim().toLowerCase()) {
+    if (String(users[i].email).toLowerCase() === emailLower) {
       target = users[i];
       break;
     }
   }
-  if (!target) throw new Error('Akun tidak ditemukan.');
-  if (String(target.resetCode) !== String(code) || Date.now() > Number(target.resetExpiry || 0)) {
-    throw new Error('Kode rahasia salah atau sudah kedaluwarsa.');
+  if (!target || target.statusAkun !== 'Aktif') {
+    throw new Error('Kode verifikasi tidak valid atau sudah kedaluwarsa.');
   }
+
+  var stored = String(target.resetCode || '');
+  var colonIdx = stored.indexOf(':');
+  var isExpired = Date.now() > Number(target.resetExpiry || 0);
+  var isMatch = false;
+  if (!isExpired && colonIdx > 0) {
+    var codeSalt = stored.slice(0, colonIdx);
+    var expectedHash = stored.slice(colonIdx + 1);
+    isMatch = verifyPasswordKdf_(String(code || '').trim(), codeSalt, expectedHash);
+  }
+
+  if (!isMatch) {
+    var nextFails = failCount + 1;
+    cache.put(failKey, String(nextFails), 900);
+    if (nextFails >= 5) {
+      updateRecordById_('DB_CORE', 'Users', 'userId', target.userId, { resetCode: '', resetExpiry: '' });
+      recordAuthLog_(target.username, 'RESET_BLOCKED', false, 'Reset diblokir setelah 5 percobaan salah');
+    } else {
+      recordAuthLog_(target.username, 'RESET_FAILED', false, 'Kode reset tidak sesuai');
+    }
+    throw new Error('Kode verifikasi tidak valid atau sudah kedaluwarsa.');
+  }
+
+  cache.remove(failKey);
   var newSalt = generateRandomHex_(16);
   var newHash = hashPasswordKdf_(newPassword, newSalt);
   updateRecordById_('DB_CORE', 'Users', 'userId', target.userId, {

@@ -41,6 +41,7 @@ export type MenuId =
   | 'kehadiran-cuti'
   | 'kehadiran-plh'
   | 'kehadiran-lembur'
+  | 'kehadiran-pegawai'
   | 'belanja-ringkasan'
   | 'belanja-rencana'
   | 'belanja-revisi'
@@ -351,6 +352,22 @@ export interface PengajuanLembur {
   createdAt: string;
 }
 
+export interface PegawaiRecord {
+  pegawaiId: string;
+  nama: string;
+  nip: string;
+  tanggalLahir: string; // YYYY-MM-DD
+  pangkatGol: string;
+  unitId?: string;
+  unitKerja: string;
+  pendidikanTerakhir: string;
+  eselon: string;
+  jabatan: string;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface RumahDinas {
   rumdinId: string;
   kodeRumah: string;
@@ -459,6 +476,7 @@ export interface PintuDatabaseSnapshot {
   ketidakhadiran: Ketidakhadiran[];
   penunjukanPlh: PenunjukanPlh[];
   pengajuanLembur: PengajuanLembur[];
+  dataPegawai?: PegawaiRecord[];
   rumahDinas: RumahDinas[];
   hunianRumdin: HunianRumdin[];
   auditLogs: AuditLogEntry[];
@@ -466,5 +484,6 @@ export interface PintuDatabaseSnapshot {
   notifications: AppNotification[];
   sessionValid?: boolean;
   sessionUser?: UserAccount | null;
+  needsAdminSetup?: boolean;
   lastSyncedAt: string;
 }

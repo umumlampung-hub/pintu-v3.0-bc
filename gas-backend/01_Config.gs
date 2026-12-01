@@ -16,6 +16,21 @@ var PINTU_CONFIG = {
   CACHE_TTL_SECONDS: 300
 };
 
+function ensureHmacSecret_(props) {
+  var existing = props.getProperty('HMAC_SECRET');
+  if (existing && String(existing).length >= 32) {
+    return existing;
+  }
+  var seed = Utilities.getUuid() + '|' + Utilities.getUuid() + '|' + Date.now();
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, seed);
+  var hex = bytes.map(function (b) {
+    var v = (b < 0 ? b + 256 : b).toString(16);
+    return v.length === 1 ? '0' + v : v;
+  }).join('');
+  props.setProperty('HMAC_SECRET', hex);
+  return hex;
+}
+
 /**
  * Mengambil ID Database & Folder dari ScriptProperties (diisi otomatis oleh setupAllDatabases()).
  */
@@ -29,7 +44,7 @@ function getDbIds_() {
     DB_RUMDIN: props.getProperty('DB_RUMDIN_ID') || '',
     DB_AUDIT: props.getProperty('DB_AUDIT_ID') || '',
     DRIVE_FOLDER_ID: props.getProperty('DRIVE_FOLDER_ID') || '',
-    HMAC_SECRET: props.getProperty('HMAC_SECRET') || 'pintu-default-secret-change-in-props',
+    HMAC_SECRET: ensureHmacSecret_(props),
     API_SECRET: props.getProperty('GAS_API_SECRET') || ''
   };
 }
@@ -60,7 +75,8 @@ var SHEET_SCHEMAS = {
   DB_KEPEGAWAIAN: {
     Ketidakhadiran: ['absenId', 'pegawaiId', 'namaPegawai', 'nip', 'unitId', 'jenis', 'tanggalMulai', 'tanggalSelesai', 'lokasiTujuan', 'keterangan', 'namaDokumen', 'docDriveId', 'createdBy', 'createdAt'],
     PenunjukanPlh: ['plhId', 'pejabatDefinitifId', 'namaPejabatDefinitif', 'jabatanDefinitif', 'pejabatPlhId', 'namaPejabatPlh', 'jenis', 'unitId', 'tanggalMulai', 'tanggalSelesai', 'nomorSurat', 'namaDokumen', 'docDriveId', 'catatan', 'createdAt'],
-    PengajuanLembur: ['lemburId', 'pegawaiId', 'namaPegawai', 'nip', 'unitId', 'tanggal', 'jamMulai', 'jamSelesai', 'durasiJam', 'uraianTugas', 'outputLembur', 'namaDokumen', 'docDriveId', 'status', 'konfirmatorId', 'namaKonfirmator', 'confirmedAt', 'createdAt']
+    PengajuanLembur: ['lemburId', 'pegawaiId', 'namaPegawai', 'nip', 'unitId', 'tanggal', 'jamMulai', 'jamSelesai', 'durasiJam', 'uraianTugas', 'outputLembur', 'namaDokumen', 'docDriveId', 'status', 'konfirmatorId', 'namaKonfirmator', 'confirmedAt', 'createdAt'],
+    DataPegawai: ['pegawaiId', 'nama', 'nip', 'tanggalLahir', 'pangkatGol', 'unitId', 'unitKerja', 'pendidikanTerakhir', 'eselon', 'jabatan', 'createdBy', 'createdAt', 'updatedAt']
   },
   DB_RUMDIN: {
     RumahDinas: ['rumdinId', 'kodeRumah', 'namaRumah', 'alamat', 'tipe', 'statusKondisi'],

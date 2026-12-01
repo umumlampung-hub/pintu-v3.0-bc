@@ -41,7 +41,12 @@ function saveAgendaWithValidation_(actor, payload) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
-    var dates = dateRangeDays_(payload.tanggalMulai || payload.tanggal, payload.tanggalSelesai || payload.tanggal);
+    if (toMinutes_(payload.jamSelesai) <= toMinutes_(payload.jamMulai)) {
+      throw new Error('Jam selesai harus lebih besar dari jam mulai.');
+    }
+    var dates = payload.agendaId
+      ? [String(payload.tanggalMulai || payload.tanggal)]
+      : dateRangeDays_(payload.tanggalMulai || payload.tanggal, payload.tanggalSelesai || payload.tanggal);
     var existingAgendas = readTable_('DB_OPERATIONAL', 'Agenda');
     var existingLoans = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
     var vehicles = readTable_('DB_CORE', 'Kendaraan');
@@ -66,6 +71,28 @@ function saveAgendaWithValidation_(actor, payload) {
           }
         }
       }
+    }
+
+    if (payload.agendaId) {
+      var updatedAgenda = updateRecordById_('DB_OPERATIONAL', 'Agenda', 'agendaId', payload.agendaId, {
+        tanggal: dates[0],
+        jamMulai: payload.jamMulai,
+        jamSelesai: payload.jamSelesai,
+        judul: payload.judul,
+        kategoriId: payload.kategoriId,
+        pimpinanId: payload.pimpinanId,
+        namaPimpinan: payload.namaPimpinan,
+        unitId: payload.unitId,
+        ruanganId: payload.ruanganId,
+        lokasi: payload.lokasi,
+        isVirtual: isVirt,
+        linkMeeting: payload.linkMeeting || '',
+        linkBahan: payload.linkBahan || '',
+        prioritas: payload.prioritas || 'Sedang',
+        butuhMobil: Boolean(payload.butuhMobil)
+      });
+      recordAudit_(actor.userId, actor.nama, 'Agenda', 'UPDATE', payload.agendaId, 'Ubah agenda ' + payload.judul);
+      return [updatedAgenda];
     }
 
     var batchId = dates.length > 1 ? ('BATCH-AGD-' + Date.now()) : '';
@@ -213,6 +240,9 @@ function saveLoanWithValidation_(actor, payload) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    if (toMinutes_(payload.jamSelesai) <= toMinutes_(payload.jamMulai)) {
+      throw new Error('Jam selesai harus lebih besar dari jam mulai.');
+    }
     var dates = dateRangeDays_(payload.tanggalMulai, payload.tanggalSelesai || payload.tanggalMulai);
     var existingLoans = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
 
@@ -236,7 +266,7 @@ function saveLoanWithValidation_(actor, payload) {
       namaAset: payload.namaAset,
       pemohonId: actor.userId,
       namaPemohon: actor.nama,
-      noWaPemohon: payload.noWaPemohon || '',
+      noWaPemohon: payload.noWaPemohon || actor.noWa || '',
       unitId: actor.unitId,
       tanggalMulai: payload.tanggalMulai,
       tanggalSelesai: payload.tanggalSelesai || payload.tanggalMulai,
@@ -246,6 +276,7 @@ function saveLoanWithValidation_(actor, payload) {
       keperluan: payload.keperluan,
       penumpang: Number(payload.penumpang || 1),
       status: 'Menunggu',
+      batchMultiHariId: dates.length > 1 ? ('BATCH-PJM-' + Date.now()) : '',
       createdAt: new Date().toISOString()
     };
     appendRecord_('DB_OPERATIONAL', 'PeminjamanAset', record);
@@ -264,6 +295,9 @@ function processAtkApproval_(actor, reqId, decision, catatan) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    if (decision === 'Disetujui' && (actor.roles || []).indexOf('Approver') === -1) {
+      throw new Error('Hanya peran Approver yang berwenang menyetujui permintaan ATK.');
+    }
     var requests = readTable_('DB_SUPPORT', 'PermintaanATK');
     var req = null;
     for (var i = 0; i < requests.length; i++) {
@@ -273,7 +307,7 @@ function processAtkApproval_(actor, reqId, decision, catatan) {
       }
     }
     if (!req) throw new Error('Permintaan ATK tidak ditemukan.');
-    if (req.status !== 'Menunggu') throw new Error('Permintaan sudah diproses sebelumnya.');
+    if (req.status !== 'Menunggu' && decision === 'Disetujui') throw new Error('Permohonan ATK sudah disetujui sebelumnya.');
 
     if (decision === 'Disetujui') {
       var items = JSON.parse(req.itemsJson || '[]');

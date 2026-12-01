@@ -698,7 +698,7 @@ export const PengaturanView: React.FC = () => {
 
   const TEST_CHECKLIST = [
     'Buka aplikasi sebagai Mode Tamu Sekelik dan pastikan hanya menu Dashboard yang dapat diakses serta hanya menampilkan Agenda Hari Ini dan Agenda Mendatang tanpa login.',
-    'Klik Login dan uji masuk dengan akun Admin / Sespri1 / TURT / Approver (kata sandi bawaan: Pintu2027!).',
+    'Klik Login, aktifkan akun Admin awal jika belum diatur, dan uji masuk dengan akun Admin / Sespri1 / TURT / Approver yang telah dibuat.',
     'Uji Rekam Agenda Cepat (<10 detik), uji deteksi bentrok pimpinan/ruangan, dan uji centang "Alokasi Mobil Dinas".',
     'Uji Pengajuan Peminjaman Kendaraan & Peralatan (multi-hari), persetujuan Approver, penugasan driver, dan tombol WhatsApp Gateway.',
     'Uji Permintaan ATK dan pastikan setelah Approver menyetujui, saldo stok master ATK langsung berkurang otomatis.',

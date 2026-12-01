@@ -1,20 +1,106 @@
 import 'dotenv/config';
-import express from 'express';
+import express, { type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PintuEngine } from './server/engine.ts';
+import { isValidGasWebAppUrl, PintuEngine } from './server/engine.ts';
 
 const app = express();
+app.set('trust proxy', 1);
 const engine = new PintuEngine();
 const PORT = Number(process.env.PORT || 3000);
+const SESSION_COOKIE_NAME = 'pintu_session';
 
 app.use(express.json({ limit: '15mb' }));
+
+function parseCookies(cookieHeader?: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!cookieHeader) return result;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        result[key] = decodeURIComponent(val);
+      } catch {
+        result[key] = val;
+      }
+    }
+  }
+  return result;
+}
+
+function isHttpsRequest(req: Request): boolean {
+  const proto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+  return req.secure || proto.includes('https');
+}
+
+function setSessionCookie(req: Request, res: Response, token: string): void {
+  const attrs = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'Max-Age=43200',
+  ];
+  if (isHttpsRequest(req)) {
+    attrs.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    attrs.push('SameSite=Lax');
+  }
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function clearSessionCookie(req: Request, res: Response): void {
+  const attrs = [
+    `${SESSION_COOKIE_NAME}=`,
+    'Path=/',
+    'HttpOnly',
+    'Max-Age=0',
+  ];
+  if (isHttpsRequest(req)) {
+    attrs.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    attrs.push('SameSite=Lax');
+  }
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function verifySameOriginOrClientHeader(req: Request): boolean {
+  const customHeader = String(req.headers['x-pintu-client'] || '');
+  if (customHeader === 'web') return true;
+  const origin = String(req.headers.origin || '');
+  if (!origin) return false;
+  try {
+    const originHost = new URL(origin).host;
+    const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+    return Boolean(expectedHost) && originHost === expectedHost;
+  } catch {
+    return false;
+  }
+}
+
+function resolveRequestToken(req: Request, bodyToken?: string): { token?: string; viaCookie: boolean } {
+  const authHeader = String(req.headers.authorization || '');
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return { token: bearer, viaCookie: false };
+  }
+  if (bodyToken && typeof bodyToken === 'string') {
+    return { token: bodyToken, viaCookie: false };
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  if (cookies[SESSION_COOKIE_NAME]) {
+    return { token: cookies[SESSION_COOKIE_NAME], viaCookie: true };
+  }
+  return { token: undefined, viaCookie: false };
+}
 
 // Uji koneksi langsung ke endpoint Google Apps Script Web App
 app.post('/api/gas/test', async (req, res) => {
   try {
     const url = String(req.body?.gasWebAppUrl || '').trim();
-    if (!url || !url.startsWith('https://script.google.com/')) {
+    if (!isValidGasWebAppUrl(url)) {
       return res.status(400).json({
         ok: false,
         error: 'URL harus diawali https://script.google.com/macros/s/.../exec',
@@ -57,13 +143,35 @@ app.get('/api/gas-bundle', (_req, res) => {
 // Gateway utama: memproksi ke GAS Web App jika aktif, atau menjalankan PintuEngine lokal
 app.post('/api/gas', async (req, res) => {
   try {
-    const { action, payload = {}, token, forceLocal } = req.body || {};
+    const { action, payload = {}, token: bodyToken, forceLocal } = req.body || {};
     if (!action) {
       return res.status(400).json({ ok: false, error: 'Parameter action wajib diisi.' });
     }
 
+    if (action === 'logout') {
+      clearSessionCookie(req, res);
+      return res.json({ ok: true, data: true });
+    }
+
+    const { token, viaCookie } = resolveRequestToken(req, bodyToken);
+    if (viaCookie && !verifySameOriginOrClientHeader(req)) {
+      return res.status(403).json({ ok: false, error: 'Permintaan lintas origin tidak diizinkan.' });
+    }
+
     const cfg = engine.getConfig();
-    const activeGasUrl = cfg.gasWebAppUrl || process.env.GAS_WEB_APP_URL || '';
+    const rawGasUrl = cfg.gasWebAppUrl || process.env.GAS_WEB_APP_URL || '';
+    const activeGasUrl = isValidGasWebAppUrl(rawGasUrl) ? rawGasUrl.trim() : '';
+
+    const maybeAttachAuthCookie = (data: unknown) => {
+      if (
+        (action === 'login' || action === 'switchRole' || action === 'claimInitialAdmin') &&
+        data &&
+        typeof data === 'object' &&
+        typeof (data as { token?: unknown }).token === 'string'
+      ) {
+        setSessionCookie(req, res, (data as { token: string }).token);
+      }
+    };
 
     if (action === 'updateConfig') {
       const localActor = engine.verifyToken(token);
@@ -108,24 +216,18 @@ app.post('/api/gas', async (req, res) => {
               data?: {
                 sessionValid?: boolean;
                 sessionUser?: { userId: string; nama: string; roles?: string[] } | null;
-                users?: unknown[];
-                auditLogs?: unknown[];
               };
             };
-            const isGasAdmin =
+            const isGasAdmin = Boolean(
               bootParsed.ok &&
-              (bootParsed.data?.sessionUser?.roles?.includes('Admin') ||
-                (Array.isArray(bootParsed.data?.users) &&
-                  bootParsed.data.users.length > 0 &&
-                  Array.isArray(bootParsed.data?.auditLogs) &&
-                  bootParsed.data.auditLogs.length > 0));
-            if (isGasAdmin) {
-              const synced = engine.applyVerifiedConfig(
-                payload as Record<string, unknown>,
-                bootParsed.data?.sessionUser
-                  ? { userId: bootParsed.data.sessionUser.userId, nama: bootParsed.data.sessionUser.nama }
-                  : undefined,
-              );
+                bootParsed.data?.sessionValid &&
+                bootParsed.data?.sessionUser?.roles?.includes('Admin'),
+            );
+            if (isGasAdmin && bootParsed.data?.sessionUser) {
+              const synced = engine.applyVerifiedConfig(payload as Record<string, unknown>, {
+                userId: bootParsed.data.sessionUser.userId,
+                nama: bootParsed.data.sessionUser.nama,
+              });
               return res.json({ ok: true, data: synced });
             }
           }
@@ -144,12 +246,7 @@ app.post('/api/gas', async (req, res) => {
       return res.json({ ok: true, data: result });
     }
 
-    // Aksi pengaturan konfigurasi selalu disimpan ke engine agar URL GAS tersimpan
-    if (
-      !forceLocal &&
-      cfg.modeKoneksi === 'gas' &&
-      activeGasUrl
-    ) {
+    if (!forceLocal && cfg.modeKoneksi === 'gas' && activeGasUrl) {
       const masterTargets: Record<string, { dbKey: string; sheetName: string }> = {
         unitKerja: { dbKey: 'DB_CORE', sheetName: 'UnitKerja' },
         kategoriKegiatan: { dbKey: 'DB_CORE', sheetName: 'KategoriKegiatan' },
@@ -185,7 +282,58 @@ app.post('/api/gas', async (req, res) => {
           }),
         });
         const text = await gasRes.text();
-        const parsed = JSON.parse(text) as { ok?: boolean; error?: string; data?: unknown };
+        const parsed = JSON.parse(text) as { ok?: boolean; error?: string; data?: Record<string, unknown> };
+        if (
+          action === 'bootstrap' &&
+          parsed.ok &&
+          parsed.data &&
+          parsed.data.dataPegawai === undefined
+        ) {
+          const isPublic = !parsed.data.sessionValid;
+          parsed.data.dataPegawai = isPublic ? [] : engine.getDataPegawai();
+        }
+        if (
+          (action === 'savePegawaiBatch' || action === 'updatePegawai' || action === 'deletePegawai') &&
+          !parsed.ok &&
+          String(parsed.error || '').includes('Aksi tidak dikenali')
+        ) {
+          const bootRes = await fetch(activeGasUrl, {
+            method: 'POST',
+            redirect: 'follow',
+            signal: AbortSignal.timeout(15000),
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'bootstrap',
+              payload: {},
+              token,
+              apiSecret: process.env.GAS_API_SECRET || '',
+            }),
+          });
+          const bootParsed = JSON.parse(await bootRes.text()) as {
+            ok?: boolean;
+            data?: { sessionValid?: boolean; sessionUser?: { userId: string; nama: string; roles?: string[] } | null };
+          };
+          const sUser = bootParsed.data?.sessionUser;
+          const canSdm = Boolean(
+            bootParsed.ok &&
+              bootParsed.data?.sessionValid &&
+              sUser &&
+              Array.isArray(sUser.roles) &&
+              (sUser.roles.includes('Admin') || sUser.roles.includes('Pelaksana SDM')),
+          );
+          if (!canSdm || !sUser) {
+            return res.status(403).json({
+              ok: false,
+              error: 'Akses ditolak. Fitur ini khusus Pelaksana SDM atau Admin.',
+            });
+          }
+          const result = engine.executePegawaiAction(
+            action,
+            (payload || {}) as Record<string, unknown>,
+            { userId: sUser.userId, nama: sUser.nama },
+          );
+          return res.json({ ok: true, data: result });
+        }
         if (
           action === 'switchRole' &&
           !parsed.ok &&
@@ -198,6 +346,9 @@ app.post('/api/gas', async (req, res) => {
               'Deployment Google Apps Script aktif belum memiliki fungsi switchRole terbaru. Salin ulang 03_AuthService.gs & 06_Code.gs dari menu Pengaturan lalu buat New deployment di script.google.com, atau keluar dan login ulang dengan peran yang diinginkan.',
           });
         }
+        if (parsed.ok) {
+          maybeAttachAuthCookie(parsed.data);
+        }
         return res.json(parsed);
       } catch (gasErr) {
         return res.status(502).json({
@@ -208,6 +359,7 @@ app.post('/api/gas', async (req, res) => {
     }
 
     const result = engine.dispatch(String(action), payload as Record<string, unknown>, token);
+    maybeAttachAuthCookie(result);
     return res.json({ ok: true, data: result });
   } catch (err) {
     return res.status(400).json({

@@ -77,8 +77,11 @@ function seedInitialDataIfEmpty_() {
     });
   });
 
-  // Seed akun Admin default (password awal: Pintu2027! — segera ubah setelah login pertama)
-  var adminSalt = generateRandomHex_(16);
+  // Seed akun Admin awal: gunakan ScriptProperty INITIAL_ADMIN_PASSWORD jika disetel,
+  // atau biarkan kosong agar dapat diklaim sekali pakai melalui form Aktivasi Awal Admin.
+  var envAdminPass = String(PropertiesService.getScriptProperties().getProperty('INITIAL_ADMIN_PASSWORD') || '').trim();
+  var adminSalt = envAdminPass.length >= 6 ? generateRandomHex_(16) : '';
+  var adminHash = envAdminPass.length >= 6 ? hashPasswordKdf_(envAdminPass, adminSalt) : '';
   appendRecord_('DB_CORE', 'Users', {
     userId: 'USR-01',
     username: 'admin',
@@ -88,7 +91,7 @@ function seedInitialDataIfEmpty_() {
     jabatan: 'Administrator Sistem TIK',
     unitId: 'UNIT-UMUM',
     rolesJson: JSON.stringify(['Admin']),
-    passwordHash: hashPasswordKdf_('Pintu2027!', adminSalt),
+    passwordHash: adminHash,
     salt: adminSalt,
     statusAkun: 'Aktif',
     avatarUrl: '',

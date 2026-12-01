@@ -29,7 +29,7 @@ import {
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { usePintu } from '../context/PintuContext';
 import { fetchGasScriptBundle, testGasEndpoint } from '../services/pintuApi';
-import type { PengaturanSubmenuId, ThemeMode, UnitKerja, UserAccount, UserRole } from '../types/pintu';
+import type { Driver, PengaturanSubmenuId, ThemeMode, UnitKerja, UserAccount, UserRole } from '../types/pintu';
 import {
   buildPeriodFilteredBackup,
   resolveBackupPeriod,
@@ -102,6 +102,12 @@ export const PengaturanView: React.FC = () => {
   const [newCarMerk, setNewCarMerk] = useState('');
   const [newAlatNama, setNewAlatNama] = useState('');
   const [newAlatKat, setNewAlatKat] = useState<'Laptop' | 'Kamera' | 'Proyektor' | 'Audio'>('Laptop');
+  const [editingDriver, setEditingDriver] = useState<Driver | null>(null);
+  const [deleteTargetDriver, setDeleteTargetDriver] = useState<Driver | null>(null);
+  const [driverNama, setDriverNama] = useState('');
+  const [driverNoWa, setDriverNoWa] = useState('');
+  const [driverStatus, setDriverStatus] = useState<Driver['status']>('Siaga');
+  const [driverSubmitting, setDriverSubmitting] = useState(false);
   const [newAtkKode, setNewAtkKode] = useState('');
   const [newAtkNama, setNewAtkNama] = useState('');
   const [newAtkSatuan, setNewAtkSatuan] = useState('Rim');
@@ -576,6 +582,92 @@ export const PengaturanView: React.FC = () => {
       notify('success', `${label} berhasil dihapus.`);
     } catch (err) {
       notify('error', err instanceof Error ? err.message : `Gagal menghapus ${label}.`);
+    }
+  };
+
+  const resetDriverForm = () => {
+    setEditingDriver(null);
+    setDriverNama('');
+    setDriverNoWa('');
+    setDriverStatus('Siaga');
+  };
+
+  const startEditDriver = (drv: Driver) => {
+    setEditingDriver(drv);
+    setDriverNama(drv.nama || '');
+    setDriverNoWa(drv.noWa || '');
+    setDriverStatus(drv.status || 'Siaga');
+  };
+
+  const handleSubmitDriver = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanNama = driverNama.trim();
+    const cleanNoWa = driverNoWa.trim();
+    if (!cleanNama) {
+      notify('error', 'Nama driver wajib diisi.');
+      return;
+    }
+    if (!cleanNoWa) {
+      notify('error', 'Nomor WhatsApp driver wajib diisi.');
+      return;
+    }
+    setDriverSubmitting(true);
+    try {
+      if (editingDriver) {
+        await performAction('saveMasterRecord', {
+          collection: 'drivers',
+          op: 'update',
+          idField: 'driverId',
+          idValue: editingDriver.driverId,
+          record: {
+            driverId: editingDriver.driverId,
+            nama: cleanNama,
+            noWa: cleanNoWa,
+            status: driverStatus,
+          },
+        });
+        notify('success', `Data driver ${cleanNama} berhasil diperbarui.`);
+      } else {
+        await performAction('saveMasterRecord', {
+          collection: 'drivers',
+          op: 'add',
+          idField: 'driverId',
+          record: {
+            driverId: `DRV-${Date.now()}`,
+            nama: cleanNama,
+            noWa: cleanNoWa,
+            status: driverStatus,
+          },
+        });
+        notify('success', `Driver ${cleanNama} berhasil direkam.`);
+      }
+      resetDriverForm();
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menyimpan data driver.');
+    } finally {
+      setDriverSubmitting(false);
+    }
+  };
+
+  const handleConfirmDeleteDriver = async () => {
+    if (!deleteTargetDriver) return;
+    setDriverSubmitting(true);
+    try {
+      await performAction('saveMasterRecord', {
+        collection: 'drivers',
+        op: 'delete',
+        idField: 'driverId',
+        idValue: deleteTargetDriver.driverId,
+      });
+      if (editingDriver?.driverId === deleteTargetDriver.driverId) {
+        resetDriverForm();
+      }
+      notify('success', `Driver ${deleteTargetDriver.nama} berhasil dihapus.`);
+      setDeleteTargetDriver(null);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menghapus data driver.');
+    } finally {
+      setDriverSubmitting(false);
     }
   };
 
@@ -1846,6 +1938,169 @@ export const PengaturanView: React.FC = () => {
                 <Plus className="h-3.5 w-3.5" /> Tambah
               </button>
             </div>
+          </div>
+
+          <div className="space-y-4 rounded-xl border border-[#E5EAF1] bg-white p-5 lg:col-span-2 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+                  Master Driver / Pengemudi Dinas
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Rekam, ubah, atau hapus daftar pengemudi kendaraan dinas yang muncul pada penugasan peminjaman armada.
+                </p>
+              </div>
+              <span className="font-mono-tabular rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                {snapshot.drivers.length} Driver
+              </span>
+            </div>
+
+            {snapshot.drivers.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-[#E5EAF1] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                Belum ada data driver tercatat. Gunakan form di bawah ini untuk merekam driver pertama.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
+                {snapshot.drivers.map((drv) => {
+                  const statusTone =
+                    drv.status === 'Siaga'
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : drv.status === 'Bertugas'
+                        ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
+                        : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300';
+                  const isBeingEdited = editingDriver?.driverId === drv.driverId;
+                  return (
+                    <div
+                      key={drv.driverId}
+                      className={`flex items-center justify-between gap-3 rounded-lg border p-3 transition ${
+                        isBeingEdited
+                          ? 'border-pintu-primary bg-pintu-primary/5 dark:border-pintu-accent dark:bg-pintu-accent/10'
+                          : 'border-[#E5EAF1] dark:border-[#1E3557]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate font-semibold text-slate-900 dark:text-white">{drv.nama}</span>
+                          <span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${statusTone}`}>
+                            {drv.status}
+                          </span>
+                        </div>
+                        <p className="font-mono-tabular mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          WA: {drv.noWa || '-'}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => startEditDriver(drv)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <Pencil className="h-3 w-3" /> Ubah
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTargetDriver(drv)}
+                          className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2.5 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                        >
+                          <Trash2 className="h-3 w-3" /> Hapus
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <form
+              onSubmit={handleSubmitDriver}
+              className="space-y-3 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  {editingDriver ? `Ubah Data Driver: ${editingDriver.nama}` : 'Rekam Driver Baru'}
+                </p>
+                {editingDriver && (
+                  <button
+                    type="button"
+                    onClick={resetDriverForm}
+                    className="text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                  >
+                    Batal Ubah
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                <div className="sm:col-span-5">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Nama Driver <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={driverNama}
+                    onChange={(e) => setDriverNama(e.target.value)}
+                    placeholder="Nama lengkap pengemudi"
+                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Nomor WhatsApp <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={driverNoWa}
+                    onChange={(e) => setDriverNoWa(e.target.value)}
+                    placeholder="08xxxxxxxxxx"
+                    className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Status Driver
+                  </label>
+                  <select
+                    value={driverStatus}
+                    onChange={(e) => setDriverStatus(e.target.value as Driver['status'])}
+                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  >
+                    <option value="Siaga">Siaga</option>
+                    <option value="Bertugas">Bertugas</option>
+                    <option value="Izin">Izin</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                {editingDriver && (
+                  <button
+                    type="button"
+                    disabled={driverSubmitting}
+                    onClick={resetDriverForm}
+                    className="rounded-lg border border-[#E5EAF1] px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    Batal
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={driverSubmitting}
+                  className="inline-flex items-center gap-1 rounded-lg bg-pintu-primary px-3.5 py-1.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50"
+                >
+                  {editingDriver ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      {driverSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="h-3.5 w-3.5" />
+                      {driverSubmitting ? 'Menyimpan...' : 'Tambah Driver'}
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -3172,6 +3427,49 @@ export const PengaturanView: React.FC = () => {
                 className="rounded-lg bg-rose-600 px-4 py-2 font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50"
               >
                 {unitSubmitting ? 'Menghapus...' : 'Hapus Unit'}
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalShell>
+
+      {/* Modal Konfirmasi Hapus Driver */}
+      <ModalShell
+        open={Boolean(deleteTargetDriver)}
+        onClose={() => {
+          if (!driverSubmitting) setDeleteTargetDriver(null);
+        }}
+        title="Konfirmasi Hapus Driver"
+        subtitle="Pastikan driver tidak sedang ditugaskan pada peminjaman kendaraan aktif."
+        maxWidthClass="max-w-md"
+      >
+        {deleteTargetDriver && (
+          <div className="space-y-4 text-xs">
+            <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 dark:border-rose-900/50 dark:bg-rose-950/30">
+              <p className="font-semibold text-rose-900 dark:text-rose-200">{deleteTargetDriver.nama}</p>
+              <p className="font-mono-tabular mt-0.5 text-[11px] text-rose-700 dark:text-rose-300">
+                WA: {deleteTargetDriver.noWa || '-'} · Status: {deleteTargetDriver.status}
+              </p>
+            </div>
+            <p className="text-slate-600 dark:text-slate-300">
+              Apakah Anda yakin ingin menghapus data driver ini dari daftar master?
+            </p>
+            <div className="flex justify-end gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
+              <button
+                type="button"
+                disabled={driverSubmitting}
+                onClick={() => setDeleteTargetDriver(null)}
+                className="rounded-lg border border-[#E5EAF1] px-4 py-2 font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={driverSubmitting}
+                onClick={handleConfirmDeleteDriver}
+                className="rounded-lg bg-rose-600 px-4 py-2 font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50"
+              >
+                {driverSubmitting ? 'Menghapus...' : 'Hapus Driver'}
               </button>
             </div>
           </div>

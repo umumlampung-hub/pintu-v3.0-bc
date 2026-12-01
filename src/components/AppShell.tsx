@@ -675,7 +675,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </header>
 
         {/* Main Viewport */}
-        <main className="mx-auto w-full max-w-[1440px] flex-1 pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(5.75rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:p-6">
+        <main className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(5.75rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:p-6">
           {children}
         </main>
 

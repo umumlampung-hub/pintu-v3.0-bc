@@ -230,10 +230,10 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-4 rounded-xl border border-[#E5EAF1] bg-white p-5 md:flex-row md:items-center md:justify-between dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+    <div className="min-w-0 space-y-5">
+      <div className="flex min-w-0 flex-col gap-4 rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between dark:border-[#1E3557] dark:bg-[#0C1E3A]">
         <div className="min-w-0 flex-1">
-          <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+          <h1 className="font-display text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
             {mode === 'cuti'
               ? 'Manajemen Cuti, Izin, Diklat & Dinas Luar'
               : mode === 'plh'
@@ -242,7 +242,7 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
                   ? 'Unggah & Kelola Data Pegawai'
                   : 'Pengajuan Lembur Pegawai'}
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             {mode === 'lembur'
               ? 'Formulir pengajuan lembur pegawai dan konfirmasi persetujuan oleh Pelaksana SDM'
               : mode === 'pegawai'
@@ -252,8 +252,8 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
         </div>
 
         {mode !== 'lembur' && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2 whitespace-nowrap">
-            <div className="flex shrink-0 flex-wrap rounded-lg bg-[#F3F5F9] p-1 dark:bg-[#091830]">
+          <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:w-auto lg:shrink-0">
+            <div className="grid w-full min-w-0 grid-cols-1 gap-1 rounded-lg bg-[#F3F5F9] p-1 sm:inline-flex sm:w-auto sm:flex-wrap dark:bg-[#091830]">
               {canAccessMenu(currentUser, 'kehadiran-cuti') && (
                 <button
                   type="button"
@@ -261,14 +261,14 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
                     setPage(1);
                     setActiveMenu('kehadiran-cuti');
                   }}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
+                  className={`inline-flex min-h-[40px] min-w-0 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:min-h-0 sm:justify-start ${
                     mode === 'cuti'
                       ? 'bg-pintu-primary text-pintu-on-primary'
                       : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                   }`}
                 >
                   <Briefcase className="h-3.5 w-3.5 shrink-0" />
-                  Cuti / Diklat / DL
+                  <span className="truncate">Cuti / Diklat / DL</span>
                 </button>
               )}
               {canAccessMenu(currentUser, 'kehadiran-plh') && (
@@ -278,14 +278,14 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
                     setPage(1);
                     setActiveMenu('kehadiran-plh');
                   }}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
+                  className={`inline-flex min-h-[40px] min-w-0 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:min-h-0 sm:justify-start ${
                     mode === 'plh'
                       ? 'bg-pintu-primary text-pintu-on-primary'
                       : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                   }`}
                 >
                   <UserCheck className="h-3.5 w-3.5 shrink-0" />
-                  Pejabat Plh / Plt
+                  <span className="truncate">Pejabat Plh / Plt</span>
                 </button>
               )}
               {canAccessMenu(currentUser, 'kehadiran-pegawai') && (
@@ -295,14 +295,14 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
                     setPage(1);
                     setActiveMenu('kehadiran-pegawai');
                   }}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
+                  className={`inline-flex min-h-[40px] min-w-0 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:min-h-0 sm:justify-start ${
                     mode === 'pegawai'
                       ? 'bg-pintu-primary text-pintu-on-primary'
                       : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                   }`}
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" />
-                  Unggah Data Pegawai
+                  <span className="truncate">Unggah Data Pegawai</span>
                 </button>
               )}
             </div>
@@ -310,7 +310,7 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
               <button
                 type="button"
                 onClick={() => setFormOpen(true)}
-                className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary"
+                className="inline-flex min-h-[42px] w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-0 sm:w-auto"
               >
                 <Plus className="h-4 w-4 shrink-0 text-pintu-accent" />
                 {mode === 'cuti' ? 'Rekam Cuti / DL' : 'Rekam Penunjukan Plh/Plt'}

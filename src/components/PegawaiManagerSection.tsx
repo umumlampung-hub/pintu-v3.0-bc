@@ -90,6 +90,7 @@ export const PegawaiManagerSection: React.FC = () => {
   const [parseWarnings, setParseWarnings] = useState<string[]>([]);
   const [parsedRows, setParsedRows] = useState<ParsedPegawaiRow[]>([]);
   const [parsing, setParsing] = useState(false);
+  const [isDragActive, setIsDragActive] = useState(false);
 
   // Manual form (< 5 data: 1..4 rows)
   const [manualRows, setManualRows] = useState<ManualPegawaiDraft[]>(() => [createEmptyDraft(defaultUnitId)]);
@@ -349,30 +350,30 @@ export const PegawaiManagerSection: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-4 sm:space-y-5">
       {/* KPI Strip */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-          <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-            Total Pegawai Terdata
+      <div className="grid min-w-0 grid-cols-3 gap-2 sm:gap-3">
+        <div className="min-w-0 rounded-xl border border-[#E5EAF1] bg-white p-3 sm:p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+          <p className="truncate text-[10px] font-semibold tracking-wide text-slate-500 uppercase sm:text-[11px] dark:text-slate-400">
+            Total Pegawai
           </p>
-          <p className="font-mono-tabular mt-1 text-2xl font-bold text-slate-900 dark:text-white">
+          <p className="font-mono-tabular mt-1 text-xl font-bold text-slate-900 sm:text-2xl dark:text-white">
             {stats.total}
           </p>
         </div>
-        <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-          <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-            Unit Kerja Terwakili
+        <div className="min-w-0 rounded-xl border border-[#E5EAF1] bg-white p-3 sm:p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+          <p className="truncate text-[10px] font-semibold tracking-wide text-slate-500 uppercase sm:text-[11px] dark:text-slate-400">
+            Unit Kerja
           </p>
-          <p className="font-mono-tabular mt-1 text-2xl font-bold text-pintu-ink dark:text-pintu-accent-dark">
+          <p className="font-mono-tabular mt-1 text-xl font-bold text-pintu-ink sm:text-2xl dark:text-pintu-accent-dark">
             {stats.unitCount}
           </p>
         </div>
-        <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-          <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-            Pejabat Struktural (Eselon)
+        <div className="min-w-0 rounded-xl border border-[#E5EAF1] bg-white p-3 sm:p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+          <p className="truncate text-[10px] font-semibold tracking-wide text-slate-500 uppercase sm:text-[11px] dark:text-slate-400">
+            Struktural
           </p>
-          <p className="font-mono-tabular mt-1 text-2xl font-bold text-emerald-700 dark:text-emerald-400">
+          <p className="font-mono-tabular mt-1 text-xl font-bold text-emerald-700 sm:text-2xl dark:text-emerald-400">
             {stats.strukturalCount}
           </p>
         </div>
@@ -380,81 +381,109 @@ export const PegawaiManagerSection: React.FC = () => {
 
       {/* Mode Switcher: Unggah Excel vs Form Input (< 5 pegawai) */}
       {canManageSdm && (
-        <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-          <div className="mb-4 flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557]">
-            <div>
+        <div className="min-w-0 overflow-hidden rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+          <div className="mb-4 flex min-w-0 flex-col gap-3 border-b border-[#E5EAF1] pb-4 lg:flex-row lg:items-center lg:justify-between dark:border-[#1E3557]">
+            <div className="min-w-0 flex-1">
               <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
                 Metode Perekaman Data Pegawai
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                 Unggah file Excel untuk perekaman massal (≥ 5 pegawai), atau gunakan form pengisian langsung untuk kurang dari 5 pegawai.
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-[#F3F5F9] p-1 sm:flex dark:bg-[#091830]">
+            <div className="grid w-full min-w-0 grid-cols-2 gap-1.5 rounded-lg bg-[#F3F5F9] p-1 lg:w-auto lg:shrink-0 dark:bg-[#091830]">
               <button
                 type="button"
                 onClick={() => setInputMode('excel')}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition ${
+                className={`inline-flex min-h-[42px] min-w-0 items-center justify-center gap-1.5 rounded-md px-2.5 py-2 text-xs font-semibold transition sm:min-h-[38px] sm:px-3.5 ${
                   inputMode === 'excel'
                     ? 'bg-pintu-primary text-pintu-on-primary'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                 }`}
               >
                 <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" />
-                <span>Unggah File Excel</span>
+                <span className="truncate">Unggah Excel</span>
               </button>
               <button
                 type="button"
                 onClick={() => setInputMode('manual')}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition ${
+                className={`inline-flex min-h-[42px] min-w-0 items-center justify-center gap-1.5 rounded-md px-2.5 py-2 text-xs font-semibold transition sm:min-h-[38px] sm:px-3.5 ${
                   inputMode === 'manual'
                     ? 'bg-pintu-primary text-pintu-on-primary'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                 }`}
               >
                 <UserPlus className="h-3.5 w-3.5 shrink-0" />
-                <span>Form Input (&lt; 5)</span>
+                <span className="truncate">Form Input (&lt; 5)</span>
               </button>
             </div>
           </div>
 
           {inputMode === 'excel' ? (
-            <div className="space-y-4">
-              <div className="flex flex-col gap-3 rounded-xl border border-dashed border-slate-300 bg-[#F3F5F9]/70 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557] dark:bg-[#091830]/70">
-                <div className="space-y-1">
-                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                    Pilih File Excel Data Pegawai (.xlsx, .xls, .csv)
-                  </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Kolom: Nama, NIP, Tanggal Lahir, Pangkat/Gol, Unit Kerja, Pendidikan Terakhir, Eselon, Jabatan.
-                    Jika NIP sudah terdaftar, data otomatis diperbarui.
-                  </p>
+            <div className="min-w-0 space-y-4">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragActive(true);
+                }}
+                onDragLeave={() => setIsDragActive(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragActive(false);
+                  const dropped = e.dataTransfer.files?.[0];
+                  if (dropped) handleExcelFile(dropped);
+                }}
+                className={`flex w-full min-w-0 max-w-full flex-col gap-4 overflow-hidden rounded-xl border border-dashed p-4 transition sm:flex-row sm:items-center sm:justify-between sm:p-5 ${
+                  isDragActive
+                    ? 'border-pintu-primary bg-pintu-primary/5 dark:border-pintu-accent dark:bg-pintu-accent/10'
+                    : 'border-slate-300 bg-[#F3F5F9]/75 dark:border-[#1E3557] dark:bg-[#091830]/75'
+                }`}
+              >
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#E5EAF1] bg-white text-pintu-ink dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-pintu-accent-dark">
+                    <FileSpreadsheet className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
+                      Pilih File Excel Data Pegawai (.xlsx, .xls, .csv)
+                    </p>
+                    <p className="text-[11px] leading-relaxed break-words text-slate-600 dark:text-slate-300">
+                      Kolom: Nama, NIP, Tanggal Lahir, Pangkat/Gol, Unit Kerja, Pendidikan Terakhir, Eselon, Jabatan.
+                      NIP yang sudah terdaftar otomatis diperbarui.
+                    </p>
+                    {selectedFileName && (
+                      <p className="truncate pt-0.5 text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                        File terpilih: {selectedFileName}
+                      </p>
+                    )}
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={downloadPegawaiTemplateWorkbook}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    <Download className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
-                    Unduh Template .XLSX
-                  </button>
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary">
-                    <Upload className="h-3.5 w-3.5 text-pintu-accent" />
-                    <span>{parsing ? 'Membaca...' : 'Pilih File Excel'}</span>
+
+                <div className="grid w-full min-w-0 grid-cols-1 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:items-center">
+                  <label className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold whitespace-nowrap text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-[38px] sm:w-auto">
+                    <Upload className="h-4 w-4 shrink-0 text-pintu-accent" />
+                    <span>{parsing ? 'Membaca File...' : 'Pilih File Excel'}</span>
                     <input
                       ref={fileInputRef}
                       type="file"
                       accept=".xlsx,.xls,.csv,.tsv"
                       onChange={(e) => handleExcelFile(e.target.files?.[0])}
-                      className="hidden"
+                      className="sr-only"
                     />
                   </label>
+                  <button
+                    type="button"
+                    onClick={downloadPegawaiTemplateWorkbook}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-slate-700 transition hover:bg-slate-50 sm:min-h-[38px] sm:w-auto dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <Download className="h-3.5 w-3.5 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                    <span>Unduh Template .XLSX</span>
+                  </button>
                 </div>
               </div>
 
               {parseWarnings.length > 0 && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                <div className="min-w-0 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs break-words text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
                   {parseWarnings.map((w, i) => (
                     <p key={i}>{w}</p>
                   ))}
@@ -462,17 +491,17 @@ export const PegawaiManagerSection: React.FC = () => {
               )}
 
               {parsedRows.length > 0 && (
-                <div className="space-y-3 rounded-xl border border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#091830]">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-bold text-slate-900 dark:text-white">
-                        Pratinjau File: {selectedFileName}
+                <div className="min-w-0 max-w-full space-y-3 overflow-hidden rounded-xl border border-[#E5EAF1] bg-white p-3.5 sm:p-4 dark:border-[#1E3557] dark:bg-[#091830]">
+                  <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                        Pratinjau: {selectedFileName}
                       </p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
                         {validParsedRows.length} baris valid dari total {parsedRows.length} baris terbaca
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:items-center">
                       <button
                         type="button"
                         onClick={() => {
@@ -481,7 +510,7 @@ export const PegawaiManagerSection: React.FC = () => {
                           setParseWarnings([]);
                           if (fileInputRef.current) fileInputRef.current.value = '';
                         }}
-                        className="rounded-lg border border-[#E5EAF1] px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-300 dark:hover:bg-slate-800"
+                        className="min-h-[40px] rounded-lg border border-[#E5EAF1] px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 sm:min-h-0 dark:border-[#1E3557] dark:text-slate-300 dark:hover:bg-slate-800"
                       >
                         Batal
                       </button>
@@ -489,15 +518,15 @@ export const PegawaiManagerSection: React.FC = () => {
                         type="button"
                         disabled={saving || validParsedRows.length === 0}
                         onClick={handleSaveParsedExcel}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap text-white hover:bg-emerald-700 disabled:opacity-50 sm:min-h-0"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        {saving ? 'Menyimpan...' : `Simpan ${validParsedRows.length} Data Pegawai`}
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>{saving ? 'Menyimpan...' : `Simpan ${validParsedRows.length} Data`}</span>
                       </button>
                     </div>
                   </div>
 
-                  <div className="max-h-80 overflow-auto rounded-lg border border-[#E5EAF1] dark:border-[#1E3557]">
+                  <div className="max-h-80 w-full min-w-0 overflow-auto rounded-lg border border-[#E5EAF1] dark:border-[#1E3557]">
                     <table className="w-full text-left text-[11px]">
                       <thead className="sticky top-0 bg-[#F3F5F9] text-slate-600 dark:bg-[#0C1E3A] dark:text-slate-300">
                         <tr>
@@ -552,27 +581,27 @@ export const PegawaiManagerSection: React.FC = () => {
               )}
             </div>
           ) : (
-            <form onSubmit={handleSubmitManual} className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F3F5F9] px-3.5 py-2.5 text-xs text-slate-600 dark:bg-[#091830] dark:text-slate-300">
-                <span>
-                  Form pengisian cepat untuk perekaman <strong>1 s.d. 4 data pegawai</strong>. Untuk 5 pegawai atau lebih, gunakan tab <strong>Unggah File Excel</strong>.
+            <form onSubmit={handleSubmitManual} className="min-w-0 space-y-4">
+              <div className="flex min-w-0 flex-col gap-2.5 rounded-lg bg-[#F3F5F9] px-3.5 py-2.5 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between dark:bg-[#091830] dark:text-slate-300">
+                <span className="min-w-0 leading-relaxed">
+                  Form pengisian cepat untuk perekaman <strong>1 s.d. 4 data pegawai</strong>. Untuk 5 pegawai atau lebih, gunakan tab <strong>Unggah Excel</strong>.
                 </span>
                 <button
                   type="button"
                   onClick={handleAddManualRow}
                   disabled={manualRows.length >= 4}
-                  className="inline-flex items-center gap-1 rounded-md border border-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-ink hover:bg-white disabled:opacity-40 dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-[#0C1E3A]"
+                  className="inline-flex min-h-[38px] w-full shrink-0 items-center justify-center gap-1 rounded-md border border-pintu-primary px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap text-pintu-ink hover:bg-white disabled:opacity-40 sm:min-h-0 sm:w-auto dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-[#0C1E3A]"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Tambah Baris ({manualRows.length}/4)
                 </button>
               </div>
 
-              <div className="space-y-4">
+              <div className="min-w-0 space-y-4">
                 {manualRows.map((row, idx) => (
                   <div
                     key={row.draftId}
-                    className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-4 dark:border-[#1E3557] dark:bg-[#091830]"
+                    className="min-w-0 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 sm:p-4 dark:border-[#1E3557] dark:bg-[#091830]"
                   >
                     <div className="mb-3 flex items-center justify-between border-b border-[#E5EAF1] pb-2 dark:border-[#1E3557]">
                       <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
@@ -590,8 +619,8 @@ export const PegawaiManagerSection: React.FC = () => {
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                      <div>
+                    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <div className="min-w-0">
                         <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                           Nama *
                         </label>
@@ -601,11 +630,11 @@ export const PegawaiManagerSection: React.FC = () => {
                           value={row.nama}
                           onChange={(e) => updateManualRow(row.draftId, { nama: e.target.value })}
                           placeholder="Nama lengkap & gelar"
-                          className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                          className="w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
                         />
                       </div>
 
-                      <div>
+                      <div className="min-w-0">
                         <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                           NIP *
                         </label>
@@ -615,11 +644,11 @@ export const PegawaiManagerSection: React.FC = () => {
                           value={row.nip}
                           onChange={(e) => updateManualRow(row.draftId, { nip: e.target.value })}
                           placeholder="199002142014022001"
-                          className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                          className="font-mono-tabular w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
                         />
                       </div>
 
-                      <div>
+                      <div className="min-w-0">
                         <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                           Tanggal Lahir
                         </label>
@@ -627,11 +656,11 @@ export const PegawaiManagerSection: React.FC = () => {
                           type="date"
                           value={row.tanggalLahir}
                           onChange={(e) => updateManualRow(row.draftId, { tanggalLahir: e.target.value })}
-                          className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                          className="font-mono-tabular w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
                         />
                       </div>
 
-                      <div>
+                      <div className="min-w-0">
                         <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                           Pangkat/Gol
                         </label>
@@ -641,18 +670,18 @@ export const PegawaiManagerSection: React.FC = () => {
                           value={row.pangkatGol}
                           onChange={(e) => updateManualRow(row.draftId, { pangkatGol: e.target.value })}
                           placeholder="Contoh: Penata (III/c)"
-                          className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                          className="w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
                         />
                       </div>
 
-                      <div>
+                      <div className="min-w-0">
                         <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                           Unit Kerja *
                         </label>
                         <select
                           value={row.unitId}
                           onChange={(e) => updateManualRow(row.draftId, { unitId: e.target.value })}
-                          className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                          className="w-full min-w-0 max-w-full truncate rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
                         >
                           {snapshot.unitKerja.map((u) => (
                             <option key={u.unitId} value={u.unitId}>
@@ -668,12 +697,12 @@ export const PegawaiManagerSection: React.FC = () => {
                             value={row.unitKerjaCustom}
                             onChange={(e) => updateManualRow(row.draftId, { unitKerjaCustom: e.target.value })}
                             placeholder="Nama unit kerja"
-                            className="mt-1.5 w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                            className="mt-1.5 w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
                           />
                         )}
                       </div>
 
-                      <div>
+                      <div className="min-w-0">
                         <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                           Pendidikan Terakhir
                         </label>
@@ -683,18 +712,18 @@ export const PegawaiManagerSection: React.FC = () => {
                           value={row.pendidikanTerakhir}
                           onChange={(e) => updateManualRow(row.draftId, { pendidikanTerakhir: e.target.value })}
                           placeholder="Contoh: S1 Akuntansi"
-                          className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                          className="w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
                         />
                       </div>
 
-                      <div>
+                      <div className="min-w-0">
                         <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                           Eselon
                         </label>
                         <select
                           value={row.eselon}
                           onChange={(e) => updateManualRow(row.draftId, { eselon: e.target.value })}
-                          className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                          className="w-full min-w-0 max-w-full truncate rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
                         >
                           {ESELON_OPTIONS.map((es) => (
                             <option key={es} value={es}>
@@ -704,7 +733,7 @@ export const PegawaiManagerSection: React.FC = () => {
                         </select>
                       </div>
 
-                      <div>
+                      <div className="min-w-0">
                         <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                           Jabatan *
                         </label>
@@ -714,7 +743,7 @@ export const PegawaiManagerSection: React.FC = () => {
                           value={row.jabatan}
                           onChange={(e) => updateManualRow(row.draftId, { jabatan: e.target.value })}
                           placeholder="Contoh: Analis Pelaksanaan Anggaran"
-                          className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                          className="w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
                         />
                       </div>
                     </div>
@@ -726,7 +755,7 @@ export const PegawaiManagerSection: React.FC = () => {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex items-center gap-2 rounded-lg bg-pintu-primary px-5 py-2.5 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-pintu-primary px-5 py-2.5 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-0 sm:w-auto"
                 >
                   <CheckCircle2 className="h-4 w-4 text-pintu-accent" />
                   {saving ? 'Menyimpan...' : `Simpan ${manualRows.length} Data Pegawai`}
@@ -749,17 +778,17 @@ export const PegawaiManagerSection: React.FC = () => {
       </datalist>
 
       {/* Daftar Pegawai Tersimpan */}
-      <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <Users className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+      <div className="min-w-0 overflow-hidden rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+        <div className="mb-4 flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 items-center gap-2">
+            <Users className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+            <h2 className="font-display truncate text-base font-bold text-slate-900 dark:text-white">
               Database Pegawai Kanwil ({filteredPegawai.length})
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 sm:w-60 sm:flex-initial">
+          <div className="grid w-full min-w-0 grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+            <div className="relative w-full min-w-0 sm:w-56">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
@@ -769,7 +798,7 @@ export const PegawaiManagerSection: React.FC = () => {
                   setPage(1);
                 }}
                 placeholder="Cari nama, NIP, jabatan..."
-                className="w-full rounded-lg border border-[#E5EAF1] bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white py-2 pr-3 pl-8 text-xs text-slate-900 sm:py-1.5 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               />
             </div>
 
@@ -779,7 +808,7 @@ export const PegawaiManagerSection: React.FC = () => {
                 setUnitFilter(e.target.value);
                 setPage(1);
               }}
-              className="max-w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              className="w-full min-w-0 max-w-full truncate rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 sm:w-52 sm:py-1.5 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
             >
               <option value="ALL">Semua Unit Kerja</option>
               {snapshot.unitKerja.map((u) => (
@@ -793,16 +822,78 @@ export const PegawaiManagerSection: React.FC = () => {
               <button
                 type="button"
                 onClick={() => exportPegawaiWorkbook(filteredPegawai)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5EAF1] px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5EAF1] px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 sm:min-h-0 sm:w-auto dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
               >
-                <Download className="h-3.5 w-3.5" />
+                <Download className="h-3.5 w-3.5 shrink-0" />
                 Ekspor .XLSX
               </button>
             )}
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Card List (PWA) */}
+        <div className="space-y-2.5 md:hidden">
+          {pagedPegawai.length === 0 ? (
+            <div className="rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-4 py-8 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-400">
+              {pegawaiList.length === 0
+                ? 'Belum ada data pegawai tersimpan. Silakan unggah file Excel atau isi form di atas.'
+                : 'Tidak ada data pegawai yang cocok dengan filter pencarian.'}
+            </div>
+          ) : (
+            pagedPegawai.map((p) => (
+              <div
+                key={p.pegawaiId}
+                className="min-w-0 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]"
+              >
+                <div className="flex min-w-0 items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{p.nama}</p>
+                    <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                      NIP {p.nip}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                    {p.eselon || 'Non-Eselon'}
+                  </span>
+                </div>
+
+                <div className="mt-2 space-y-1 text-xs text-slate-700 dark:text-slate-200">
+                  <p className="font-medium break-words text-slate-800 dark:text-slate-100">{p.jabatan || '-'}</p>
+                  <p className="text-[11px] break-words text-slate-500 dark:text-slate-400">
+                    {p.unitKerja || '-'}
+                    {p.pangkatGol ? ` · ${p.pangkatGol}` : ''}
+                    {p.pendidikanTerakhir ? ` · ${p.pendidikanTerakhir}` : ''}
+                    {p.tanggalLahir ? ` · Lahir ${formatTanggalIndo(p.tanggalLahir)}` : ''}
+                  </p>
+                </div>
+
+                {canManageSdm && (
+                  <div className="mt-3 flex items-center justify-end gap-3 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(p)}
+                      className="inline-flex min-h-[34px] items-center gap-1 text-xs font-semibold text-pintu-ink hover:underline dark:text-pintu-accent-dark"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Ubah
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeletePegawai(p)}
+                      className="inline-flex min-h-[34px] items-center gap-1 text-xs font-semibold text-rose-600 hover:underline dark:text-rose-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Hapus
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden min-w-0 overflow-x-auto md:block">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-[#E5EAF1] text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
@@ -891,53 +982,53 @@ export const PegawaiManagerSection: React.FC = () => {
         subtitle={editingPegawai ? `NIP ${editingPegawai.nip}` : undefined}
         maxWidthClass="max-w-2xl"
       >
-        <form onSubmit={handleSaveEdit} className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
+        <form onSubmit={handleSaveEdit} className="min-w-0 space-y-4">
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Nama *</label>
               <input
                 type="text"
                 required
                 value={editForm.nama}
                 onChange={(e) => setEditForm((f) => ({ ...f, nama: e.target.value }))}
-                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">NIP *</label>
               <input
                 type="text"
                 required
                 value={editForm.nip}
                 onChange={(e) => setEditForm((f) => ({ ...f, nip: e.target.value }))}
-                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="font-mono-tabular w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Tanggal Lahir</label>
               <input
                 type="date"
                 value={editForm.tanggalLahir}
                 onChange={(e) => setEditForm((f) => ({ ...f, tanggalLahir: e.target.value }))}
-                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="font-mono-tabular w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Pangkat/Gol</label>
               <input
                 type="text"
                 list="pangkat-gol-list"
                 value={editForm.pangkatGol}
                 onChange={(e) => setEditForm((f) => ({ ...f, pangkatGol: e.target.value }))}
-                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Unit Kerja *</label>
               <select
                 value={editForm.unitId || '__CUSTOM__'}
                 onChange={(e) => setEditForm((f) => ({ ...f, unitId: e.target.value }))}
-                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="w-full min-w-0 max-w-full truncate rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               >
                 {snapshot.unitKerja.map((u) => (
                   <option key={u.unitId} value={u.unitId}>
@@ -952,11 +1043,11 @@ export const PegawaiManagerSection: React.FC = () => {
                   required
                   value={editForm.unitKerja}
                   onChange={(e) => setEditForm((f) => ({ ...f, unitKerja: e.target.value }))}
-                  className="mt-1.5 w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  className="mt-1.5 w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                 />
               )}
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                 Pendidikan Terakhir
               </label>
@@ -965,15 +1056,15 @@ export const PegawaiManagerSection: React.FC = () => {
                 list="pendidikan-terakhir-list"
                 value={editForm.pendidikanTerakhir}
                 onChange={(e) => setEditForm((f) => ({ ...f, pendidikanTerakhir: e.target.value }))}
-                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Eselon</label>
               <select
                 value={editForm.eselon}
                 onChange={(e) => setEditForm((f) => ({ ...f, eselon: e.target.value }))}
-                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="w-full min-w-0 max-w-full truncate rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               >
                 {ESELON_OPTIONS.map((es) => (
                   <option key={es} value={es}>
@@ -982,14 +1073,14 @@ export const PegawaiManagerSection: React.FC = () => {
                 ))}
               </select>
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Jabatan *</label>
               <input
                 type="text"
                 required
                 value={editForm.jabatan}
                 onChange={(e) => setEditForm((f) => ({ ...f, jabatan: e.target.value }))}
-                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               />
             </div>
           </div>

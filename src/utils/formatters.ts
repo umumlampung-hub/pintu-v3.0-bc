@@ -1,0 +1,132 @@
+export function getTodayWib(): string {
+  const now = new Date();
+  const wib = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  return wib.toISOString().slice(0, 10);
+}
+
+export function addDaysIso(dateStr: string, offset: number): string {
+  const dt = new Date(`${dateStr}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + offset);
+  return dt.toISOString().slice(0, 10);
+}
+
+export function getWeekBoundsWib(baseDateStr?: string): { monday: string; sunday: string } {
+  const base = new Date(`${baseDateStr || getTodayWib()}T00:00:00Z`);
+  const day = base.getUTCDay(); // 0=Min, 1=Sen, ...
+  const diffToMon = day === 0 ? -6 : 1 - day;
+  const mon = new Date(base.getTime());
+  mon.setUTCDate(base.getUTCDate() + diffToMon);
+  const sun = new Date(mon.getTime());
+  sun.setUTCDate(mon.getUTCDate() + 6);
+  return {
+    monday: mon.toISOString().slice(0, 10),
+    sunday: sun.toISOString().slice(0, 10),
+  };
+}
+
+export function formatTanggalIndo(dateStr: string, withWeekday = false): string {
+  if (!dateStr) return '-';
+  const dt = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(dt.getTime())) return dateStr;
+  return new Intl.DateTimeFormat('id-ID', {
+    weekday: withWeekday ? 'long' : undefined,
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(dt);
+}
+
+export function formatClockWib(date: Date): { dateText: string; timeText: string } {
+  const dateText = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    weekday: 'long',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(date);
+  const timeText = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  })
+    .format(date)
+    .replace(/\./g, ':');
+  return { dateText, timeText: `${timeText} WIB` };
+}
+
+export function formatRupiah(nominal: number): string {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(nominal || 0);
+}
+
+export function formatRupiahCompact(nominal: number): string {
+  const val = Number(nominal) || 0;
+  const abs = Math.abs(val);
+  const sign = val < 0 ? '-' : '';
+  if (abs >= 1_000_000_000_000) {
+    return `${sign}Rp ${(abs / 1_000_000_000_000).toFixed(2).replace('.', ',')} T`;
+  }
+  if (abs >= 1_000_000_000) {
+    return `${sign}Rp ${(abs / 1_000_000_000).toFixed(2).replace('.', ',')} M`;
+  }
+  if (abs >= 1_000_000) {
+    return `${sign}Rp ${(abs / 1_000_000).toFixed(1).replace('.', ',')} Jt`;
+  }
+  if (abs >= 1_000) {
+    return `${sign}Rp ${Math.round(abs / 1_000)} Rb`;
+  }
+  return `${sign}Rp ${Math.round(abs)}`;
+}
+
+export function durationHours(jamMulai: string, jamSelesai: string): number {
+  const [h1, m1] = String(jamMulai || '00:00').split(':').map(Number);
+  const [h2, m2] = String(jamSelesai || '00:00').split(':').map(Number);
+  const diff = (h2 * 60 + m2) - (h1 * 60 + m1);
+  return diff > 0 ? Number((diff / 60).toFixed(2)) : 0;
+}
+
+export function buildWhatsAppLink(phone: string, message: string): string {
+  const clean = String(phone || '').replace(/[^0-9]/g, '');
+  const normalized = clean.startsWith('0') ? `62${clean.slice(1)}` : clean;
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
+}
+
+export function paginateList<T>(items: T[], page: number, pageSize = 10): {
+  rows: T[];
+  totalPages: number;
+  safePage: number;
+} {
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = (safePage - 1) * pageSize;
+  return {
+    rows: items.slice(start, start + pageSize),
+    totalPages,
+    safePage,
+  };
+}
+
+export function downloadCsv(filename: string, rows: Array<Record<string, unknown>>): void {
+  if (!rows.length) return;
+  const headers = Object.keys(rows[0]);
+  const csvLines = [
+    headers.join(','),
+    ...rows.map((r) =>
+      headers
+        .map((h) => `"${String(r[h] ?? '').replace(/"/g, '""')}"`)
+        .join(','),
+    ),
+  ];
+  const blob = new Blob([`\uFEFF${csvLines.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}

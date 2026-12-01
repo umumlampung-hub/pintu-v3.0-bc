@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>PINTU — Satu Pintu, Semua Terbantu | Kanwil DJPb Provinsi Lampung</title>
+    <meta name="description" content="Sistem Informasi Layanan Perkantoran Terintegrasi Kantor Wilayah DJPb Provinsi Lampung." />
+    <meta property="og:title" content="PINTU — Satu Pintu, Semua Terbantu" />
+    <meta property="og:description" content="Portal layanan administrasi, agenda pimpinan, peminjaman aset, ATK, kepegawaian, belanja, dan rumah dinas Kanwil DJPb Provinsi Lampung." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#092653" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body class="bg-[#F3F5F9] text-slate-900 antialiased dark:bg-[#061224] dark:text-slate-100">
+    <div id="root"></div>
+    <script>
+      (function () {
+        var recoveredKey = 'pintu_sw_recovery_v1';
+        function clearSwAndReload() {
+          if (window.__PINTU_BOOTED__) return;
+          try {
+            if (sessionStorage.getItem(recoveredKey)) return;
+            sessionStorage.setItem(recoveredKey, '1');
+          } catch (e) {}
+          var tasks = [];
+          if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+            tasks.push(
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all(regs.map(function (r) { return r.unregister(); }));
+              })
+            );
+          }
+          if ('caches' in window && caches.keys) {
+            tasks.push(
+              caches.keys().then(function (keys) {
+                return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+              })
+            );
+          }
+          Promise.all(tasks).finally(function () {
+            window.location.reload();
+          });
+        }
+        window.addEventListener(
+          'error',
+          function (ev) {
+            if (!window.__PINTU_BOOTED__ && ev && ev.target && ev.target.tagName === 'SCRIPT') {
+              clearSwAndReload();
+            }
+          },
+          true
+        );
+        window.setTimeout(function () {
+          if (window.__PINTU_BOOTED__) return;
+          if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+            clearSwAndReload();
+          }
+        }, 6000);
+      })();
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

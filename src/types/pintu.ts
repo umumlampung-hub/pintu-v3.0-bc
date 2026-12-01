@@ -1,0 +1,470 @@
+export type UserRole =
+  | 'Admin'
+  | 'Pimpinan Tingkat 1'
+  | 'Pimpinan Tingkat 2'
+  | 'Sekretaris Pimpinan Tingkat 1'
+  | 'Sekretaris Pimpinan Tingkat 2'
+  | 'Pelaksana TURT'
+  | 'Pelaksana SDM'
+  | 'Pelaksana Keuangan'
+  | 'Approver'
+  | 'Pegawai'
+  | 'Sekelik';
+
+export type PermissionAction =
+  | 'VIEW'
+  | 'CREATE'
+  | 'UPDATE'
+  | 'DELETE'
+  | 'SUBMIT'
+  | 'VERIFY'
+  | 'APPROVE'
+  | 'REJECT'
+  | 'ASSIGN'
+  | 'PROCESS'
+  | 'COMPLETE'
+  | 'EXPORT'
+  | 'MANAGE';
+
+export type PermissionScope = 'own' | 'unit' | 'module' | 'office';
+
+export type AccountStatus = 'Aktif' | 'Menunggu Persetujuan' | 'Nonaktif';
+
+export type MenuId =
+  | 'dashboard'
+  | 'kalender'
+  | 'ruang-pimpinan'
+  | 'analitik'
+  | 'rekam-agenda'
+  | 'peminjaman'
+  | 'atk'
+  | 'kehadiran-cuti'
+  | 'kehadiran-plh'
+  | 'kehadiran-lembur'
+  | 'belanja-ringkasan'
+  | 'belanja-rencana'
+  | 'belanja-revisi'
+  | 'belanja-realisasi'
+  | 'rumah-dinas'
+  | 'laporan'
+  | 'pengaturan';
+
+export type PengaturanSubmenuId =
+  | 'konfigurasi'
+  | 'user-audit'
+  | 'kendaraan-peralatan'
+  | 'stok-atk'
+  | 'rumah-dinas-master'
+  | 'kategori-agenda'
+  | 'daftar-ruangan'
+  | 'wa-organisasi'
+  | 'backup-data'
+  | 'panduan-setup';
+
+export interface UserAccount {
+  userId: string;
+  username: string;
+  email: string;
+  nama: string;
+  nip: string;
+  jabatan: string;
+  unitId: string;
+  roles: UserRole[];
+  availableRoles?: UserRole[];
+  statusAkun: AccountStatus;
+  avatarUrl?: string;
+  noWa?: string;
+  createdAt: string;
+  lastLoginAt?: string;
+}
+
+export interface UnitKerja {
+  unitId: string;
+  kodeUnit: string;
+  namaUnit: string;
+  tingkatPimpinan: 1 | 2;
+  namaPimpinan: string;
+  nipPimpinan: string;
+  jabatanPimpinan: string;
+}
+
+export interface KategoriKegiatan {
+  kategoriId: string;
+  namaKategori: string;
+  kodeWarna: string;
+  deskripsi: string;
+}
+
+export interface Ruangan {
+  ruanganId: string;
+  namaRuangan: string;
+  kapasitas: number;
+  lokasi: string;
+  isVirtualDefault: boolean;
+}
+
+export interface Kendaraan {
+  kendaraanId: string;
+  kode: string;
+  nopol: string;
+  merkJenis: string;
+  kapasitas: number;
+  status: 'Tersedia' | 'Digunakan' | 'Perawatan';
+  konsumsiBbmKmPerLiter: number;
+}
+
+export interface PeralatanElektronik {
+  alatId: string;
+  kode: string;
+  namaAlat: string;
+  kategori: 'Laptop' | 'Kamera' | 'Proyektor' | 'Audio' | 'Lainnya';
+  kondisi: 'Baik' | 'Perbaikan';
+  status: 'Tersedia' | 'Dipinjam';
+}
+
+export interface Driver {
+  driverId: string;
+  nama: string;
+  noWa: string;
+  status: 'Siaga' | 'Bertugas' | 'Izin';
+}
+
+export type AgendaStatus = 'Terjadwal' | 'Berlangsung' | 'Selesai' | 'Ditunda' | 'Dibatalkan';
+export type AgendaPrioritas = 'Tinggi' | 'Sedang' | 'Rendah';
+
+export interface AgendaItem {
+  agendaId: string;
+  tanggal: string; // YYYY-MM-DD
+  jamMulai: string; // HH:MM
+  jamSelesai: string; // HH:MM
+  judul: string;
+  kategoriId: string;
+  pimpinanId: string; // unitId atau userId pimpinan
+  namaPimpinan: string;
+  unitId: string;
+  ruanganId: string;
+  lokasi: string;
+  isVirtual: boolean;
+  linkMeeting?: string;
+  linkBahan?: string;
+  prioritas: AgendaPrioritas;
+  status: AgendaStatus;
+  butuhMobil: boolean;
+  peminjamanMobilId?: string;
+  batchMultiHariId?: string;
+  delegasiUnitId?: string;
+  delegasiNama?: string;
+  notulensi?: string;
+  tindakLanjut?: string;
+  statusTindakLanjut?: 'Belum' | 'Proses' | 'Selesai';
+  createdBy: string;
+  createdAt: string;
+}
+
+export type PinjamStatus = 'Menunggu' | 'Disetujui' | 'Ditolak' | 'Digunakan' | 'Selesai' | 'Dibatalkan';
+
+export interface PeminjamanAset {
+  pinjamId: string;
+  jenisAset: 'Kendaraan' | 'Peralatan';
+  asetId: string;
+  namaAset: string;
+  pemohonId: string;
+  namaPemohon: string;
+  noWaPemohon?: string;
+  unitId: string;
+  tanggalMulai: string; // YYYY-MM-DD
+  tanggalSelesai: string; // YYYY-MM-DD
+  jamMulai: string; // HH:MM
+  jamSelesai: string; // HH:MM
+  tujuan: string;
+  keperluan: string;
+  penumpang: number;
+  driverId?: string;
+  namaDriver?: string;
+  status: PinjamStatus;
+  approverId?: string;
+  catatanApprover?: string;
+  kmAwal?: number;
+  kmAkhir?: number;
+  bbmLiter?: number;
+  batchMultiHariId?: string;
+  createdAt: string;
+}
+
+export type PemeliharaanJenis =
+  | 'Pengisian BBM'
+  | 'Servis Berkala'
+  | 'Perbaikan'
+  | 'Pajak / KIR'
+  | 'Cuci & Kebersihan';
+
+export interface PemeliharaanKendaraanBbm {
+  maintenanceId: string;
+  kendaraanId: string;
+  namaKendaraan: string;
+  tanggal: string; // YYYY-MM-DD
+  jenisKegiatan: PemeliharaanJenis;
+  odometerKm: number;
+  literBbm?: number;
+  jenisBbm?: string;
+  biayaRp: number;
+  bengkelAtauSpbu: string;
+  servisBerikutnyaKm?: number;
+  keterangan: string;
+  dicatatOleh: string;
+  createdAt: string;
+}
+
+export interface ATKMasterItem {
+  atkId: string;
+  kode: string;
+  namaBarang: string;
+  satuan: string;
+  stokSaatIni: number;
+  stokMinimal: number;
+}
+
+export interface PermintaanATKItem {
+  atkId: string;
+  namaBarang: string;
+  satuan: string;
+  jumlah: number;
+}
+
+export interface PermintaanATK {
+  reqId: string;
+  pemohonId: string;
+  namaPemohon: string;
+  unitId: string;
+  tanggal: string;
+  items: PermintaanATKItem[];
+  keperluan: string;
+  status: 'Menunggu' | 'Disetujui' | 'Ditolak' | 'Selesai';
+  approverId?: string;
+  catatanApprover?: string;
+  createdAt: string;
+}
+
+export type JenisBelanjaKode = '51' | '52' | '53';
+
+export interface RencanaBelanja {
+  rencanaId: string;
+  tahun: number;
+  triwulan: 1 | 2 | 3 | 4;
+  bulan?: number; // 1-12
+  unitId: string;
+  jenisBelanja?: JenisBelanjaKode | string;
+  akunBelanja: string;
+  uraian: string;
+  pagu: number;
+  targetRealisasi: number;
+  updatedAt: string;
+}
+
+export interface RealisasiBelanja {
+  realisasiId: string;
+  rencanaId: string;
+  tahun: number;
+  triwulan: 1 | 2 | 3 | 4;
+  bulan: number; // 1-12
+  unitId: string;
+  jenisBelanja?: JenisBelanjaKode | string;
+  akunBelanja?: string;
+  nominalRealisasi: number;
+  keterangan: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export type JenisRevisiBelanja = 'Penambahan' | 'Pengurangan';
+
+export interface RevisiBelanja {
+  revisiId: string;
+  tahun: number;
+  triwulan: 1 | 2 | 3 | 4;
+  tanggalRevisi: string; // YYYY-MM-DD
+  unitId: string;
+  jenisBelanja: JenisBelanjaKode | string;
+  akunBelanja: string;
+  uraian?: string;
+  jenisRevisi: JenisRevisiBelanja;
+  nominalRevisi: number; // nilai absolut positif; bertanda (+) untuk Penambahan, (-) untuk Pengurangan
+  nomorDokumen?: string;
+  keterangan: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface Ketidakhadiran {
+  absenId: string;
+  pegawaiId: string;
+  namaPegawai: string;
+  nip: string;
+  unitId: string;
+  jenis: 'Cuti' | 'Izin' | 'Diklat' | 'Dinas Luar';
+  tanggalMulai: string;
+  tanggalSelesai: string;
+  lokasiTujuan: string;
+  keterangan: string;
+  namaDokumen?: string;
+  docDataUrl?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface PenunjukanPlh {
+  plhId: string;
+  pejabatDefinitifId: string;
+  namaPejabatDefinitif: string;
+  jabatanDefinitif: string;
+  pejabatPlhId: string;
+  namaPejabatPlh: string;
+  jenis: 'Plh' | 'Plt';
+  unitId: string;
+  tanggalMulai: string;
+  tanggalSelesai: string;
+  nomorSurat: string;
+  namaDokumen?: string;
+  docDataUrl?: string;
+  catatan?: string;
+  createdAt: string;
+}
+
+export interface PengajuanLembur {
+  lemburId: string;
+  pegawaiId: string;
+  namaPegawai: string;
+  nip: string;
+  unitId: string;
+  tanggal: string; // YYYY-MM-DD
+  jamMulai: string; // HH:MM
+  jamSelesai: string; // HH:MM
+  durasiJam: number;
+  uraianTugas: string;
+  outputLembur?: string;
+  namaDokumen?: string;
+  docDataUrl?: string;
+  status: 'Diajukan' | 'Terkonfirmasi';
+  konfirmatorId?: string;
+  namaKonfirmator?: string;
+  confirmedAt?: string;
+  createdAt: string;
+}
+
+export interface RumahDinas {
+  rumdinId: string;
+  kodeRumah: string;
+  namaRumah: string;
+  alamat: string;
+  tipe: string;
+  statusKondisi: 'Layak Huni' | 'Renovasi';
+}
+
+export interface HunianRumdin {
+  hunianId: string;
+  rumdinId: string;
+  namaRumah: string;
+  penghuniId: string;
+  namaPenghuni: string;
+  nipPenghuni: string;
+  unitId: string;
+  tanggalMasuk: string;
+  tanggalKeluar: string;
+  keperluan: string;
+  status: 'Menunggu' | 'Aktif' | 'Selesai' | 'Ditolak';
+  approverId?: string;
+  catatanApprover?: string;
+  createdAt: string;
+}
+
+export interface AuditLogEntry {
+  logId: string;
+  timestamp: string;
+  actorId: string;
+  actorName: string;
+  module: string;
+  action: string;
+  targetId: string;
+  summary: string;
+}
+
+export interface AuthLogEntry {
+  authId: string;
+  timestamp: string;
+  username: string;
+  event: string;
+  success: boolean;
+  note: string;
+}
+
+export interface AppNotification {
+  notifId: string;
+  targetRoles: UserRole[];
+  targetUserId?: string;
+  title: string;
+  message: string;
+  targetTab: MenuId;
+  targetRecordId?: string;
+  isReadBy: string[];
+  createdAt: string;
+}
+
+export interface WaContactConfig {
+  id: string;
+  nama: string;
+  jabatan: string;
+  peran: 'Pelaksana TURT' | 'Approver';
+  noWa: string; // format 628xxx
+}
+
+export type ThemeMode = 'light' | 'dark' | 'system';
+
+export interface AppConfiguration {
+  namaAplikasi: string;
+  tagline: string;
+  namaInstansi: string;
+  namaKementerian: string;
+  namaEselon1: string;
+  alamatKantor: string;
+  warnaUtama: string;
+  warnaSekunder?: string;
+  warnaAksen: string;
+  temaWarna?: string;
+  gasWebAppUrl: string;
+  modeKoneksi: 'sandbox' | 'gas';
+  pejabatPenandatanganNama: string;
+  pejabatPenandatanganNip: string;
+  pejabatPenandatanganJabatan: string;
+  waContacts: WaContactConfig[];
+  versiAplikasi: string;
+}
+
+export interface PintuDatabaseSnapshot {
+  config: AppConfiguration;
+  users: UserAccount[];
+  unitKerja: UnitKerja[];
+  kategoriKegiatan: KategoriKegiatan[];
+  ruangan: Ruangan[];
+  kendaraan: Kendaraan[];
+  peralatan: PeralatanElektronik[];
+  drivers: Driver[];
+  agenda: AgendaItem[];
+  peminjaman: PeminjamanAset[];
+  pemeliharaanKendaraan: PemeliharaanKendaraanBbm[];
+  atkMaster: ATKMasterItem[];
+  permintaanAtk: PermintaanATK[];
+  rencanaBelanja: RencanaBelanja[];
+  revisiBelanja?: RevisiBelanja[];
+  realisasiBelanja: RealisasiBelanja[];
+  ketidakhadiran: Ketidakhadiran[];
+  penunjukanPlh: PenunjukanPlh[];
+  pengajuanLembur: PengajuanLembur[];
+  rumahDinas: RumahDinas[];
+  hunianRumdin: HunianRumdin[];
+  auditLogs: AuditLogEntry[];
+  authLogs: AuthLogEntry[];
+  notifications: AppNotification[];
+  sessionValid?: boolean;
+  sessionUser?: UserAccount | null;
+  lastSyncedAt: string;
+}

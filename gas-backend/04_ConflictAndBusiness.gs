@@ -1,0 +1,354 @@
+/**
+ * PINTU v3.0 — Google Apps Script Backend
+ * File: 04_ConflictAndBusiness.gs
+ * Enjin Anti-Bentrok Agenda, Peminjaman Kendaraan/Alat, Pengurangan Stok ATK Atomik,
+ * dan Anti-Bentrok Penghunian Rumah Dinas (menggunakan LockService).
+ */
+
+function toMinutes_(hhmm) {
+  var parts = String(hhmm || '00:00').split(':');
+  return Number(parts[0]) * 60 + Number(parts[1]);
+}
+
+function timeOverlaps_(startA, endA, startB, endB) {
+  return toMinutes_(startA) < toMinutes_(endB) && toMinutes_(startB) < toMinutes_(endA);
+}
+
+function dateRangeDays_(startStr, endStr) {
+  var start = new Date(startStr + 'T00:00:00Z');
+  var end = new Date(endStr + 'T00:00:00Z');
+  var list = [];
+  var cur = new Date(start.getTime());
+  while (cur <= end) {
+    list.push(cur.toISOString().slice(0, 10));
+    cur.setUTCDate(cur.getUTCDate() + 1);
+    if (list.length > 31) {
+      throw new Error('Rentang multi-hari maksimal 31 hari berturut-turut.');
+    }
+  }
+  return list;
+}
+
+function isVirtualLocation_(lokasi) {
+  var low = String(lokasi || '').toLowerCase();
+  return low.indexOf('virtual') !== -1 || low.indexOf('zoom') !== -1 || low.indexOf('teams') !== -1;
+}
+
+/**
+ * Rekam Agenda dengan Validasi Anti-Bentrok Multi-Hari + Alokasi Mobil Otomatis.
+ */
+function saveAgendaWithValidation_(actor, payload) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var dates = dateRangeDays_(payload.tanggalMulai || payload.tanggal, payload.tanggalSelesai || payload.tanggal);
+    var existingAgendas = readTable_('DB_OPERATIONAL', 'Agenda');
+    var existingLoans = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
+    var vehicles = readTable_('DB_CORE', 'Kendaraan');
+
+    var isVirt = Boolean(payload.isVirtual) || isVirtualLocation_(payload.lokasi);
+
+    // 1. Cek konflik seluruh hari terlebih dahulu sebelum menulis data
+    for (var d = 0; d < dates.length; d++) {
+      var tgl = dates[d];
+      for (var i = 0; i < existingAgendas.length; i++) {
+        var a = existingAgendas[i];
+        if (payload.agendaId && a.agendaId === payload.agendaId) continue;
+        if (a.tanggal !== tgl) continue;
+        if (a.status === 'Dibatalkan' || a.status === 'Ditunda') continue;
+
+        if (timeOverlaps_(payload.jamMulai, payload.jamSelesai, a.jamMulai, a.jamSelesai)) {
+          if (a.pimpinanId === payload.pimpinanId) {
+            throw new Error('Bentrok Pimpinan pada ' + tgl + ' (' + a.jamMulai + '-' + a.jamSelesai + '): ' + a.judul);
+          }
+          if (!isVirt && !isVirtualLocation_(a.lokasi) && a.ruanganId === payload.ruanganId) {
+            throw new Error('Bentrok Ruangan pada ' + tgl + ' (' + a.jamMulai + '-' + a.jamSelesai + '): ' + a.lokasi);
+          }
+        }
+      }
+    }
+
+    var batchId = dates.length > 1 ? ('BATCH-AGD-' + Date.now()) : '';
+    var createdItems = [];
+
+    for (var d2 = 0; d2 < dates.length; d2++) {
+      var dateItem = dates[d2];
+      var pinjamMobilId = '';
+
+      // 2. Alokasi mobil dinas / peralatan otomatis atau sesuai rincian form pop-up
+      if (payload.butuhMobil) {
+        var ld = payload.loanDetails || null;
+        if (ld && ld.asetId && d2 === 0) {
+          var lJenis = ld.jenisAset === 'Peralatan' ? 'Peralatan' : 'Kendaraan';
+          var lTglMulai = ld.tanggalMulai || dateItem;
+          var lTglSelesai = ld.tanggalSelesai || lTglMulai;
+          var lJamMulai = ld.jamMulai || payload.jamMulai;
+          var lJamSelesai = ld.jamSelesai || payload.jamSelesai;
+          var ldConflict = false;
+          for (var lc = 0; lc < existingLoans.length; lc++) {
+            var ln0 = existingLoans[lc];
+            if (ln0.jenisAset !== lJenis || ln0.asetId !== ld.asetId) continue;
+            if (['Ditolak', 'Dibatalkan', 'Selesai'].indexOf(ln0.status) !== -1) continue;
+            if (lTglMulai <= ln0.tanggalSelesai && lTglSelesai >= ln0.tanggalMulai &&
+                timeOverlaps_(lJamMulai, lJamSelesai, ln0.jamMulai, ln0.jamSelesai)) {
+              ldConflict = true;
+              break;
+            }
+          }
+          if (ldConflict) {
+            throw new Error('Aset ' + (ld.namaAset || ld.asetId) + ' bentrok pada jadwal peminjaman tersebut.');
+          }
+          pinjamMobilId = 'PJM-AUTO-' + Date.now() + '-' + d2;
+          var customLoanRecord = {
+            pinjamId: pinjamMobilId,
+            jenisAset: lJenis,
+            asetId: ld.asetId,
+            namaAset: ld.namaAset || ld.asetId,
+            pemohonId: actor.userId,
+            namaPemohon: actor.nama,
+            unitId: payload.unitId,
+            tanggalMulai: lTglMulai,
+            tanggalSelesai: lTglSelesai,
+            jamMulai: lJamMulai,
+            jamSelesai: lJamSelesai,
+            tujuan: ld.tujuan || payload.lokasi,
+            keperluan: ld.keperluan || ('Alokasi Agenda Pimpinan: ' + payload.judul),
+            penumpang: Number(ld.penumpang || 3),
+            status: 'Disetujui',
+            approverId: actor.userId,
+            createdAt: new Date().toISOString()
+          };
+          appendRecord_('DB_OPERATIONAL', 'PeminjamanAset', customLoanRecord);
+          existingLoans.push(customLoanRecord);
+        } else if (ld && ld.asetId && d2 > 0) {
+          pinjamMobilId = createdItems[0] ? createdItems[0].peminjamanMobilId : '';
+        } else {
+          var chosenVehicle = null;
+          for (var v = 0; v < vehicles.length; v++) {
+            var veh = vehicles[v];
+            if (veh.status === 'Perawatan') continue;
+            var conflict = false;
+            for (var l = 0; l < existingLoans.length; l++) {
+              var ln = existingLoans[l];
+              if (ln.jenisAset !== 'Kendaraan' || ln.asetId !== veh.kendaraanId) continue;
+              if (ln.status === 'Ditolak' || ln.status === 'Dibatalkan' || ln.status === 'Selesai') continue;
+              if (dateItem >= ln.tanggalMulai && dateItem <= ln.tanggalSelesai &&
+                  timeOverlaps_(payload.jamMulai, payload.jamSelesai, ln.jamMulai, ln.jamSelesai)) {
+                conflict = true;
+                break;
+              }
+            }
+            if (!conflict) {
+              chosenVehicle = veh;
+              break;
+            }
+          }
+          if (!chosenVehicle) {
+            throw new Error('Tidak ada armada mobil dinas tersedia pada ' + dateItem + ' pukul ' + payload.jamMulai + '-' + payload.jamSelesai);
+          }
+          pinjamMobilId = 'PJM-AUTO-' + Date.now() + '-' + d2;
+          var loanRecord = {
+            pinjamId: pinjamMobilId,
+            jenisAset: 'Kendaraan',
+            asetId: chosenVehicle.kendaraanId,
+            namaAset: chosenVehicle.merkJenis + ' (' + chosenVehicle.nopol + ')',
+            pemohonId: actor.userId,
+            namaPemohon: actor.nama,
+            unitId: payload.unitId,
+            tanggalMulai: dateItem,
+            tanggalSelesai: dateItem,
+            jamMulai: payload.jamMulai,
+            jamSelesai: payload.jamSelesai,
+            tujuan: payload.lokasi,
+            keperluan: 'Alokasi Agenda Pimpinan: ' + payload.judul,
+            penumpang: 3,
+            status: 'Disetujui',
+            approverId: actor.userId,
+            createdAt: new Date().toISOString()
+          };
+          appendRecord_('DB_OPERATIONAL', 'PeminjamanAset', loanRecord);
+          existingLoans.push(loanRecord);
+        }
+      }
+
+      var newAgenda = {
+        agendaId: payload.agendaId || ('AGD-' + Date.now() + '-' + d2),
+        tanggal: dateItem,
+        jamMulai: payload.jamMulai,
+        jamSelesai: payload.jamSelesai,
+        judul: payload.judul,
+        kategoriId: payload.kategoriId,
+        pimpinanId: payload.pimpinanId,
+        namaPimpinan: payload.namaPimpinan,
+        unitId: payload.unitId,
+        ruanganId: payload.ruanganId,
+        lokasi: payload.lokasi,
+        isVirtual: isVirt,
+        linkMeeting: payload.linkMeeting || '',
+        linkBahan: payload.linkBahan || '',
+        prioritas: payload.prioritas || 'Sedang',
+        status: payload.status || 'Terjadwal',
+        butuhMobil: Boolean(payload.butuhMobil),
+        peminjamanMobilId: pinjamMobilId,
+        batchMultiHariId: batchId,
+        createdBy: actor.userId,
+        createdAt: new Date().toISOString()
+      };
+      appendRecord_('DB_OPERATIONAL', 'Agenda', newAgenda);
+      createdItems.push(newAgenda);
+    }
+
+    createNotification_(['Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Pelaksana TURT'], '', 'Agenda Baru Direkam', payload.judul + ' (' + dates.length + ' hari)', 'dashboard', createdItems[0].agendaId);
+    recordAudit_(actor.userId, actor.nama, 'Agenda', 'CREATE', createdItems[0].agendaId, 'Rekam agenda ' + payload.judul);
+    return createdItems;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Pengajuan Peminjaman Kendaraan / Peralatan dengan Anti-Bentrok Multi-Hari.
+ */
+function saveLoanWithValidation_(actor, payload) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var dates = dateRangeDays_(payload.tanggalMulai, payload.tanggalSelesai || payload.tanggalMulai);
+    var existingLoans = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
+
+    for (var d = 0; d < dates.length; d++) {
+      var tgl = dates[d];
+      for (var i = 0; i < existingLoans.length; i++) {
+        var ln = existingLoans[i];
+        if (ln.asetId !== payload.asetId) continue;
+        if (ln.status === 'Ditolak' || ln.status === 'Dibatalkan' || ln.status === 'Selesai') continue;
+        if (tgl >= ln.tanggalMulai && tgl <= ln.tanggalSelesai &&
+            timeOverlaps_(payload.jamMulai, payload.jamSelesai, ln.jamMulai, ln.jamSelesai)) {
+          throw new Error('Bentrok peminjaman ' + payload.namaAset + ' pada ' + tgl + ' (' + ln.jamMulai + '-' + ln.jamSelesai + ')');
+        }
+      }
+    }
+
+    var record = {
+      pinjamId: 'PJM-' + Date.now(),
+      jenisAset: payload.jenisAset,
+      asetId: payload.asetId,
+      namaAset: payload.namaAset,
+      pemohonId: actor.userId,
+      namaPemohon: actor.nama,
+      noWaPemohon: payload.noWaPemohon || '',
+      unitId: actor.unitId,
+      tanggalMulai: payload.tanggalMulai,
+      tanggalSelesai: payload.tanggalSelesai || payload.tanggalMulai,
+      jamMulai: payload.jamMulai,
+      jamSelesai: payload.jamSelesai,
+      tujuan: payload.tujuan,
+      keperluan: payload.keperluan,
+      penumpang: Number(payload.penumpang || 1),
+      status: 'Menunggu',
+      createdAt: new Date().toISOString()
+    };
+    appendRecord_('DB_OPERATIONAL', 'PeminjamanAset', record);
+    createNotification_(['Approver', 'Pelaksana TURT', 'Admin'], '', 'Pengajuan Peminjaman ' + payload.jenisAset, actor.nama + ' mengajukan ' + payload.namaAset, 'peminjaman', record.pinjamId);
+    recordAudit_(actor.userId, actor.nama, 'PeminjamanAset', 'SUBMIT', record.pinjamId, 'Pengajuan ' + payload.namaAset);
+    return record;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Persetujuan Permintaan ATK dengan Pengurangan Stok Otomatis Atomik.
+ */
+function processAtkApproval_(actor, reqId, decision, catatan) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var requests = readTable_('DB_SUPPORT', 'PermintaanATK');
+    var req = null;
+    for (var i = 0; i < requests.length; i++) {
+      if (requests[i].reqId === reqId) {
+        req = requests[i];
+        break;
+      }
+    }
+    if (!req) throw new Error('Permintaan ATK tidak ditemukan.');
+    if (req.status !== 'Menunggu') throw new Error('Permintaan sudah diproses sebelumnya.');
+
+    if (decision === 'Disetujui') {
+      var items = JSON.parse(req.itemsJson || '[]');
+      var masters = readTable_('DB_SUPPORT', 'ATKMaster');
+      for (var j = 0; j < items.length; j++) {
+        var reqItem = items[j];
+        var m = null;
+        for (var k = 0; k < masters.length; k++) {
+          if (masters[k].atkId === reqItem.atkId) { m = masters[k]; break; }
+        }
+        if (!m || Number(m.stokSaatIni) < Number(reqItem.jumlah)) {
+          throw new Error('Stok ATK "' + reqItem.namaBarang + '" tidak mencukupi.');
+        }
+      }
+      // Kurangi stok secara atomik
+      for (var j2 = 0; j2 < items.length; j2++) {
+        var r2 = items[j2];
+        for (var k2 = 0; k2 < masters.length; k2++) {
+          if (masters[k2].atkId === r2.atkId) {
+            var sisa = Number(masters[k2].stokSaatIni) - Number(r2.jumlah);
+            updateRecordById_('DB_SUPPORT', 'ATKMaster', 'atkId', r2.atkId, { stokSaatIni: sisa });
+            break;
+          }
+        }
+      }
+    }
+
+    var updated = updateRecordById_('DB_SUPPORT', 'PermintaanATK', 'reqId', reqId, {
+      status: decision,
+      approverId: actor.userId,
+      catatanApprover: catatan || ''
+    });
+    createNotification_(['Pegawai', 'Pelaksana TURT'], req.pemohonId, 'Status Permintaan ATK: ' + decision, 'Permohonan ' + reqId + ' telah ' + decision, 'atk', reqId);
+    recordAudit_(actor.userId, actor.nama, 'PermintaanATK', decision.toUpperCase(), reqId, 'Status ATK -> ' + decision);
+    return updated;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Persetujuan Penghunian Rumah Dinas dengan Validasi Anti-Bentrok Hunian Aktif.
+ */
+function processRumdinApproval_(actor, hunianId, decision, catatan) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var list = readTable_('DB_RUMDIN', 'HunianRumdin');
+    var target = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].hunianId === hunianId) { target = list[i]; break; }
+    }
+    if (!target) throw new Error('Data permohonan rumah dinas tidak ditemukan.');
+
+    if (decision === 'Aktif') {
+      for (var j = 0; j < list.length; j++) {
+        var h = list[j];
+        if (h.hunianId === hunianId) continue;
+        if (h.rumdinId === target.rumdinId && h.status === 'Aktif') {
+          if (!(target.tanggalKeluar < h.tanggalMasuk || target.tanggalMasuk > h.tanggalKeluar)) {
+            throw new Error('Bentrok hunian: Rumah Dinas "' + target.namaRumah + '" masih aktif dihuni oleh ' + h.namaPenghuni);
+          }
+        }
+      }
+    }
+
+    var updated = updateRecordById_('DB_RUMDIN', 'HunianRumdin', 'hunianId', hunianId, {
+      status: decision,
+      approverId: actor.userId,
+      catatanApprover: catatan || ''
+    });
+    createNotification_(['Pegawai', 'Pelaksana TURT'], target.penghuniId, 'Status Rumah Dinas: ' + decision, target.namaRumah + ' -> ' + decision, 'rumah-dinas', hunianId);
+    recordAudit_(actor.userId, actor.nama, 'HunianRumdin', decision.toUpperCase(), hunianId, 'Status Rumdin -> ' + decision);
+    return updated;
+  } finally {
+    lock.releaseLock();
+  }
+}

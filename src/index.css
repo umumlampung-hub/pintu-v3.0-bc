@@ -1,0 +1,103 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-pintu-primary: var(--pintu-navy);
+  --color-pintu-secondary: var(--pintu-navy-sec);
+  --color-pintu-accent: var(--pintu-gold);
+  --color-pintu-on-primary: var(--pintu-on-primary);
+  --color-pintu-on-primary-muted: var(--pintu-on-primary-muted);
+  --color-pintu-on-primary-surface: var(--pintu-on-primary-surface);
+  --color-pintu-on-accent: var(--pintu-on-accent);
+  --color-pintu-ink: var(--pintu-primary-ink);
+  --color-pintu-accent-dark: var(--pintu-accent-ink-dark);
+}
+
+@layer base {
+  :root {
+    --pintu-navy: #092653;
+    --pintu-navy-sec: #183D6B;
+    --pintu-gold: #D9AA43;
+    --pintu-on-primary: #FFFFFF;
+    --pintu-on-primary-muted: rgba(226, 232, 240, 0.88);
+    --pintu-on-primary-surface: rgba(255, 255, 255, 0.10);
+    --pintu-on-accent: #092653;
+    --pintu-primary-ink: #092653;
+    --pintu-accent-ink-dark: #D9AA43;
+    --pintu-surface: #F3F5F9;
+    --pintu-border: #E5EAF1;
+    --pintu-slate: #64748B;
+    font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  html {
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  html.dark select option {
+    background-color: #091830;
+    color: #f1f5f9;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #94a3b8;
+  }
+
+  html.dark input::placeholder,
+  html.dark textarea::placeholder {
+    color: #64748b;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  .font-mono-tabular {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.28);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.45);
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .print-page-break {
+    page-break-after: always;
+  }
+}

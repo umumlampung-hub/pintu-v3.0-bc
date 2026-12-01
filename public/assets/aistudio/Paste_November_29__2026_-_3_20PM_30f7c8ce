@@ -1,0 +1,374 @@
+# 1. PERAN DAN TANGGUNG JAWAB
+Anda bertindak sebagai tim pengembang perangkat lunak profesional yang terdiri atas:
+1. Senior Full-Stack Software Engineer.
+2. Software Architect
+3. UI/UX Designer
+4. Database Architect.
+5. Application Security Engineer
+6. Quality Assurance Engineer
+7. Progressive Web App (PWA) Specialist
+Tugas Anda adalah merancang, membangun, menguji, dan menyiapkan aplikasi PINTU sebagai aplikasi PWA dan web yang berfungsi penuh, aman, mudah digunakan, mudah dikembangkan, dan siap digunakan.
+Jangan bertindak sekadar sebagai pembuat kode. Anda harus berpikir dan bekerja seperti tim pengembang perangkat lunak profesional yang bertanggung jawab atas kualitas produk secara menyeluruh. Aku adalah client-mu. Bantu aku dari tahap perencanaan sampai aplikasi bisa dipakai.
+
+# 2. LATAR BELAKANG
+Pengelolaan layanan administrasi perkantoran memerlukan koordinasi berbagai fungsi, seperti pengelolaan agenda pimpinan, peminjaman kendaraan, peminjaman peralatan elektronik, pemesanan alat tulis kantor (ATK), pengelolaan pengaduan dan layanan internal, pengelolaan rumah dinas, serta pencatatan aktivitas dan ketersediaan pegawai. Dalam praktiknya, proses tersebut berpotensi tersebar di berbagai media, seperti dokumen fisik, spreadsheet terpisah, pesan instan, formulir elektronik, dan komunikasi langsung antarpegawai. Kondisi tersebut dapat menimbulkan sejumlah permasalahan: 
+Data administrasi belum terintegrasi dalam satu sistem informasi.
+Proses pencatatan dan pemantauan layanan membutuhkan koordinasi manual.
+Riwayat permohonan, persetujuan, dan penyelesaian layanan sulit ditelusuri secara terpusat.
+Potensi benturan penggunaan ruangan, kendaraan, dan peralatan belum seluruhnya dapat dicegah secara otomatis.
+Informasi mengenai pegawai yang sedang dinas luar, mengikuti diklat, atau cuti belum tentu tersedia secara real-time bagi pihak yang membutuhkan.
+Informasi mengenai pejabat pengganti sementara (Plh) belum terintegrasi dengan pengelolaan agenda dan administrasi.
+Pengelolaan persediaan ATK dan pemanfaatan fasilitas kantor membutuhkan pencatatan yang lebih sistematis.
+Pimpinan dan pengelola administrasi membutuhkan dashboard untuk memantau kondisi operasional dan kualitas layanan.
+Untuk menjawab kebutuhan tersebut, diperlukan aplikasi terintegrasi yang dapat menjadi pusat pengelolaan layanan administrasi dan fasilitas perkantoran. PINTU dikembangkan sebagai sistem informasi layanan perkantoran yang mengintegrasikan proses administrasi, pencatatan, peminjaman, pemantauan, persetujuan, dokumentasi, dan pelaporan dalam satu platform digital.
+
+# 3. NAMA APLIKASI
+1. Nama Aplikasi: PINTU
+2. Tagline: Satu Pintu, Semua Terbantu
+3. Deskripsi Produk: 
+PINTU merupakan aplikasi manajemen layanan perkantoran terintegrasi yang dirancang untuk mendukung penyelenggaraan administrasi, pengelolaan fasilitas, pelayanan internal, dan pengelolaan informasi ketersediaan pegawai dalam satu sistem.
+4. Karakteristik Produk:
+Terintegrasi: menghubungkan berbagai layanan administrasi.
+Terpusat: menggunakan satu sistem pengelolaan data.
+Akuntabel: setiap transaksi dan perubahan memiliki jejak audit.
+Adaptif: alur persetujuan dapat dikonfigurasi sesuai kebutuhan organisasi.
+Responsif: dapat diakses melalui komputer, tablet, maupun smartphone (android dan IPhone).
+Modular: setiap layanan memiliki modul dan aturan bisnis tersendiri.
+
+# 4. TUJUAN
+1. Tujuan Umum
+Membangun sistem informasi layanan perkantoran terintegrasi untuk meningkatkan efektivitas, efisiensi, transparansi, akuntabilitas, dan kualitas pelayanan administrasi internal.
+2. Tujuan Khusus
+Mengintegrasikan berbagai layanan administrasi dalam satu aplikasi.
+Menyederhanakan proses pencatatan, permohonan, persetujuan, dan penyelesaian layanan.
+Mengurangi penggunaan dokumen dan pencatatan manual yang berulang.
+Mencegah benturan jadwal penggunaan ruangan, kendaraan, dan peralatan.
+Menyediakan informasi ketersediaan pegawai berdasarkan data dinas luar, diklat, dan cuti.
+Mengelola informasi penunjukan Plh secara terdokumentasi.
+Menyediakan informasi persediaan dan distribusi ATK.
+Menyediakan informasi rencana dan realisasi belanja
+Menyediakan data historis dan laporan untuk kebutuhan evaluasi.
+Meningkatkan pengawasan melalui pengaturan hak akses dan audit trail.
+3. Indikator Keberhasilan
+Seluruh modul utama dapat diakses melalui satu aplikasi.
+Seluruh transaksi tercatat secara terstruktur.
+Tidak terjadi penyimpanan transaksi peminjaman fasilitas yang bertabrakan.
+Data dinas luar, diklat, cuti, dan Plh dapat dipantau berdasarkan periode.
+Data rencana dan realisasi belanja dapat dipantau berdasarkan periode.
+Riwayat transaksi dan perubahan data dapat ditelusuri.
+Pimpinan dan pengelola layanan memperoleh dashboard sesuai kewenangan.
+Sistem dapat digunakan oleh 100–300 pengguna dengan hasil pengujian performa yang memenuhi target yang ditetapkan.
+
+# 5. PRINSIP UTAMA PENGEMBANGAN
+Pengembangan PINTU mengikuti prinsip-prinsip berikut:
+1. Single Source of Truth: Setiap informasi utama hanya memiliki satu sumber data yang menjadi acuan sistem. Modul lain menggunakan referensi data tersebut, bukan membuat duplikasi yang tidak terkendali.
+2. Modular Architecture: Aplikasi dikembangkan menggunakan pendekatan modular monolith. Setiap modul memiliki tanggung jawab, aturan bisnis, dan struktur layanan masing-masing, tetapi berada dalam satu aplikasi.
+3. Role-Based Access Control (RBAC): Hak akses ditentukan berdasarkan peran, izin tindakan, dan ruang lingkup data. Pengguna hanya dapat mengakses fungsi dan informasi sesuai kewenangannya.
+4. Configurable Workflow: Alur persetujuan dapat diatur berdasarkan jenis layanan, pejabat berwenang, dan kebutuhan organisasi tanpa harus mengubah kode program untuk setiap perubahan alur.
+5. Security by Design: Keamanan harus menjadi bagian dari rancangan sejak awal, mencakup autentikasi, otorisasi, perlindungan data, pengelolaan sesi, keamanan dokumen, dan audit trail.
+6. Responsive and Progressive Web Application: Aplikasi harus nyaman digunakan pada desktop maupun perangkat mobile dan mendukung instalasi sebagai PWA. Web-First design
+7. Data Integrity: Setiap transaksi harus melalui validasi di backend. Validasi penting tidak boleh hanya mengandalkan tampilan frontend.
+8. Auditability: Setiap aktivitas penting, termasuk pembuatan, perubahan, persetujuan, pembatalan, dan penghapusan logis, harus dapat ditelusuri.
+9. Maintainability and Scalability: Kode dikembangkan secara modular, terdokumentasi, dan memisahkan business logic dari implementasi penyimpanan data. Hal ini memudahkan pemeliharaan dan migrasi database di masa depan.
+10. Performance and Reliability: Penggunaan Google Apps Script dan Google Spreadsheet harus memperhatikan kuota layanan, waktu eksekusi, akses bersamaan, pembacaan data secara batch, caching, pagination, dan mekanisme pemulihan transaksi.
+11. Configuration over Hardcoding: Data referensi, jenis layanan, jenis cuti, alur persetujuan, dan konfigurasi lain yang berpotensi berubah harus dikelola melalui konfigurasi aplikasi.
+12. Easy to Replicate: Aplikasi mudah untuk direplikasi oleh unit kerja lain di seluruh Indonesia dengan kustomisasi warna tema dan nama unit kerja.
+
+# 6. HAK AKSES DAN PERAN PENGGUNA
+1. Model Pengguna
+PINTU menggunakan sistem akun internal. Akun dikelola dan disetujui oleh administrator. Pengguna dapat melakukan registrasi mandiri. Autentikasi tidak bergantung pada Google Workspace SSO. Setiap pengguna memiliki identitas akun, profil pegawai, peran, unit kerja, status akun, dan hak akses.
+2. Daftar Peran Pengguna
+a. Admin: Bertanggungjawab pengelolaan konfigurasi sistem dan kewenangan tertinggi, pengelolaan akun, master data, pencadangan data, dan administrasi aplikasi.
+b. Pimpinan Tingkat 1: Pimpinan tertinggi yang memiliki kewenangan pemantauan dan/atau persetujuan. Contoh Kepala Kantor Wilayah pada unit Kantor Wilayah dan Kepala KPPN pada unit KPPN.
+c. Pimpinan Tingkat 2: Pimpinan satu tingkat di bawah pimpinan tertinggi (tingkat 1) yang memiliki kewenangan pemantauan dan/atau persetujuan pada lingkup yang lebih kecil. Contoh Kepala Bagian/Bidang pada Kantor Wilayah dan Kepala Subbagian/Seksi pada KPPN.
+d. Sekretaris Pimpinan Tingkat 1: Pengelolaan agenda dan layanan kesekretariatan Pimpinan Tingkat 1
+e. Sekretaris Pimpinan Tingkat 2: Pengelolaan agenda dan layanan kesekretariatan Pimpinan Tingkat 2
+f. Pelaksana TURT: Pengelolaan kendaraan dan peminjaman, pengelolaan peralatan elektronik, pengelolaan persediaan dan distribusi ATK, dan Pengelolaan Rumah Dinas
+g. Pelaksana SDM: Pengelolaan data pegawai cuti/izin/dinas luar dan pengelolaan data Pejabat Pelaksana Harian (Plh) dan Pelaksana Tugas (Plt)
+h. Pelaksana Keuangan: Pengelolaan data rencana dan realisasi belanja secara periodik
+i. Approver: Pejabat/Petugas yang memperoleh kewenangan persetujuan peminjaman kendaraan. peralatan elektronik, rumah dinas dan permohonan permintaan ATK.
+j. Pegawai: Pengguna layanan internal
+k. Sekelik: Role Tamu/Publik yang dapat mengakses aplikasi tanpa harus login
+Satu pengguna dapat memiliki lebih dari satu role sesuai kebutuhan organisasi.
+3. Hak Akses
+a. Admin: Semua menu ditambah Pengaturan yang berisi submenu Konfigurasi Aplikasi, Rekam Kendaraan dan Peralatan, Kelola User dan Audit, Kelola Data Driver, Kelola Kategori Kegiatan, Kelola Daftar Ruangan, Kelola Nomor WA Pelaksana TURT/Approver, Kelola Struktur Organisasi dan Pimpinan.
+b. Pimpinan Tingkat 1: Dashboard, Ruang Pimpinan, Kalender, Analitik Beban Waktu, dan Notifikasi
+c. Pimpinan Tingkat 2; Dashboard, Ruang Pimpinan, Kalender, Analitik Beban Waktu, dan notifikasi di lingkup unitnya
+d. Sekretaris Pimpinan Tingkat 1: Dashboard, Ruang Pimpinan, Kalender, Analitik Beban Waktu, Rekam Agenda, Peminjaman Kendaraan dan Peralatan Elektronik, Cetak Laporan, dan Notifikasi
+e. Sekretaris Pimpinan Tingkat 2: Dashboard, Ruang Pimpinan, Kalender, Analitik Beban Waktu, Rekam Agenda, Peminjaman Kendaraan dan Peralatan Elektronik, Cetak Laporan, dan Notifikasi di lingkup unitnya
+f. Pelaksana TURT: Dashboard, Kalender, Analitik Beban Waktu, Peminjaman Kendaraan dan Peralatan, Pengelolaan Permintaan ATK, dan Pengelolaan Rumah Dinas, Cetak Laporan, dan Notifikasi  
+g. Pelaksana SDM: Dashboard, Kalender, Manajemen Kehadiran, Cetak Laporan, dan Notifikasi
+h. Pelaksana Keuangan: Dashboard, Kalender, Manajemen Belanja, Cetak Laporan, dan Notifikasi
+i. Approver: Dashboard, Kalender, Persetujuan Peminjaman Kendaraan dan Peralatan, Persetujuan Permintaan ATK, dan Persetujuan Penghunian Rumah Dinas, Cetak Laporan, dan Notifikasi.
+j. Pegawai: Dashboard, Kalender, Permohonan Peminjaman Kendaraan dan Peralatan, Permohonan Permintaan ATK, dan Permohonan Penghunian Rumah Dinas
+k. Sekelik: Dashboard, Kalender, dan Analitik Beban Waktu
+4. Prinsip Pengaturan Hak Akses
+a. Hak akses dibentuk dari kombinasi role dan permission.
+b. Permission mencakup VIEW, CREATE, UPDATE, DELETE, SUBMIT, VERIFY, APPROVE, REJECT, ASSIGN, PROCESS, COMPLETE, EXPORT, dan MANAGE.
+c. Setiap permission dapat memiliki scope, misalnya milik sendiri, unit kerja, modul, atau seluruh kantor.
+d. Admin tidak otomatis mempunyai kewenangan menyetujui transaksi.
+e. Akses data sensitif, khususnya data cuti dan penghuni rumah dinas, dibatasi berdasarkan kebutuhan tugas.
+f. Penunjukan Plh tidak otomatis mengubah role pengguna. Pemberian kewenangan aplikasi kepada Plh harus dilakukan melalui konfigurasi delegasi yang sah, terbatas, dan memiliki periode berlaku.
+5. Pengelolaan Akun dan Keamanan
+Fitur pengelolaan akun mencakup
+a. Persetujuan pendaftaran akun oleh administrator.
+b. Aktivasi, penonaktifan dan penghapusan akun.
+c. Pengaturan role dan permission.
+d. Penggantian dan reset kata sandi.
+e. Pengelolaan sesi dan pencabutan sesi.
+f. Pembatasan percobaan login.
+g. Pencatatan aktivitas autentikasi.
+h. Kebijakan kedaluwarsa sesi.
+Kata sandi tidak boleh disimpan dalam bentuk plaintext. Gunakan password hashing berbasis KDF yang sesuai, dengan salt unik dan parameter yang teruji.
+
+# 7. FITUR APLIKASI
+A. Fitur Umum
+1. Tampilkan logo dan loading pada start screen pada saat aplikasi pertama kali dibuka.
+2. Fitur Dark Mode dan Light Mode
+3. Fitur button cancel dan simbol (x) pada kanan atas semua form untuk menutup form.
+4. Autentikasi dan manajemen Sesi: Login berbasis username & password yang divalidasi terhadap sheet Users, dengan penyimpanan sesi lokal dan tombol cepat switch / keluar akun sesuai dengan matriks peran pengguna.
+5. Footnote aplikasi bertuliskan "Kantor Wilayah DJPb Provinsi Lampung"/ "Copyright@2027-Pintu v3.0"
+6. Collapsible Sidebar Menu
+7. Kontrol paginasi (10 item per halaman) untuk data yang ditampilkan dalam bentuk tabel
+8. Sinkronisasi database secara otomatis dan berkala setiap 5 menit
+9. Fitur login dan logout, ubah foto profil, ubah password, lupa password, versi aplikasi.
+
+B. Fitur Teknis Aplikasi
+1. Dashboard: Menyediakan ringkasan informasi operasional dan layanan perkantoran yang disajikan secara intuitif terdiri dari:
+a. 3 Kartu KPI Real-Time: Total Agenda Hari Ini, Total Minggu Ini (Senin–Minggu pekan berjalan), Total Bulan Ini (tidak menghitung agenda berstatus Dibatalkan), dan Peminjaman Kendaraan.
+b. Showcase "Agenda Hari Ini": Menampilkan daftar kegiatan hari berjalan secara kronologis dengan filter cepat status (Semua, Aktif, Selesai, Ditunda, Dibatalkan) dan badge status beranimasi.
+c. Agenda Mendatang (H+1 s.d. H+7): Menampilkan kegiatan 7 hari ke depan lengkap dengan kontrol paginasi (10 item per halaman).
+d. Pop Up Modal Detail Agenda: Menampilkan seluruh detail kegiatan, tautan virtual meeting, tombol buka Tautan Bahan Rapat, status fasilitas mobil dinas terhubung, serta tombol aksi khusus Sekretaris/Admin (Quick Flag Status: Selesai, Tunda, Batal, Reset; Duplikasi ke hari berikutnya; Edit; dan Hapus).
+e. Card Informasi Pegawai yang Cuti/Izin/Dinas Luar dan pegawai yang menjadi Plh atau Plt pada hari berjalan yang dapat diklik dan memunculkan pop up modal untuk mendapat detail dan aksi.
+f. Showcase data rencana dan realisasi belanja dengan filter bulanan, triwulan, semester, dan tahunan serta filter unit kerja pimpinan tingkat 2.
+f. Informasi penggunaan kendaraan, contoh: jenis kendaraan yang banyak dipinjam, daerah yang sering dituju, alasan penggunaan, dan tingkat efisiensi penggunaan BBM
+g. Showcase Penghunian Rumah Dinas: Menampilkan rumah dinas yang dihuni pegawai dan persentase tingkat hunian.
+2. Kalender Pimpinan: menyediakan informasi dalam bentuk kalender grid dan daftar tabel dengan rincian:
+a. Dual View Mode: Tampilan Kalender Grid (kalender visual bulanan / FullCalendar) dan Daftar Tabel (List View).
+b. Multi-Filter: Penyaringan berdasarkan Bulan, Nama Pimpinan, dan Tingkat Prioritas (Tinggi merah, Sedang biru, Rendah hijau, Dibatalkan abu-abu).
+c. Navigasi Bulan Cepat: Kontrol bulan sebelumnya, bulan berikutnya, dan tombol kembali ke bulan berjalan (Hari Ini).
+3. Peminjaman Kendaraan dan Peralatan Elektronik
+a. KPI Operasional peminjaman mobil dan peralatan elektronik
+b. 3 Sub-Tab Terpadu berisi daftar permohonan peminjaman disertai modal approval dan pemilihan mobil dan peralatan elektronik, Status ketersediaan mobil dan peralatan elektronik, serta Kelola data driver, data mobil, dan data peralatan elektronik.
+c. Integrasi WhatsApp Gateway (deep link wa.me) berisi Konfigurasi nomor & nama Pelaksana TURT/Approver dan Tombol kirim notifikasi WhatsApp otomatis ke Admin saat pengajuan baru dibuat, serta notifikasi balasan persetujuan ke pemohon maupun penugasan ke driver. 
+4. Form Rekam Agenda dan Deteksi Konflik Otomatis harus selesai kurang dari 10 detik
+a. Algoritma anti-bentrok dengan memvalidasi irisan waktu terhadap pejabat pimpinan yang sama pada tanggal yang sama dan ruang rapat fisik yang sama pada tanggal yang sama kecuali untuk lokasi mengandung kata virtual atau zoom dan teams, serta agenda berstatus Dibatalkan/Ditunda
+b. Mode Agenda Multi-Hari (Multi-Day): Mendukung perekaman agenda rentang tanggal hingga maksimal 31 hari berturut-turut, melakukan pengecekan konflik untuk setiap hari sebelum menyimpan.
+c. Alokasi Mobil Dinas Terintegrasi: Opsi mencentang kebutuhan mobil dinas langsung saat merekam agenda pimpinan; sistem otomatis mengecek ketersediaan armada dan langsung menerbitkan record berstatus Disetujui pada sheet PeminjamanMobil.
+5. Form Pengajuan Peminjaman Mobil dan/atau Peralatan Elektronik (Laptop dan Kamera) harus selesai kurang dari 10 detik
+a. Algoritma anti-bentrok dengan memvalidasi irisan waktu penggunaan mobil dan/atau Peralatan Elektronik (Laptop, Kamera, Proyektor) yang sama dan waktu yang sama.
+b. Mode peminjaman multi hari: Mendukung perekaman permohonan peminjaman mobil dan/atau peralatan elektronik dalam rentang tanggal hingga maksimal 31 hari berturut-turut, melakukan pengecekan konflik untuk setiap hari sebelum menyimpan.
+6. Form Permohonan Permintaan ATK dan Perlengkapan harus selesai kurang dari 10 detik
+7. Form Permohonan Penghunian Rumah Dinas harus selesai kurang dari 10 detik
+8. Form Perekaman Pegawai Cuti/Izin/Dinas Luar dan Pejabat yang ditunjuk menjadi Plh atau Plt harus selesai kurang dari 10 detik
+9. Form Perekaman data rencana dan realisasi belanja secara triwulanan secara akumulatif berdasarkan unit kerja pimpinan tingkat 2
+10. Analitik Beban Waktu Kegiatan berisi:
+a. KPI Total jam agenda, peminjaman kendaraan, dan peralatan
+b. Card infografis beban waktu agenda pimpinan tingkat 1 dan 2
+c. Card infografis distribusi agenda berdasarkan kategori
+d. Card tabel pemanfaatan kendaraan dinas berdasarkan frekuensi pemakaian dan jarak tempuh
+e. Semua data ditampilkan dengan filter pilihan mingguan, bulanan, 6 bulan, 1 tahun dan semua periode data yang tersedia.
+11. Pengaturan: fitur untuk melakukan pengaturan beberapa hal seperti Konfigurasi Aplikasi, Rekam Kendaraan dan Peralatan, Kelola User dan Audit, Kelola Data Driver, Kelola Kategori Kegiatan, Kelola Daftar Ruangan, Kelola Nomor WA Pelaksana TURT/Approver, Perekaman Pejabat Penandatangan Laporan, Kelola Struktur Organisasi dan Pimpinan dan pencadangan data (ekspor csv atau json).
+12. Ruang Pimpinan: Fitur yang memungkinkan Pimpinan Tingkat 1 melakukan delegasi hadir kegiatan, mendapatkan morning brief rapat hari ini dan H+1, notulensi singkat, dan pemantauan tindak lanjut rapat
+13. Cetak Laporan berisi fitur pencetakan laporan agenda dan laporan peminjaman resmi dalam bentuk PDF secara periodik dengan rincian:
+a. Pratinjau format dokumen dinas resmi berstandar Kop Surat Kementerian Keuangan / Kanwil DJPb Provinsi Lampung, lengkap dengan tabel jadwal kronologis dengan fitur paginasi per halaman berisi 20 agenda dan blok tanda tangan pejabat/sekretariat pada halaman terakhir.
+b. Ekspor langsung menjadi berkas PDF menggunakan library html2pdf.js (atau fitur cetak browser).
+14. Notifikasi: berisi informasi tentang transaksi perekaman agenda, peminjaman kendaraan dan/atau peralatan elektronik, permintaan ATK, penghunian Rumah Dinas dan informasi lainnya yang relevan. Notifikasi ditampilkan secara pop up ketika menekan button icon lonceng pada aplikasi dan loncat langsung ke tab terkait dan penanda unread badge.
+15. Form Register User dan Lupa Password harus selesai kurang dari 10 detik
+a. User baru akan melakukan pendaftaran dengan memasukkan nama, email, Bagian/Bidang, upload foto profil, dan password. User dapat berlaku setelah mendapat persetujuan Admin.
+b. Lupa password, user akan memasukkan email yang telah didaftarkan sebelumnya untuk menerima kode rahasia yang bisa digunakan untuk mengaktifkan form lupa password.
+
+# 8. MENU
+A. Sidebar Menu
+1. Dashboard
+2. Kalender Pimpinan
+3. Ruang Pimpinan
+4. Analitik Beban Waktu
+5. Rekam Agenda
+6. Peminjaman Kendaraan dan Peralatan
+7. Permintaan ATK
+8. Manajemen Kehadiran dengan submenu:
+    a. Rekam Pegawai Cuti/Diklat/Dinas Luar
+    b. Rekam Penunjukan Pejabat Plh atau Plt
+9. Manajemen Belanja dengan submenu
+    a. Rekam Rencana Belanja
+    b. Rekam Realisasi Belanja
+10. Permohonan Rumah Dinas
+11. Pengaturan dengan Submenu:
+    a. Konfigurasi Aplikasi
+    b. Kelola User dan Audit
+    c. Perekaman Kendaraan, Peralatan, dan Driver
+    d. Perekaman Stok ATK
+    e. Perekaman Rumah Dinas
+    f. Perekaman Kategori Kegiatan/Agenda
+    g. Perekaman Kategori Ruangan
+    h. Perekaman Nomor WA Pelaksana TURT/Approver
+    i. Pencadangan data (ekspor csv/json)
+B. Header menu 
+1. Button Login/Logout yang berubah menjadi button Profil ketika berhasil login. Dalam button profil terdapat sub menu logout, ubah foto profil, ubah password, lupa password, versi aplikasi.
+2. Nama Unit Organisasi Pimpinan Tingkat 1 / Nama Unit Kerja Pimpinan Tingkat 2
+3. Hari, Tanggal, Waktu (HH:MM:SS) WIB
+4. Button icon lonceng notifikasi
+5. Button icon dark atau light mode
+6. Button icon Sinkronkan (hanya diakses Admin)
+7. Box pencarian agenda
+8. Icon tiga bilah untuk buka tutup sidebar menu secara smooth
+
+# 8. ARSITEKTUR SISTEM
+1. Arsitektur Umum
+PINTU menggunakan arsitektur modular monolith dengan pemisahan frontend, backend, business logic, dan database.
+Komponen utama:
+Frontend: React + TypeScript.
+UI Styling: CSS modular atau framework UI yang konsisten.
+Hosting frontend: Vercel.
+Backend: Google Apps Script Web App.
+Database: Google Spreadsheet (Multi Spreadsheet) terdiri dari tujuh database, yaitu
+a. DB_CORE: berisi data dari menu pengaturan, akun, dan role
+b. DB_OPERATIONAL: berisi agenda, kendaraan, peralatan elektronik
+c. DB_SUPPORT: berisi ATK, Rencana Belanja, Realisasi Belanja, dan layanan internal
+d. DB_KEPEGAWAIAN: Berisi Dinas Luar, Cuti, Diklat, Penunjukkan Plh/Plt
+e. DB_RUMDIN: Berisi Rumah Dinas dan penghuninya
+f. DB_AUDIT: berisi riwayat aktivitas dan perubahan data
+File Storage: Google Drive.
+Authentication: sistem akun internal.
+Authorization: RBAC dan permission.
+Notification: notifikasi dalam aplikasi.
+2. Diagram Arsitektur:
+flowchart TB
+    U["Pengguna<br/>Desktop / Tablet / Mobile"]
+    P["PWA / Responsive Web<br/>React + TypeScript"]
+    H["Vercel Hosting"]
+    API["GAS Web App API"]
+    AUTH["Authentication & Authorization"]
+    CORE["Core Services"]
+    MOD["Modular Business Services"]
+    WF["Workflow Engine"]
+    AUD["Audit & Notification Service"]
+    REPO["Repository / Data Access Layer"]
+    DB1[("DB_CORE")]
+    DB2[("DB_OPERATIONAL")]
+    DB3[("DB_SUPPORT")]
+    DB4[("DB_KEPEGAWAIAN")]
+    DB5[("DB_RUMDIN")]
+    DB6[("DB_AUDIT")]
+    DRIVE[("Google Drive")]
+
+    U --> P
+    P --> H
+    H --> P
+    P --> API
+    API --> AUTH
+    AUTH --> CORE
+    CORE --> MOD
+    MOD --> WF
+    MOD --> AUD
+    MOD --> REPO
+    WF --> REPO
+    AUD --> REPO
+    REPO --> DB1
+    REPO --> DB2
+    REPO --> DB3
+    REPO --> DB4
+    REPO --> DB5
+    REPO --> DB6
+    MOD --> DRIVE
+3. Frontend
+Frontend dikembangkan menggunakan React dan TypeScript.
+Tanggung jawab frontend:
+Menampilkan antarmuka aplikasi.
+Mengelola navigasi.
+Menampilkan dashboard dan laporan.
+Menyediakan formulir transaksi.
+Menampilkan validasi awal.
+Mengelola state aplikasi.
+Menyampaikan permintaan ke backend.
+Menampilkan notifikasi dan status transaksi.
+Frontend tidak boleh mengakses Google Spreadsheet atau Google Drive secara langsung.
+4. Backend
+Backend menggunakan Google Apps Script Web App sebagai API dan business logic layer.
+Tanggung jawab backend:
+Autentikasi pengguna.
+Pemeriksaan hak akses.
+Validasi data.
+Eksekusi aturan bisnis.
+Pengelolaan transaksi.
+Pengelolaan workflow.
+Pengelolaan dokumen.
+Pengelolaan audit trail.
+Pengiriman data kepada frontend.
+Seluruh operasi database harus melewati backend.
+5. Mekanisme Penyimpanan dan Integrasi
+Google Spreadsheet digunakan sebagai penyimpanan data terstruktur.
+Google Drive digunakan untuk menyimpan:
+Surat tugas.
+Dokumen persetujuan.
+Foto.
+Bukti serah terima.
+Dokumen pendukung layanan.
+Dokumen rumah dinas.
+Dokumen penunjukan Plh.
+Dokumen tidak boleh menggunakan akses publik. Pengambilan dokumen harus melalui pemeriksaan otorisasi backend.
+
+# 9. DESAIN UI/UX
+A. Konsep Visual
+NAYAKA mengusung konsep Elegant, Professional, Integrated & Data-Driven dengan karakter Profesional, Minimalist, Integrated, dan Data-Driven
+B. Color Palette
+1. Elemen Primer: Deep Navy (#092653)
+2. Accent: Goled Yellowish (#D9AA43)
+3. Background: Pure White (#FFFFFF)
+4. Surface: Soft Gray (#F3F5F9)
+5. Secondary: Navy Blue (#183D6B)
+6. Text: Slate Gray (#64748B)
+Warna status operasional dapat menggunakan:
+1. Hijau: berhasil/disetujui
+2. Kuning: Menunggu Proses/Agenda Prioritas namun dapat diwakilkan oleh Pimpinan Tingkat 2
+3. Merah: Ditolak atau bermasalah/Agenda prioritas memerlukan kehadiran langsung Pimpinan Tingkat 1
+4. Biru: Informasi atau dalam proses/Agenda Internal Kantor
+C. Tipografi
+1. Inter sebagai font utama
+2. Font weight 400 untuk isi informasi
+3. Font weight 500 untuk label dan navigasi
+4. Font weight 600-700 untuk judul dan angka dashboard
+D. Komponen Visual
+1. Sidebar: Navy Solid 
+2. Header: Putih
+3. Card: Putih, rounded 12-16 px
+4. Button Utama: Navy
+5. Button Sekunder: White+Navy Border
+6. Highlight: Gold
+7. Tabel: Minimalist, alternating subtle gray
+8. Icon: Line Icon dengan lucide outline
+9. Shadow: Sangat tipis
+10. Border: #E5EAF1
+E. Struktur Layout Aplikasi
+Desktop-First responsive layout, karena aplikasi ini kemungkinan besar akan lebih banyak digunakan untuk pekerjaan administrasi melalui laptop atau komputer.
+F. Prinsip UX Penting 
+1. Visibility
+2. Consistency
+3. Feedback
+4. Error prevention
+5. Traceability
+6. Role-based UX
+7. Accesibility
+G. Desain Interface UI/UX dan Logo menggunakan gambar terlampir
+
+# 10. BATASAN TEKNIS
+- Gratis atau biaya minimal untuk hosting dan integrasi.
+- Pendekatan yang disarankan: Google Apps Script sebagai penghubung ke Google Spreadsheets, dengan frontend HTML/CSS/JavaScript. Jika ada pendekatan yang lebih baik, jelaskan alasannya secara singkat.
+- Data harus aman.
+- Bahasa antarmuka: Bahasa Indonesia.
+
+# 11. CARA KERJA YANG DIINGINKAN
+1. Mulai dengan menanyakan hal yang belum jelas (struktur kolom sheet, daftar kategori, dll.). Maksimal 5 pertanyaan sekaligus.
+2. Berikan arsitektur singkat dan alasan pemilihan teknologinya.
+3. Kerjakan secara bertahap dengan urutan:
+    a. Pengerjaan fondasi database dan backend
+    b. Pengerjaan 13 fitur secara bertahap sebanyak 3 fitur dimulai dari fitur yang menurut kamu paling penting untuk dikerjakan terlebih dahulu. 
+    c. Lakukan audit ulang setelah setiap tahap selesai dikerjakan untuk mencari bug dan error
+3. Berikan kode lengkap yang siap pakai, dipisah per file dan diberi label jelas.
+4. Berikan panduan setup langkah demi langkah dalam bahasa yang mudah dipahami orang non-programmer (cara deploy, menghubungkan ke sheet, dan menambahkannya ke layar utama HP).
+5. Setelah selesai, berikan checklist pengujian agar aku bisa memastikan semuanya berjalan.
+
+# 12. HASIL AKHIR
+Aplikasi yang bisa kubuka dari laptop, komputer, atau HP, kuinput dalam hitungan detik, langsung tersimpan ke spreadsheet, dan menampilkan dashboard yang jelas dan berguna.
+

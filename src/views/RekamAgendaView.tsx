@@ -1,0 +1,705 @@
+import React, { useMemo, useState } from 'react';
+import { AlertTriangle, CalendarPlus, Car, CheckCircle2, Edit3, X } from 'lucide-react';
+import { ModalShell } from '../components/CommonUI';
+import { usePintu } from '../context/PintuContext';
+import type { AgendaPrioritas } from '../types/pintu';
+import { getTodayWib } from '../utils/formatters';
+
+interface LoanDraft {
+  jenisAset: 'Kendaraan' | 'Peralatan';
+  asetId: string;
+  namaAset: string;
+  tanggalMulai: string;
+  tanggalSelesai: string;
+  jamMulai: string;
+  jamSelesai: string;
+  tujuan: string;
+  penumpang: number;
+  keperluan: string;
+}
+
+function toMins(hhmm: string): number {
+  const [h, m] = String(hhmm || '00:00').split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+export const RekamAgendaView: React.FC = () => {
+  const { snapshot, performAction, notify, editingAgenda, setEditingAgenda, setActiveMenu } = usePintu();
+  const today = getTodayWib();
+
+  const [judul, setJudul] = useState(editingAgenda?.judul || '');
+  const [isMultiDay, setIsMultiDay] = useState(false);
+  const [tanggalMulai, setTanggalMulai] = useState(editingAgenda?.tanggal || today);
+  const [tanggalSelesai, setTanggalSelesai] = useState(editingAgenda?.tanggal || today);
+  const [jamMulai, setJamMulai] = useState(editingAgenda?.jamMulai || '09:00');
+  const [jamSelesai, setJamSelesai] = useState(editingAgenda?.jamSelesai || '11:00');
+  const [kategoriId, setKategoriId] = useState(editingAgenda?.kategoriId || snapshot.kategoriKegiatan[0]?.kategoriId || 'KAT-1');
+  const [pimpinanId, setPimpinanId] = useState(editingAgenda?.pimpinanId || snapshot.unitKerja[0]?.unitId || 'UNIT-KANWIL');
+  const [ruanganId, setRuanganId] = useState(editingAgenda?.ruanganId || snapshot.ruangan[0]?.ruanganId || 'RNG-1');
+  const [lokasiCustom, setLokasiCustom] = useState(editingAgenda?.lokasi || snapshot.ruangan[0]?.namaRuangan || '');
+  const [linkMeeting, setLinkMeeting] = useState(editingAgenda?.linkMeeting || '');
+  const [linkBahan, setLinkBahan] = useState(editingAgenda?.linkBahan || '');
+  const [prioritas, setPrioritas] = useState<AgendaPrioritas>(editingAgenda?.prioritas || 'Sedang');
+  const [butuhMobil, setButuhMobil] = useState(editingAgenda?.butuhMobil || false);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Pop-up Pengajuan Peminjaman Kendaraan / Peralatan saat checkbox dicentang
+  const [loanModalOpen, setLoanModalOpen] = useState(false);
+  const [loanDraft, setLoanDraft] = useState<LoanDraft | null>(null);
+  const [loanJenisAset, setLoanJenisAset] = useState<'Kendaraan' | 'Peralatan'>('Kendaraan');
+  const [loanAsetId, setLoanAsetId] = useState(snapshot.kendaraan[0]?.kendaraanId || '');
+  const [loanTglMulai, setLoanTglMulai] = useState(editingAgenda?.tanggal || today);
+  const [loanTglSelesai, setLoanTglSelesai] = useState(editingAgenda?.tanggal || today);
+  const [loanJamMulai, setLoanJamMulai] = useState(editingAgenda?.jamMulai || '09:00');
+  const [loanJamSelesai, setLoanJamSelesai] = useState(editingAgenda?.jamSelesai || '11:00');
+  const [loanTujuan, setLoanTujuan] = useState('');
+  const [loanPenumpang, setLoanPenumpang] = useState(3);
+  const [loanKeperluan, setLoanKeperluan] = useState('');
+
+  const selectedRoom = snapshot.ruangan.find((r) => r.ruanganId === ruanganId);
+  const effectiveLokasi = lokasiCustom || selectedRoom?.namaRuangan || '';
+  const isVirtual =
+    Boolean(selectedRoom?.isVirtualDefault) ||
+    /virtual|zoom|teams/i.test(effectiveLokasi);
+
+  // Deteksi konflik real-time di frontend sebelum submit
+  const liveConflict = useMemo(() => {
+    if (toMins(jamSelesai) <= toMins(jamMulai)) {
+      return 'Jam selesai harus lebih besar dari jam mulai.';
+    }
+    const endDate = isMultiDay ? tanggalSelesai : tanggalMulai;
+    const start = new Date(`${tanggalMulai}T00:00:00Z`);
+    const end = new Date(`${endDate}T00:00:00Z`);
+    if (end < start) return 'Tanggal selesai tidak boleh sebelum tanggal mulai.';
+
+    const diffDays = Math.round((end.getTime() - start.getTime()) / (86400 * 1000)) + 1;
+    if (diffDays > 31) return 'Mode multi-hari maksimal 31 hari berturut-turut.';
+
+    for (const ag of snapshot.agenda) {
+      if (editingAgenda && ag.agendaId === editingAgenda.agendaId) continue;
+      if (ag.status === 'Dibatalkan' || ag.status === 'Ditunda') continue;
+      if (ag.tanggal < tanggalMulai || ag.tanggal > endDate) continue;
+      const overlaps = toMins(jamMulai) < toMins(ag.jamSelesai) && toMins(ag.jamMulai) < toMins(jamSelesai);
+      if (!overlaps) continue;
+
+      if (ag.pimpinanId === pimpinanId) {
+        return `Bentrok jadwal pimpinan pada ${ag.tanggal} (${ag.jamMulai}–${ag.jamSelesai}): "${ag.judul}"`;
+      }
+      const agVirt = ag.isVirtual || /virtual|zoom|teams/i.test(ag.lokasi);
+      if (!isVirtual && !agVirt && ag.ruanganId === ruanganId) {
+        return `Bentrok ruang rapat "${ag.lokasi}" pada ${ag.tanggal} (${ag.jamMulai}–${ag.jamSelesai})`;
+      }
+    }
+    return null;
+  }, [snapshot.agenda, editingAgenda, tanggalMulai, tanggalSelesai, isMultiDay, jamMulai, jamSelesai, pimpinanId, ruanganId, isVirtual]);
+
+  const loanAssetOptions = useMemo(() => {
+    if (loanJenisAset === 'Kendaraan') {
+      return snapshot.kendaraan.map((k) => ({
+        id: k.kendaraanId,
+        label: `${k.merkJenis} (${k.nopol}) · Kap ${k.kapasitas} org · ${k.status}`,
+        shortLabel: `${k.merkJenis} (${k.nopol})`,
+      }));
+    }
+    return snapshot.peralatan.map((e) => ({
+      id: e.alatId,
+      label: `${e.namaAlat} (${e.kategori}) · ${e.status}`,
+      shortLabel: `${e.namaAlat} (${e.kategori})`,
+    }));
+  }, [loanJenisAset, snapshot.kendaraan, snapshot.peralatan]);
+
+  const loanConflict = useMemo(() => {
+    if (!loanModalOpen) return null;
+    if (toMins(loanJamSelesai) <= toMins(loanJamMulai)) {
+      return 'Jam selesai peminjaman harus lebih besar dari jam mulai.';
+    }
+    if (loanTglSelesai < loanTglMulai) {
+      return 'Tanggal selesai peminjaman tidak boleh sebelum tanggal mulai.';
+    }
+    const conflict = snapshot.peminjaman.find((ln) => {
+      if (ln.jenisAset !== loanJenisAset || ln.asetId !== loanAsetId) return false;
+      if (['Ditolak', 'Dibatalkan', 'Selesai'].includes(ln.status)) return false;
+      const dateOverlap = loanTglMulai <= ln.tanggalSelesai && loanTglSelesai >= ln.tanggalMulai;
+      if (!dateOverlap) return false;
+      return toMins(loanJamMulai) < toMins(ln.jamSelesai) && toMins(ln.jamMulai) < toMins(loanJamSelesai);
+    });
+    if (conflict) {
+      return `Bentrok dengan peminjaman "${conflict.keperluan}" oleh ${conflict.namaPemohon} (${conflict.tanggalMulai} ${conflict.jamMulai}–${conflict.jamSelesai}).`;
+    }
+    return null;
+  }, [loanModalOpen, loanJenisAset, loanAsetId, loanTglMulai, loanTglSelesai, loanJamMulai, loanJamSelesai, snapshot.peminjaman]);
+
+  const openLoanModalWithPrefill = () => {
+    if (loanDraft) {
+      setLoanJenisAset(loanDraft.jenisAset);
+      setLoanAsetId(loanDraft.asetId);
+      setLoanTglMulai(loanDraft.tanggalMulai);
+      setLoanTglSelesai(loanDraft.tanggalSelesai);
+      setLoanJamMulai(loanDraft.jamMulai);
+      setLoanJamSelesai(loanDraft.jamSelesai);
+      setLoanTujuan(loanDraft.tujuan);
+      setLoanPenumpang(loanDraft.penumpang);
+      setLoanKeperluan(loanDraft.keperluan);
+    } else {
+      setLoanJenisAset('Kendaraan');
+      setLoanAsetId(snapshot.kendaraan[0]?.kendaraanId || '');
+      setLoanTglMulai(tanggalMulai);
+      setLoanTglSelesai(isMultiDay ? tanggalSelesai : tanggalMulai);
+      setLoanJamMulai(jamMulai);
+      setLoanJamSelesai(jamSelesai);
+      setLoanTujuan(effectiveLokasi || '');
+      setLoanPenumpang(3);
+      setLoanKeperluan(judul ? `Alokasi Agenda: ${judul}` : '');
+    }
+    setLoanModalOpen(true);
+  };
+
+  const handleCloseLoanModal = () => {
+    setLoanModalOpen(false);
+    if (!loanDraft) {
+      setButuhMobil(false);
+    }
+  };
+
+  const handleSaveLoanDraft = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loanConflict) {
+      notify('error', loanConflict);
+      return;
+    }
+    const chosen = loanAssetOptions.find((o) => o.id === loanAsetId);
+    setLoanDraft({
+      jenisAset: loanJenisAset,
+      asetId: loanAsetId,
+      namaAset: chosen?.shortLabel || loanAsetId,
+      tanggalMulai: loanTglMulai,
+      tanggalSelesai: loanTglSelesai,
+      jamMulai: loanJamMulai,
+      jamSelesai: loanJamSelesai,
+      tujuan: loanTujuan,
+      penumpang: loanPenumpang,
+      keperluan: loanKeperluan,
+    });
+    setButuhMobil(true);
+    setLoanModalOpen(false);
+    notify('success', 'Data pengajuan peminjaman kendaraan/peralatan siap disimpan bersama agenda.');
+  };
+
+  const handleClose = () => {
+    setEditingAgenda(null);
+    setActiveMenu('dashboard');
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (liveConflict) {
+      notify('error', liveConflict);
+      return;
+    }
+    if (butuhMobil && !loanDraft && !editingAgenda) {
+      openLoanModalWithPrefill();
+      return;
+    }
+    const unit = snapshot.unitKerja.find((u) => u.unitId === pimpinanId);
+    setSubmitting(true);
+    try {
+      await performAction('saveAgenda', {
+        agendaId: editingAgenda?.agendaId,
+        judul,
+        tanggal: tanggalMulai,
+        tanggalMulai,
+        tanggalSelesai: isMultiDay ? tanggalSelesai : tanggalMulai,
+        jamMulai,
+        jamSelesai,
+        kategoriId,
+        pimpinanId,
+        namaPimpinan: unit?.namaPimpinan || 'Pimpinan Kanwil',
+        unitId: unit?.unitId || 'UNIT-KANWIL',
+        ruanganId,
+        lokasi: effectiveLokasi,
+        isVirtual,
+        linkMeeting,
+        linkBahan,
+        prioritas,
+        butuhMobil,
+        loanDetails: butuhMobil ? loanDraft : undefined,
+      });
+      notify(
+        'success',
+        editingAgenda
+          ? 'Agenda berhasil diperbarui.'
+          : butuhMobil
+            ? 'Agenda & Alokasi Mobil Dinas Disetujui berhasil direkam.'
+            : 'Agenda berhasil direkam.',
+      );
+      setEditingAgenda(null);
+      setActiveMenu('dashboard');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menyimpan agenda.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-3xl rounded-2xl border border-[#E5EAF1] bg-white p-6 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+      <div className="flex items-start justify-between gap-4 border-b border-[#E5EAF1] pb-4 dark:border-[#1E3557]">
+        <div>
+          <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+            {editingAgenda ? 'Ubah Agenda Pimpinan' : 'Rekam Agenda Pimpinan (< 10 Detik)'}
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Validasi anti-bentrok otomatis pimpinan, ruangan fisik, multi-hari s.d. 31 hari, dan alokasi mobil dinas
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleClose}
+          aria-label="Tutup form rekam agenda"
+          className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5EAF1] text-slate-500 hover:bg-slate-100 dark:border-[#1E3557] dark:text-slate-300 dark:hover:bg-slate-800"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        {liveConflict ? (
+          <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{liveConflict}</span>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>Slot pimpinan & ruangan bebas bentrok dan siap disimpan.</span>
+          </div>
+        )}
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+            Judul / Nama Kegiatan
+          </label>
+          <input
+            type="text"
+            required
+            value={judul}
+            onChange={(e) => setJudul(e.target.value)}
+            placeholder="Contoh: Rapat Koordinasi Evaluasi Penyaluran DAK Fisik"
+            className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3.5 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Pejabat Pimpinan
+            </label>
+            <select
+              value={pimpinanId}
+              onChange={(e) => setPimpinanId(e.target.value)}
+              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            >
+              {snapshot.unitKerja.map((u) => (
+                <option key={u.unitId} value={u.unitId}>
+                  {u.namaPimpinan} ({u.kodeUnit})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Kategori Kegiatan
+            </label>
+            <select
+              value={kategoriId}
+              onChange={(e) => setKategoriId(e.target.value)}
+              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            >
+              {snapshot.kategoriKegiatan.map((k) => (
+                <option key={k.kategoriId} value={k.kategoriId}>
+                  {k.namaKategori}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {!editingAgenda && (
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={isMultiDay}
+              onChange={(e) => {
+                setIsMultiDay(e.target.checked);
+                if (!e.target.checked) setTanggalSelesai(tanggalMulai);
+              }}
+              className="h-4 w-4 rounded border-slate-300 accent-pintu-primary"
+            />
+            Aktifkan Mode Multi-Hari (maksimal 31 hari berturut-turut)
+          </label>
+        )}
+
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <div className={isMultiDay ? '' : 'col-span-2 sm:col-span-2'}>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              {isMultiDay ? 'Tanggal Mulai' : 'Tanggal Kegiatan'}
+            </label>
+            <input
+              type="date"
+              required
+              value={tanggalMulai}
+              onChange={(e) => {
+                setTanggalMulai(e.target.value);
+                if (!isMultiDay || tanggalSelesai < e.target.value) setTanggalSelesai(e.target.value);
+              }}
+              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            />
+          </div>
+          {isMultiDay && (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Tanggal Selesai
+              </label>
+              <input
+                type="date"
+                required
+                min={tanggalMulai}
+                value={tanggalSelesai}
+                onChange={(e) => setTanggalSelesai(e.target.value)}
+                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              />
+            </div>
+          )}
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Jam Mulai</label>
+            <input
+              type="time"
+              required
+              value={jamMulai}
+              onChange={(e) => setJamMulai(e.target.value)}
+              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Jam Selesai</label>
+            <input
+              type="time"
+              required
+              value={jamSelesai}
+              onChange={(e) => setJamSelesai(e.target.value)}
+              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Ruangan / Mode Pertemuan
+            </label>
+            <select
+              value={ruanganId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setRuanganId(nextId);
+                const r = snapshot.ruangan.find((x) => x.ruanganId === nextId);
+                if (r) setLokasiCustom(r.namaRuangan);
+              }}
+              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            >
+              {snapshot.ruangan.map((r) => (
+                <option key={r.ruanganId} value={r.ruanganId}>
+                  {r.namaRuangan} ({r.kapasitas} org)
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Detail Lokasi / Alamat Luar Kantor
+            </label>
+            <input
+              type="text"
+              required
+              value={lokasiCustom}
+              onChange={(e) => setLokasiCustom(e.target.value)}
+              placeholder="Contoh: Ruang Rapat Kepala Kanwil / Zoom / KPPN Metro"
+              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Prioritas</label>
+            <select
+              value={prioritas}
+              onChange={(e) => setPrioritas(e.target.value as AgendaPrioritas)}
+              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            >
+              <option value="Tinggi">Tinggi (Wajib Pimpinan 1)</option>
+              <option value="Sedang">Sedang (Dapat Diwakilkan)</option>
+              <option value="Rendah">Rendah (Internal)</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Tautan Virtual Meeting
+            </label>
+            <input
+              type="url"
+              value={linkMeeting}
+              onChange={(e) => setLinkMeeting(e.target.value)}
+              placeholder="https://zoom.us/..."
+              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Tautan Bahan Rapat
+            </label>
+            <input
+              type="url"
+              value={linkBahan}
+              onChange={(e) => setLinkBahan(e.target.value)}
+              placeholder="https://drive.google.com/..."
+              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            />
+          </div>
+        </div>
+
+        {!editingAgenda && (
+          <div className="space-y-2.5 rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
+            <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+              <input
+                type="checkbox"
+                checked={butuhMobil}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  if (checked) {
+                    setButuhMobil(true);
+                    openLoanModalWithPrefill();
+                  } else {
+                    setButuhMobil(false);
+                    setLoanDraft(null);
+                  }
+                }}
+                className="h-4 w-4 rounded border-slate-300 accent-pintu-primary"
+              />
+              <Car className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+              <span>
+                Alokasi Mobil Dinas Terintegrasi (Otomatis cek armada tersedia & terbitkan status Disetujui)
+              </span>
+            </label>
+
+            {butuhMobil && loanDraft && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs dark:bg-[#0C1E3A]">
+                <div className="min-w-0">
+                  <p className="font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                    {loanDraft.jenisAset}: {loanDraft.namaAset}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {loanDraft.tanggalMulai}
+                    {loanDraft.tanggalSelesai !== loanDraft.tanggalMulai ? ` s.d. ${loanDraft.tanggalSelesai}` : ''} ·{' '}
+                    {loanDraft.jamMulai}–{loanDraft.jamSelesai} · Tujuan: {loanDraft.tujuan}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openLoanModalWithPrefill}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <Edit3 className="h-3 w-3" />
+                  Ubah Pengajuan
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center justify-end gap-2.5 border-t border-[#E5EAF1] pt-4 dark:border-[#1E3557]">
+          <button
+            type="button"
+            onClick={handleClose}
+            className="rounded-lg border border-[#E5EAF1] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            disabled={submitting || Boolean(liveConflict)}
+            className="inline-flex items-center gap-2 rounded-lg bg-pintu-primary px-5 py-2 text-sm font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50"
+          >
+            <CalendarPlus className="h-4 w-4 text-pintu-accent" />
+            {submitting ? 'Menyimpan...' : editingAgenda ? 'Simpan Perubahan' : 'Simpan Agenda'}
+          </button>
+        </div>
+      </form>
+
+      {/* Pop-up Form Pengajuan Peminjaman Kendaraan / Peralatan */}
+      <ModalShell
+        open={loanModalOpen}
+        onClose={handleCloseLoanModal}
+        title="Pengajuan Peminjaman Kendaraan / Peralatan"
+        subtitle="Terintegrasi langsung dengan agenda pimpinan yang sedang direkam"
+        maxWidthClass="max-w-xl"
+      >
+        <form onSubmit={handleSaveLoanDraft} className="space-y-4">
+          {loanConflict && (
+            <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{loanConflict}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Jenis Fasilitas
+              </label>
+              <select
+                value={loanJenisAset}
+                onChange={(e) => {
+                  const j = e.target.value as 'Kendaraan' | 'Peralatan';
+                  setLoanJenisAset(j);
+                  setLoanAsetId(
+                    j === 'Kendaraan'
+                      ? snapshot.kendaraan[0]?.kendaraanId || ''
+                      : snapshot.peralatan[0]?.alatId || '',
+                  );
+                }}
+                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              >
+                <option value="Kendaraan">Kendaraan Dinas</option>
+                <option value="Peralatan">Peralatan Elektronik (Laptop/Kamera/Proyektor)</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Pilih Unit
+              </label>
+              <select
+                value={loanAsetId}
+                onChange={(e) => setLoanAsetId(e.target.value)}
+                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              >
+                {loanAssetOptions.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Tgl Mulai</label>
+              <input
+                type="date"
+                required
+                value={loanTglMulai}
+                onChange={(e) => {
+                  setLoanTglMulai(e.target.value);
+                  if (loanTglSelesai < e.target.value) setLoanTglSelesai(e.target.value);
+                }}
+                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Tgl Selesai</label>
+              <input
+                type="date"
+                required
+                min={loanTglMulai}
+                value={loanTglSelesai}
+                onChange={(e) => setLoanTglSelesai(e.target.value)}
+                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Jam Mulai</label>
+              <input
+                type="time"
+                required
+                value={loanJamMulai}
+                onChange={(e) => setLoanJamMulai(e.target.value)}
+                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Jam Selesai</label>
+              <input
+                type="time"
+                required
+                value={loanJamSelesai}
+                onChange={(e) => setLoanJamSelesai(e.target.value)}
+                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Tujuan / Lokasi Penggunaan
+              </label>
+              <input
+                type="text"
+                required
+                value={loanTujuan}
+                onChange={(e) => setLoanTujuan(e.target.value)}
+                placeholder="Contoh: KPPN Metro / Kantor Gubernur Lampung"
+                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Jml Penumpang/Pengguna
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={20}
+                value={loanPenumpang}
+                onChange={(e) => setLoanPenumpang(Number(e.target.value))}
+                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Keperluan Dinas
+            </label>
+            <input
+              type="text"
+              required
+              value={loanKeperluan}
+              onChange={(e) => setLoanKeperluan(e.target.value)}
+              placeholder="Contoh: Kunjungan Kerja & Rakor Pelaksanaan Anggaran"
+              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2.5 border-t border-[#E5EAF1] pt-4 dark:border-[#1E3557]">
+            <button
+              type="button"
+              onClick={handleCloseLoanModal}
+              className="rounded-lg border border-[#E5EAF1] px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={Boolean(loanConflict)}
+              className="rounded-lg bg-pintu-primary px-5 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50"
+            >
+              Simpan Pengajuan Peminjaman
+            </button>
+          </div>
+        </form>
+      </ModalShell>
+    </div>
+  );
+};

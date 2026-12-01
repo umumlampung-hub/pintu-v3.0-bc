@@ -1,0 +1,1959 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createKanwilSeedData } from '../src/data/kanwilSeed.ts';
+import type {
+  AgendaItem,
+  AppConfiguration,
+  ATKMasterItem,
+  HunianRumdin,
+  MenuId,
+  PemeliharaanJenis,
+  PemeliharaanKendaraanBbm,
+  PeminjamanAset,
+  PengajuanLembur,
+  PermintaanATK,
+  PintuDatabaseSnapshot,
+  RencanaBelanja,
+  RevisiBelanja,
+  UserAccount,
+  UserRole,
+} from '../src/types/pintu.ts';
+
+interface StoredCredential {
+  userId: string;
+  salt: string;
+  hash: string;
+  resetCode?: string;
+  resetExpiry?: number;
+}
+
+interface PersistedState {
+  snapshot: PintuDatabaseSnapshot;
+  credentials: Record<string, StoredCredential>;
+}
+
+const STORE_FILE = process.env.VERCEL
+  ? path.join('/tmp', '.pintu-store.json')
+  : path.resolve(process.cwd(), '.pintu-store.json');
+const SESSION_SECRET = process.env.GAS_API_SECRET || crypto.createHash('sha256').update('pintu-kanwil-lampung-v3').digest('hex');
+
+function hashPassword(password: string, salt: string): string {
+  return crypto.pbkdf2Sync(password, salt, 10000, 32, 'sha256').toString('hex');
+}
+
+function toMinutes(hhmm: string): number {
+  const [h, m] = String(hhmm || '00:00').split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+function timeOverlaps(startA: string, endA: string, startB: string, endB: string): boolean {
+  return toMinutes(startA) < toMinutes(endB) && toMinutes(startB) < toMinutes(endA);
+}
+
+function isVirtualLocation(lokasi: string): boolean {
+  const low = String(lokasi || '').toLowerCase();
+  return low.includes('virtual') || low.includes('zoom') || low.includes('teams');
+}
+
+function dateRangeDays(startStr: string, endStr: string): string[] {
+  const start = new Date(`${startStr}T00:00:00Z`);
+  const end = new Date(`${endStr}T00:00:00Z`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    throw new Error('Format tanggal tidak valid.');
+  }
+  if (end < start) {
+    throw new Error('Tanggal selesai tidak boleh lebih awal dari tanggal mulai.');
+  }
+  const days: string[] = [];
+  const cur = new Date(start.getTime());
+  while (cur <= end) {
+    days.push(cur.toISOString().slice(0, 10));
+    cur.setUTCDate(cur.getUTCDate() + 1);
+    if (days.length > 31) {
+      throw new Error('Rentang multi-hari maksimal 31 hari berturut-turut.');
+    }
+  }
+  return days;
+}
+
+export class PintuEngine {
+  private state: PersistedState;
+  private failedAttempts: Map<string, { count: number; lockedUntil: number }> = new Map();
+
+  constructor() {
+    this.state = this.loadOrInit();
+    if (process.env.GAS_WEB_APP_URL) {
+      this.state.snapshot.config.gasWebAppUrl = process.env.GAS_WEB_APP_URL;
+      this.state.snapshot.config.modeKoneksi = 'gas';
+      this.persist();
+    }
+  }
+
+  private loadOrInit(): PersistedState {
+    try {
+      if (fs.existsSync(STORE_FILE)) {
+        const raw = fs.readFileSync(STORE_FILE, 'utf-8');
+        const parsed = JSON.parse(raw) as PersistedState;
+        if (parsed?.snapshot?.users && parsed?.credentials) {
+          if (!Array.isArray(parsed.snapshot.pemeliharaanKendaraan)) {
+            parsed.snapshot.pemeliharaanKendaraan = createKanwilSeedData().pemeliharaanKendaraan;
+          }
+          if (!Array.isArray(parsed.snapshot.pengajuanLembur)) {
+            parsed.snapshot.pengajuanLembur = createKanwilSeedData().pengajuanLembur;
+          }
+          if (!Array.isArray(parsed.snapshot.revisiBelanja)) {
+            parsed.snapshot.revisiBelanja = createKanwilSeedData().revisiBelanja || [];
+          }
+          return parsed;
+        }
+      }
+    } catch {
+      // Fallback to fresh seed if corrupted
+    }
+    const seed = createKanwilSeedData();
+    const sharedSalt = crypto.randomBytes(16).toString('hex');
+    const sharedHash = hashPassword('Pintu2027!', sharedSalt);
+    const credentials: Record<string, StoredCredential> = {};
+    for (const user of seed.users) {
+      credentials[user.userId] = {
+        userId: user.userId,
+        salt: sharedSalt,
+        hash: sharedHash,
+      };
+    }
+    const initial: PersistedState = { snapshot: seed, credentials };
+    this.saveToDisk(initial);
+    return initial;
+  }
+
+  private saveToDisk(data: PersistedState): void {
+    try {
+      fs.writeFileSync(STORE_FILE, JSON.stringify(data), 'utf-8');
+    } catch {
+      // Ignore read-only filesystem errors if any
+    }
+  }
+
+  private persist(): void {
+    this.state.snapshot.lastSyncedAt = new Date().toISOString();
+    this.saveToDisk(this.state);
+  }
+
+  public getConfig(): AppConfiguration {
+    return this.state.snapshot.config;
+  }
+
+  public signToken(user: UserAccount): string {
+    const payload = {
+      userId: user.userId,
+      username: user.username,
+      roles: user.roles,
+      exp: Date.now() + 12 * 60 * 60 * 1000,
+    };
+    const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+    return `${encoded}.${sig}`;
+  }
+
+  public verifyToken(token?: string): UserAccount | null {
+    if (!token || !token.includes('.')) return null;
+    const [encoded, sig] = token.split('.');
+    const expected = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+    if (sig !== expected) return null;
+    try {
+      const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8')) as {
+        userId: string;
+        roles?: UserRole[];
+        exp: number;
+      };
+      if (!parsed.exp || Date.now() > parsed.exp) return null;
+      const user = this.state.snapshot.users.find((u) => u.userId === parsed.userId);
+      if (!user || user.statusAkun !== 'Aktif') return null;
+      const scopedRoles = Array.isArray(parsed.roles)
+        ? parsed.roles.filter((r) => user.roles.includes(r))
+        : [];
+      return scopedRoles.length > 0
+        ? { ...user, roles: scopedRoles, availableRoles: [...user.roles] }
+        : { ...user, availableRoles: [...user.roles] };
+    } catch {
+      return null;
+    }
+  }
+
+  private addAudit(actor: { userId: string; nama: string }, moduleName: string, action: string, targetId: string, summary: string): void {
+    this.state.snapshot.auditLogs.unshift({
+      logId: `LOG-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      timestamp: new Date().toISOString(),
+      actorId: actor.userId,
+      actorName: actor.nama,
+      module: moduleName,
+      action,
+      targetId,
+      summary,
+    });
+    if (this.state.snapshot.auditLogs.length > 500) {
+      this.state.snapshot.auditLogs.length = 500;
+    }
+  }
+
+  private addAuthLog(username: string, event: string, success: boolean, note: string): void {
+    this.state.snapshot.authLogs.unshift({
+      authId: `AUTH-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      timestamp: new Date().toISOString(),
+      username,
+      event,
+      success,
+      note,
+    });
+    if (this.state.snapshot.authLogs.length > 300) {
+      this.state.snapshot.authLogs.length = 300;
+    }
+  }
+
+  private addNotification(
+    targetRoles: UserRole[],
+    title: string,
+    message: string,
+    targetTab: MenuId,
+    targetRecordId?: string,
+    targetUserId?: string,
+  ): void {
+    this.state.snapshot.notifications.unshift({
+      notifId: `NTF-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      targetRoles,
+      targetUserId,
+      title,
+      message,
+      targetTab,
+      targetRecordId,
+      isReadBy: [],
+      createdAt: new Date().toISOString(),
+    });
+    if (this.state.snapshot.notifications.length > 150) {
+      this.state.snapshot.notifications.length = 150;
+    }
+  }
+
+  private requireRoles(actor: UserAccount | null, allowed: UserRole[]): UserAccount {
+    if (!actor) throw new Error('Silakan login terlebih dahulu untuk melakukan tindakan ini.');
+    const ok = actor.roles.some((r) => allowed.includes(r));
+    if (!ok) {
+      throw new Error('Akses ditolak: peran Anda tidak memiliki kewenangan untuk aksi ini.');
+    }
+    return actor;
+  }
+
+  public dispatch(action: string, payload: Record<string, unknown>, token?: string): unknown {
+    const actor = this.verifyToken(token);
+
+    switch (action) {
+      case 'ping':
+        return {
+          app: this.state.snapshot.config.namaAplikasi,
+          version: this.state.snapshot.config.versiAplikasi,
+          instansi: this.state.snapshot.config.namaInstansi,
+          mode: this.state.snapshot.config.modeKoneksi,
+          timestamp: new Date().toISOString(),
+        };
+
+      case 'bootstrap': {
+        const snap = structuredClone(this.state.snapshot);
+        const actorRoles = actor?.roles || [];
+        const isPublic = !actor || actorRoles.length === 0 || (actorRoles.length === 1 && actorRoles[0] === 'Sekelik');
+        if (isPublic) {
+          const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+          const maxUpcomingDate = new Date(new Date(`${todayWib}T00:00:00Z`).getTime() + 7 * 86400000)
+            .toISOString()
+            .slice(0, 10);
+          snap.users = [];
+          snap.auditLogs = [];
+          snap.authLogs = [];
+          snap.notifications = [];
+          snap.ruangan = [];
+          snap.kendaraan = [];
+          snap.peralatan = [];
+          snap.drivers = [];
+          snap.agenda = snap.agenda
+            .filter((a) => a.tanggal >= todayWib && a.tanggal <= maxUpcomingDate)
+            .map((a) => ({
+              ...a,
+              linkMeeting: undefined,
+              linkBahan: undefined,
+              notulensi: undefined,
+              tindakLanjut: undefined,
+              statusTindakLanjut: undefined,
+              peminjamanMobilId: undefined,
+            }));
+          snap.peminjaman = [];
+          snap.pemeliharaanKendaraan = [];
+          snap.atkMaster = [];
+          snap.permintaanAtk = [];
+          snap.rencanaBelanja = [];
+          snap.revisiBelanja = [];
+          snap.realisasiBelanja = [];
+          snap.ketidakhadiran = [];
+          snap.penunjukanPlh = [];
+          snap.pengajuanLembur = [];
+          snap.rumahDinas = [];
+          snap.hunianRumdin = [];
+        } else if (!actor.roles.includes('Admin')) {
+          snap.auditLogs = [];
+          snap.authLogs = [];
+        }
+        if (!actor || (!actor.roles.includes('Admin') && !actor.roles.includes('Pelaksana TURT'))) {
+          snap.pemeliharaanKendaraan = [];
+        }
+        snap.sessionValid = Boolean(actor);
+        snap.sessionUser = actor ? structuredClone(actor) : null;
+        return snap;
+      }
+
+      case 'getUserRoles': {
+        const usernameOrEmail = String(payload.username || '').trim().toLowerCase();
+        if (!usernameOrEmail) {
+          return { found: false, roles: [] as UserRole[] };
+        }
+        const user = this.state.snapshot.users.find(
+          (u) => u.username.toLowerCase() === usernameOrEmail || u.email.toLowerCase() === usernameOrEmail,
+        );
+        if (!user) {
+          return { found: false, roles: [] as UserRole[] };
+        }
+        return {
+          found: true,
+          roles: user.roles,
+          statusAkun: user.statusAkun,
+        };
+      }
+
+      case 'login': {
+        const usernameOrEmail = String(payload.username || '').trim().toLowerCase();
+        const password = String(payload.password || '');
+        const requestedRole = String(payload.role || '').trim() as UserRole;
+        const rl = this.failedAttempts.get(usernameOrEmail);
+        if (rl && rl.lockedUntil > Date.now()) {
+          this.addAuthLog(usernameOrEmail, 'LOGIN_BLOCKED', false, 'Rate limit aktif 15 menit');
+          this.persist();
+          throw new Error('Terlalu banyak percobaan login gagal. Coba kembali dalam 15 menit.');
+        }
+
+        const user = this.state.snapshot.users.find(
+          (u) => u.username.toLowerCase() === usernameOrEmail || u.email.toLowerCase() === usernameOrEmail,
+        );
+        if (!user) {
+          const prev = this.failedAttempts.get(usernameOrEmail) || { count: 0, lockedUntil: 0 };
+          const count = prev.count + 1;
+          this.failedAttempts.set(usernameOrEmail, {
+            count,
+            lockedUntil: count >= 5 ? Date.now() + 15 * 60 * 1000 : 0,
+          });
+          this.addAuthLog(usernameOrEmail, 'LOGIN_FAILED', false, 'Akun tidak ditemukan');
+          this.persist();
+          throw new Error('Username atau kata sandi tidak valid.');
+        }
+
+        if (user.statusAkun !== 'Aktif') {
+          this.addAuthLog(user.username, 'LOGIN_DENIED', false, `Status akun ${user.statusAkun}`);
+          this.persist();
+          throw new Error(`Akun berstatus "${user.statusAkun}". Hubungi Admin untuk aktivasi.`);
+        }
+
+        const cred = this.state.credentials[user.userId];
+        if (!cred || hashPassword(password, cred.salt) !== cred.hash) {
+          const prev = this.failedAttempts.get(usernameOrEmail) || { count: 0, lockedUntil: 0 };
+          const count = prev.count + 1;
+          this.failedAttempts.set(usernameOrEmail, {
+            count,
+            lockedUntil: count >= 5 ? Date.now() + 15 * 60 * 1000 : 0,
+          });
+          this.addAuthLog(user.username, 'LOGIN_FAILED', false, 'Kata sandi salah');
+          this.persist();
+          throw new Error('Username atau kata sandi tidak valid.');
+        }
+
+        let activeRoles: UserRole[] = user.roles.length > 0 ? user.roles : ['Pegawai'];
+        if (requestedRole) {
+          if (!user.roles.includes(requestedRole)) {
+            this.addAuthLog(user.username, 'LOGIN_DENIED', false, `Role "${requestedRole}" tidak dimiliki akun`);
+            this.persist();
+            throw new Error(`Role "${requestedRole}" tidak dimiliki oleh akun ${user.username}.`);
+          }
+          activeRoles = [requestedRole];
+        }
+
+        const sessionUser: UserAccount = {
+          ...user,
+          roles: activeRoles,
+          availableRoles: [...user.roles],
+        };
+        this.failedAttempts.delete(usernameOrEmail);
+        user.lastLoginAt = new Date().toISOString();
+        this.addAuthLog(user.username, 'LOGIN_SUCCESS', true, `Autentikasi berhasil (${activeRoles.join(', ')})`);
+        this.persist();
+        return { token: this.signToken(sessionUser), user: sessionUser };
+      }
+
+      case 'switchRole': {
+        if (!actor) throw new Error('Sesi tidak valid. Silakan login kembali.');
+        const user = this.state.snapshot.users.find((u) => u.userId === actor.userId);
+        if (!user || user.statusAkun !== 'Aktif') {
+          throw new Error('Akun pengguna tidak aktif atau tidak ditemukan.');
+        }
+        const requestedRole = String(payload.role || '').trim() as UserRole;
+        if (!requestedRole || !user.roles.includes(requestedRole)) {
+          throw new Error(`Role "${requestedRole || '-'}" tidak dimiliki oleh akun ${user.username}.`);
+        }
+        const sessionUser: UserAccount = {
+          ...user,
+          roles: [requestedRole],
+          availableRoles: [...user.roles],
+        };
+        this.addAuthLog(user.username, 'SWITCH_ROLE', true, `Ganti peran aktif menjadi ${requestedRole}`);
+        this.persist();
+        return { token: this.signToken(sessionUser), user: sessionUser };
+      }
+
+      case 'register': {
+        const nama = String(payload.nama || '').trim();
+        const email = String(payload.email || '').trim().toLowerCase();
+        const unitId = String(payload.unitId || 'UNIT-UMUM');
+        const password = String(payload.password || '');
+        if (!nama || !email || password.length < 6) {
+          throw new Error('Nama, email, dan kata sandi (minimal 6 karakter) wajib diisi.');
+        }
+        const username = String(payload.username || email.split('@')[0]).trim().toLowerCase();
+        const exists = this.state.snapshot.users.some(
+          (u) => u.email.toLowerCase() === email || u.username.toLowerCase() === username,
+        );
+        if (exists) throw new Error('Email atau username sudah terdaftar.');
+
+        const userId = `USR-${Date.now()}`;
+        const salt = crypto.randomBytes(16).toString('hex');
+        const newUser: UserAccount = {
+          userId,
+          username,
+          email,
+          nama,
+          nip: String(payload.nip || '-'),
+          jabatan: String(payload.jabatan || 'Pegawai'),
+          unitId,
+          roles: ['Pegawai'],
+          statusAkun: 'Menunggu Persetujuan',
+          avatarUrl: payload.avatarUrl ? String(payload.avatarUrl) : undefined,
+          noWa: payload.noWa ? String(payload.noWa) : undefined,
+          createdAt: new Date().toISOString(),
+        };
+        this.state.snapshot.users.push(newUser);
+        this.state.credentials[userId] = { userId, salt, hash: hashPassword(password, salt) };
+        this.addNotification(
+          ['Admin'],
+          'Pendaftaran Akun Baru',
+          `${nama} mendaftar dan menunggu persetujuan aktivasi Admin.`,
+          'pengaturan',
+          userId,
+        );
+        this.addAudit({ userId, nama }, 'Users', 'REGISTER', userId, `Registrasi akun ${email}`);
+        this.persist();
+        return newUser;
+      }
+
+      case 'requestReset': {
+        const email = String(payload.email || '').trim().toLowerCase();
+        const user = this.state.snapshot.users.find((u) => u.email.toLowerCase() === email);
+        if (!user) throw new Error('Email tidak terdaftar pada sistem PINTU.');
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        const cred = this.state.credentials[user.userId];
+        if (cred) {
+          cred.resetCode = code;
+          cred.resetExpiry = Date.now() + 15 * 60 * 1000;
+        }
+        this.addAuthLog(user.username, 'RESET_REQUEST', true, 'Kode verifikasi reset dibuat');
+        this.persist();
+        return { email: user.email, resetCode: code };
+      }
+
+      case 'confirmReset': {
+        const email = String(payload.email || '').trim().toLowerCase();
+        const code = String(payload.code || '').trim();
+        const newPassword = String(payload.newPassword || '');
+        if (newPassword.length < 6) throw new Error('Kata sandi baru minimal 6 karakter.');
+        const user = this.state.snapshot.users.find((u) => u.email.toLowerCase() === email);
+        if (!user) throw new Error('Akun tidak ditemukan.');
+        const cred = this.state.credentials[user.userId];
+        if (!cred || cred.resetCode !== code || !cred.resetExpiry || Date.now() > cred.resetExpiry) {
+          throw new Error('Kode rahasia salah atau sudah kedaluwarsa.');
+        }
+        const salt = crypto.randomBytes(16).toString('hex');
+        cred.salt = salt;
+        cred.hash = hashPassword(newPassword, salt);
+        cred.resetCode = undefined;
+        cred.resetExpiry = undefined;
+        this.addAuthLog(user.username, 'RESET_CONFIRM', true, 'Kata sandi diperbarui via lupa password');
+        this.persist();
+        return true;
+      }
+
+      case 'updateProfile': {
+        if (!actor) throw new Error('Sesi tidak valid.');
+        const user = this.state.snapshot.users.find((u) => u.userId === actor.userId);
+        if (!user) throw new Error('Pengguna tidak ditemukan.');
+        if (payload.nama) user.nama = String(payload.nama);
+        if (payload.noWa !== undefined) user.noWa = String(payload.noWa);
+        if (payload.avatarUrl !== undefined) user.avatarUrl = String(payload.avatarUrl);
+        this.addAudit(actor, 'Profil', 'UPDATE', actor.userId, 'Pembaruan profil pengguna');
+        this.persist();
+        return { ...user, roles: actor.roles, availableRoles: [...user.roles] };
+      }
+
+      case 'changePassword': {
+        if (!actor) throw new Error('Sesi tidak valid.');
+        const oldPassword = String(payload.oldPassword || '');
+        const newPassword = String(payload.newPassword || '');
+        if (newPassword.length < 6) throw new Error('Kata sandi baru minimal 6 karakter.');
+        const cred = this.state.credentials[actor.userId];
+        if (!cred || hashPassword(oldPassword, cred.salt) !== cred.hash) {
+          throw new Error('Kata sandi lama tidak sesuai.');
+        }
+        const salt = crypto.randomBytes(16).toString('hex');
+        cred.salt = salt;
+        cred.hash = hashPassword(newPassword, salt);
+        this.addAuthLog(actor.username, 'CHANGE_PASSWORD', true, 'Pengguna mengganti kata sandi');
+        this.persist();
+        return true;
+      }
+
+      case 'saveAgenda': {
+        const user = this.requireRoles(actor, [
+          'Admin',
+          'Sekretaris Pimpinan Tingkat 1',
+          'Sekretaris Pimpinan Tingkat 2',
+        ]);
+        const editingId = payload.agendaId ? String(payload.agendaId) : undefined;
+        const tanggalMulai = String(payload.tanggalMulai || payload.tanggal);
+        const tanggalSelesai = String(payload.tanggalSelesai || tanggalMulai);
+        const dates = editingId ? [tanggalMulai] : dateRangeDays(tanggalMulai, tanggalSelesai);
+
+        const jamMulai = String(payload.jamMulai);
+        const jamSelesai = String(payload.jamSelesai);
+        if (toMinutes(jamSelesai) <= toMinutes(jamMulai)) {
+          throw new Error('Jam selesai harus lebih besar dari jam mulai.');
+        }
+
+        const lokasi = String(payload.lokasi || '');
+        const isVirt = Boolean(payload.isVirtual) || isVirtualLocation(lokasi);
+        const pimpinanId = String(payload.pimpinanId);
+        const ruanganId = String(payload.ruanganId);
+
+        for (const tgl of dates) {
+          for (const existing of this.state.snapshot.agenda) {
+            if (editingId && existing.agendaId === editingId) continue;
+            if (existing.tanggal !== tgl) continue;
+            if (existing.status === 'Dibatalkan' || existing.status === 'Ditunda') continue;
+            if (timeOverlaps(jamMulai, jamSelesai, existing.jamMulai, existing.jamSelesai)) {
+              if (existing.pimpinanId === pimpinanId) {
+                throw new Error(
+                  `Bentrok jadwal pimpinan pada ${tgl} (${existing.jamMulai}–${existing.jamSelesai}): "${existing.judul}"`,
+                );
+              }
+              if (!isVirt && !isVirtualLocation(existing.lokasi) && existing.ruanganId === ruanganId) {
+                throw new Error(
+                  `Bentrok penggunaan ruangan ${existing.lokasi} pada ${tgl} (${existing.jamMulai}–${existing.jamSelesai})`,
+                );
+              }
+            }
+          }
+        }
+
+        if (editingId) {
+          const target = this.state.snapshot.agenda.find((a) => a.agendaId === editingId);
+          if (!target) throw new Error('Agenda tidak ditemukan.');
+          Object.assign(target, {
+            tanggal: tanggalMulai,
+            jamMulai,
+            jamSelesai,
+            judul: String(payload.judul),
+            kategoriId: String(payload.kategoriId),
+            pimpinanId,
+            namaPimpinan: String(payload.namaPimpinan),
+            unitId: String(payload.unitId),
+            ruanganId,
+            lokasi,
+            isVirtual: isVirt,
+            linkMeeting: payload.linkMeeting ? String(payload.linkMeeting) : undefined,
+            linkBahan: payload.linkBahan ? String(payload.linkBahan) : undefined,
+            prioritas: payload.prioritas as AgendaItem['prioritas'],
+            butuhMobil: Boolean(payload.butuhMobil),
+          });
+          this.addAudit(user, 'Agenda', 'UPDATE', editingId, `Ubah agenda "${target.judul}"`);
+          this.persist();
+          return [target];
+        }
+
+        const batchId = dates.length > 1 ? `BATCH-AGD-${Date.now()}` : undefined;
+        const created: AgendaItem[] = [];
+
+        for (let idx = 0; idx < dates.length; idx++) {
+          const tgl = dates[idx];
+          let pinjamMobilId: string | undefined;
+
+          if (payload.butuhMobil) {
+            const loanDetails = (payload.loanDetails || null) as {
+              jenisAset?: 'Kendaraan' | 'Peralatan';
+              asetId?: string;
+              namaAset?: string;
+              tanggalMulai?: string;
+              tanggalSelesai?: string;
+              jamMulai?: string;
+              jamSelesai?: string;
+              tujuan?: string;
+              penumpang?: number;
+              keperluan?: string;
+            } | null;
+
+            if (loanDetails && loanDetails.asetId && idx === 0) {
+              const lJenis = loanDetails.jenisAset === 'Peralatan' ? 'Peralatan' : 'Kendaraan';
+              const lTglMulai = String(loanDetails.tanggalMulai || tgl);
+              const lTglSelesai = String(loanDetails.tanggalSelesai || lTglMulai);
+              const lJamMulai = String(loanDetails.jamMulai || jamMulai);
+              const lJamSelesai = String(loanDetails.jamSelesai || jamSelesai);
+
+              const overlap = this.state.snapshot.peminjaman.find((ln) => {
+                if (ln.jenisAset !== lJenis || ln.asetId !== loanDetails.asetId) return false;
+                if (['Ditolak', 'Dibatalkan', 'Selesai'].includes(ln.status)) return false;
+                const dOverlap = lTglMulai <= ln.tanggalSelesai && lTglSelesai >= ln.tanggalMulai;
+                return dOverlap && timeOverlaps(lJamMulai, lJamSelesai, ln.jamMulai, ln.jamSelesai);
+              });
+              if (overlap) {
+                throw new Error(
+                  `Aset ${loanDetails.namaAset || loanDetails.asetId} bentrok jadwal peminjaman (${overlap.tanggalMulai} ${overlap.jamMulai}–${overlap.jamSelesai}).`,
+                );
+              }
+
+              pinjamMobilId = `PJM-AUTO-${Date.now()}-${idx}`;
+              const loan: PeminjamanAset = {
+                pinjamId: pinjamMobilId,
+                jenisAset: lJenis,
+                asetId: loanDetails.asetId,
+                namaAset: loanDetails.namaAset || loanDetails.asetId,
+                pemohonId: user.userId,
+                namaPemohon: user.nama,
+                noWaPemohon: user.noWa,
+                unitId: String(payload.unitId),
+                tanggalMulai: lTglMulai,
+                tanggalSelesai: lTglSelesai,
+                jamMulai: lJamMulai,
+                jamSelesai: lJamSelesai,
+                tujuan: String(loanDetails.tujuan || lokasi),
+                keperluan: String(loanDetails.keperluan || `Alokasi Agenda: ${String(payload.judul)}`),
+                penumpang: Number(loanDetails.penumpang || 3),
+                status: 'Disetujui',
+                approverId: user.userId,
+                createdAt: new Date().toISOString(),
+              };
+              this.state.snapshot.peminjaman.unshift(loan);
+            } else if (loanDetails && loanDetails.asetId && idx > 0) {
+              pinjamMobilId = created[0]?.peminjamanMobilId;
+            } else {
+              const availVehicle = this.state.snapshot.kendaraan.find((veh) => {
+                if (veh.status === 'Perawatan') return false;
+                const overlap = this.state.snapshot.peminjaman.some((ln) => {
+                  if (ln.jenisAset !== 'Kendaraan' || ln.asetId !== veh.kendaraanId) return false;
+                  if (['Ditolak', 'Dibatalkan', 'Selesai'].includes(ln.status)) return false;
+                  return (
+                    tgl >= ln.tanggalMulai &&
+                    tgl <= ln.tanggalSelesai &&
+                    timeOverlaps(jamMulai, jamSelesai, ln.jamMulai, ln.jamSelesai)
+                  );
+                });
+                return !overlap;
+              });
+
+              if (!availVehicle) {
+                throw new Error(`Tidak ada mobil dinas tersedia pada ${tgl} pukul ${jamMulai}–${jamSelesai}.`);
+              }
+
+              pinjamMobilId = `PJM-AUTO-${Date.now()}-${idx}`;
+              const loan: PeminjamanAset = {
+                pinjamId: pinjamMobilId,
+                jenisAset: 'Kendaraan',
+                asetId: availVehicle.kendaraanId,
+                namaAset: `${availVehicle.merkJenis} (${availVehicle.nopol})`,
+                pemohonId: user.userId,
+                namaPemohon: user.nama,
+                noWaPemohon: user.noWa,
+                unitId: String(payload.unitId),
+                tanggalMulai: tgl,
+                tanggalSelesai: tgl,
+                jamMulai,
+                jamSelesai,
+                tujuan: lokasi,
+                keperluan: `Alokasi Otomatis Agenda: ${String(payload.judul)}`,
+                penumpang: 3,
+                status: 'Disetujui',
+                approverId: user.userId,
+                createdAt: new Date().toISOString(),
+              };
+              this.state.snapshot.peminjaman.unshift(loan);
+            }
+          }
+
+          const newItem: AgendaItem = {
+            agendaId: `AGD-${Date.now()}-${idx}`,
+            tanggal: tgl,
+            jamMulai,
+            jamSelesai,
+            judul: String(payload.judul),
+            kategoriId: String(payload.kategoriId),
+            pimpinanId,
+            namaPimpinan: String(payload.namaPimpinan),
+            unitId: String(payload.unitId),
+            ruanganId,
+            lokasi,
+            isVirtual: isVirt,
+            linkMeeting: payload.linkMeeting ? String(payload.linkMeeting) : undefined,
+            linkBahan: payload.linkBahan ? String(payload.linkBahan) : undefined,
+            prioritas: (payload.prioritas as AgendaItem['prioritas']) || 'Sedang',
+            status: 'Terjadwal',
+            butuhMobil: Boolean(payload.butuhMobil),
+            peminjamanMobilId: pinjamMobilId,
+            batchMultiHariId: batchId,
+            createdBy: user.userId,
+            createdAt: new Date().toISOString(),
+          };
+          this.state.snapshot.agenda.unshift(newItem);
+          created.push(newItem);
+        }
+
+        this.addNotification(
+          ['Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Pelaksana TURT'],
+          'Agenda Baru Direkam',
+          `${String(payload.judul)} (${dates.length} hari)`,
+          'dashboard',
+          created[0].agendaId,
+        );
+        this.addAudit(user, 'Agenda', 'CREATE', created[0].agendaId, `Rekam agenda "${String(payload.judul)}"`);
+        this.persist();
+        return created;
+      }
+
+      case 'updateAgendaStatus': {
+        const user = this.requireRoles(actor, [
+          'Admin',
+          'Sekretaris Pimpinan Tingkat 1',
+          'Sekretaris Pimpinan Tingkat 2',
+          'Pimpinan Tingkat 1',
+          'Pimpinan Tingkat 2',
+        ]);
+        const updates = (payload.updates || {}) as Record<string, unknown>;
+        const target = this.state.snapshot.agenda.find((a) => a.agendaId === String(payload.agendaId));
+        if (!target) throw new Error('Agenda tidak ditemukan.');
+        if ('delegasiUnitId' in updates || 'delegasiNama' in updates) {
+          this.requireRoles(actor, ['Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 1', 'Admin']);
+          const tier1UnitIds = new Set(
+            this.state.snapshot.unitKerja.filter((u) => u.tingkatPimpinan === 1).map((u) => u.unitId),
+          );
+          const tier1Users = this.state.snapshot.users.filter((u) => u.roles.includes('Pimpinan Tingkat 1'));
+          const tier1UserIds = new Set(tier1Users.map((u) => u.userId));
+          const tier1Names = new Set([
+            ...this.state.snapshot.unitKerja
+              .filter((u) => u.tingkatPimpinan === 1)
+              .map((u) => u.namaPimpinan.trim().toLowerCase()),
+            ...tier1Users.map((u) => u.nama.trim().toLowerCase()),
+          ]);
+          const isTier1Agenda =
+            tier1UnitIds.has(target.pimpinanId) ||
+            tier1UserIds.has(target.pimpinanId) ||
+            tier1Names.has(target.namaPimpinan.trim().toLowerCase());
+          if (!isTier1Agenda) {
+            throw new Error('Delegasi hanya dapat dilakukan pada agenda yang dipimpin langsung oleh Pimpinan Tingkat 1.');
+          }
+        }
+        Object.assign(target, updates);
+        if ('delegasiUnitId' in updates) {
+          const nextUnitId = String(updates.delegasiUnitId || '').trim();
+          if (nextUnitId) {
+            const unit = this.state.snapshot.unitKerja.find((u) => u.unitId === nextUnitId);
+            const recipients = this.state.snapshot.users.filter(
+              (u) =>
+                u.roles.includes('Pimpinan Tingkat 2') &&
+                (u.unitId === nextUnitId ||
+                  (unit ? u.nama.trim().toLowerCase() === unit.namaPimpinan.trim().toLowerCase() : false)),
+            );
+            const title = 'Delegasi Kehadiran Agenda';
+            const message = `${user.nama} mendelegasikan agenda "${target.judul}" (${target.tanggal}, ${target.jamMulai}–${target.jamSelesai} WIB) kepada ${target.delegasiNama || unit?.jabatanPimpinan || nextUnitId}.`;
+            if (recipients.length > 0) {
+              for (const rec of recipients) {
+                this.addNotification([], title, message, 'dashboard', target.agendaId, rec.userId);
+              }
+            } else {
+              this.addNotification(['Pimpinan Tingkat 2'], title, message, 'dashboard', target.agendaId);
+            }
+          }
+        }
+        this.addAudit(user, 'Agenda', 'UPDATE', target.agendaId, `Perbarui agenda "${target.judul}"`);
+        this.persist();
+        return target;
+      }
+
+      case 'duplicateAgendaTomorrow': {
+        const user = this.requireRoles(actor, [
+          'Admin',
+          'Sekretaris Pimpinan Tingkat 1',
+          'Sekretaris Pimpinan Tingkat 2',
+        ]);
+        const src = this.state.snapshot.agenda.find((a) => a.agendaId === String(payload.agendaId));
+        if (!src) throw new Error('Agenda sumber tidak ditemukan.');
+        const dt = new Date(`${src.tanggal}T00:00:00Z`);
+        dt.setUTCDate(dt.getUTCDate() + 1);
+        const nextDate = dt.toISOString().slice(0, 10);
+        return this.dispatch(
+          'saveAgenda',
+          {
+            ...src,
+            agendaId: undefined,
+            tanggal: nextDate,
+            tanggalMulai: nextDate,
+            tanggalSelesai: nextDate,
+            butuhMobil: false,
+          },
+          token,
+        );
+      }
+
+      case 'deleteAgenda': {
+        const user = this.requireRoles(actor, [
+          'Admin',
+          'Sekretaris Pimpinan Tingkat 1',
+          'Sekretaris Pimpinan Tingkat 2',
+        ]);
+        const id = String(payload.agendaId);
+        const idx = this.state.snapshot.agenda.findIndex((a) => a.agendaId === id);
+        if (idx === -1) throw new Error('Agenda tidak ditemukan.');
+        const [removed] = this.state.snapshot.agenda.splice(idx, 1);
+        this.addAudit(user, 'Agenda', 'DELETE', id, `Hapus agenda "${removed.judul}"`);
+        this.persist();
+        return true;
+      }
+
+      case 'createLoan': {
+        const user = this.requireRoles(actor, [
+          'Admin',
+          'Pegawai',
+          'Sekretaris Pimpinan Tingkat 1',
+          'Sekretaris Pimpinan Tingkat 2',
+          'Pelaksana TURT',
+          'Approver',
+        ]);
+        const tanggalMulai = String(payload.tanggalMulai);
+        const tanggalSelesai = String(payload.tanggalSelesai || tanggalMulai);
+        const dates = dateRangeDays(tanggalMulai, tanggalSelesai);
+        const jamMulai = String(payload.jamMulai);
+        const jamSelesai = String(payload.jamSelesai);
+        if (toMinutes(jamSelesai) <= toMinutes(jamMulai)) {
+          throw new Error('Jam selesai harus lebih besar dari jam mulai.');
+        }
+
+        const asetId = String(payload.asetId);
+        for (const tgl of dates) {
+          for (const ln of this.state.snapshot.peminjaman) {
+            if (ln.asetId !== asetId) continue;
+            if (['Ditolak', 'Dibatalkan', 'Selesai'].includes(ln.status)) continue;
+            if (
+              tgl >= ln.tanggalMulai &&
+              tgl <= ln.tanggalSelesai &&
+              timeOverlaps(jamMulai, jamSelesai, ln.jamMulai, ln.jamSelesai)
+            ) {
+              throw new Error(
+                `Bentrok peminjaman ${String(payload.namaAset)} pada ${tgl} (${ln.jamMulai}–${ln.jamSelesai}) oleh ${ln.namaPemohon}`,
+              );
+            }
+          }
+        }
+
+        const loan: PeminjamanAset = {
+          pinjamId: `PJM-${Date.now()}`,
+          jenisAset: payload.jenisAset as PeminjamanAset['jenisAset'],
+          asetId,
+          namaAset: String(payload.namaAset),
+          pemohonId: user.userId,
+          namaPemohon: user.nama,
+          noWaPemohon: payload.noWaPemohon ? String(payload.noWaPemohon) : user.noWa,
+          unitId: user.unitId,
+          tanggalMulai,
+          tanggalSelesai,
+          jamMulai,
+          jamSelesai,
+          tujuan: String(payload.tujuan),
+          keperluan: String(payload.keperluan),
+          penumpang: Number(payload.penumpang || 1),
+          status: 'Menunggu',
+          batchMultiHariId: dates.length > 1 ? `BATCH-PJM-${Date.now()}` : undefined,
+          createdAt: new Date().toISOString(),
+        };
+        this.state.snapshot.peminjaman.unshift(loan);
+        this.addNotification(
+          ['Approver', 'Pelaksana TURT', 'Admin'],
+          `Permohonan Peminjaman ${loan.jenisAset}`,
+          `${user.nama} mengajukan ${loan.namaAset} (${tanggalMulai})`,
+          'peminjaman',
+          loan.pinjamId,
+        );
+        this.addAudit(user, 'PeminjamanAset', 'CREATE', loan.pinjamId, `Pengajuan ${loan.namaAset}`);
+        this.persist();
+        return loan;
+      }
+
+      case 'approveLoan': {
+        const user = this.requireRoles(actor, ['Approver', 'Pelaksana TURT']);
+        const loan = this.state.snapshot.peminjaman.find((l) => l.pinjamId === String(payload.pinjamId));
+        if (!loan) throw new Error('Data peminjaman tidak ditemukan.');
+        const updates = (payload.updates || {}) as Partial<PeminjamanAset>;
+        if (updates.status === 'Disetujui' && !user.roles.includes('Approver')) {
+          throw new Error('Hanya peran Approver yang berwenang menyetujui permohonan peminjaman.');
+        }
+        Object.assign(loan, updates, { approverId: user.userId });
+        if (updates.driverId) {
+          const drv = this.state.snapshot.drivers.find((d) => d.driverId === updates.driverId);
+          if (drv) {
+            loan.namaDriver = drv.nama;
+            if (loan.status === 'Digunakan') drv.status = 'Bertugas';
+          }
+        }
+        if (loan.status === 'Selesai' && loan.driverId) {
+          const drv = this.state.snapshot.drivers.find((d) => d.driverId === loan.driverId);
+          if (drv) drv.status = 'Siaga';
+        }
+        this.addNotification(
+          ['Pegawai', 'Pelaksana TURT'],
+          `Pembaruan Peminjaman: ${loan.status}`,
+          `${loan.namaAset} kini berstatus ${loan.status}.`,
+          'peminjaman',
+          loan.pinjamId,
+          loan.pemohonId,
+        );
+        this.addAudit(user, 'PeminjamanAset', 'UPDATE', loan.pinjamId, `Status peminjaman -> ${loan.status}`);
+        this.persist();
+        return loan;
+      }
+
+      case 'savePemeliharaanKendaraan': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana TURT']);
+        const kendaraanId = String(payload.kendaraanId || '').trim();
+        const veh = this.state.snapshot.kendaraan.find((k) => k.kendaraanId === kendaraanId);
+        if (!veh) throw new Error('Data kendaraan dinas tidak ditemukan.');
+
+        const jenisKegiatan = String(payload.jenisKegiatan || 'Pengisian BBM') as PemeliharaanJenis;
+        const tanggal = String(payload.tanggal || '').trim();
+        if (!tanggal) throw new Error('Tanggal pemeliharaan / pengisian BBM wajib diisi.');
+
+        const odometerKm = Number(payload.odometerKm || 0);
+        const biayaRp = Number(payload.biayaRp || 0);
+        const literBbm = payload.literBbm !== undefined && payload.literBbm !== '' ? Number(payload.literBbm) : undefined;
+        const servisBerikutnyaKm =
+          payload.servisBerikutnyaKm !== undefined && payload.servisBerikutnyaKm !== ''
+            ? Number(payload.servisBerikutnyaKm)
+            : undefined;
+        const namaKendaraan = `${veh.merkJenis} (${veh.nopol})`;
+
+        const editId = payload.maintenanceId ? String(payload.maintenanceId) : '';
+        let saved: PemeliharaanKendaraanBbm;
+
+        if (editId) {
+          const existing = this.state.snapshot.pemeliharaanKendaraan.find((m) => m.maintenanceId === editId);
+          if (!existing) throw new Error('Catatan pemeliharaan tidak ditemukan.');
+          Object.assign(existing, {
+            kendaraanId: veh.kendaraanId,
+            namaKendaraan,
+            tanggal,
+            jenisKegiatan,
+            odometerKm,
+            literBbm,
+            jenisBbm: payload.jenisBbm ? String(payload.jenisBbm) : undefined,
+            biayaRp,
+            bengkelAtauSpbu: String(payload.bengkelAtauSpbu || '-'),
+            servisBerikutnyaKm,
+            keterangan: String(payload.keterangan || ''),
+          });
+          saved = existing;
+          this.addAudit(user, 'PemeliharaanKendaraan', 'UPDATE', editId, `Ubah ${jenisKegiatan} ${namaKendaraan}`);
+        } else {
+          saved = {
+            maintenanceId: `MNT-${Date.now()}`,
+            kendaraanId: veh.kendaraanId,
+            namaKendaraan,
+            tanggal,
+            jenisKegiatan,
+            odometerKm,
+            literBbm,
+            jenisBbm: payload.jenisBbm ? String(payload.jenisBbm) : undefined,
+            biayaRp,
+            bengkelAtauSpbu: String(payload.bengkelAtauSpbu || '-'),
+            servisBerikutnyaKm,
+            keterangan: String(payload.keterangan || ''),
+            dicatatOleh: user.nama,
+            createdAt: new Date().toISOString(),
+          };
+          this.state.snapshot.pemeliharaanKendaraan.unshift(saved);
+          this.addAudit(user, 'PemeliharaanKendaraan', 'CREATE', saved.maintenanceId, `Catat ${jenisKegiatan} ${namaKendaraan}`);
+        }
+
+        const nextVehStatus = String(payload.statusKendaraan || '');
+        if (nextVehStatus === 'Tersedia' || nextVehStatus === 'Digunakan' || nextVehStatus === 'Perawatan') {
+          veh.status = nextVehStatus;
+        }
+
+        this.persist();
+        return saved;
+      }
+
+      case 'deletePemeliharaanKendaraan': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana TURT']);
+        const maintenanceId = String(payload.maintenanceId || '');
+        const idx = this.state.snapshot.pemeliharaanKendaraan.findIndex((m) => m.maintenanceId === maintenanceId);
+        if (idx === -1) throw new Error('Catatan pemeliharaan tidak ditemukan.');
+        const [removed] = this.state.snapshot.pemeliharaanKendaraan.splice(idx, 1);
+        this.addAudit(
+          user,
+          'PemeliharaanKendaraan',
+          'DELETE',
+          maintenanceId,
+          `Hapus catatan ${removed.jenisKegiatan} ${removed.namaKendaraan}`,
+        );
+        this.persist();
+        return true;
+      }
+
+      case 'createAtkRequest': {
+        const user = this.requireRoles(actor, [
+          'Admin',
+          'Pegawai',
+          'Sekretaris Pimpinan Tingkat 1',
+          'Sekretaris Pimpinan Tingkat 2',
+          'Pelaksana TURT',
+          'Approver',
+        ]);
+        const items = (payload.items || []) as PermintaanATK['items'];
+        if (items.length === 0) throw new Error('Pilih minimal 1 item ATK.');
+        const req: PermintaanATK = {
+          reqId: `REQ-ATK-${Date.now()}`,
+          pemohonId: user.userId,
+          namaPemohon: user.nama,
+          unitId: user.unitId,
+          tanggal: new Date().toISOString().slice(0, 10),
+          items,
+          keperluan: String(payload.keperluan || ''),
+          status: 'Menunggu',
+          createdAt: new Date().toISOString(),
+        };
+        this.state.snapshot.permintaanAtk.unshift(req);
+        this.addNotification(
+          ['Approver', 'Pelaksana TURT', 'Admin'],
+          'Permintaan ATK Baru',
+          `${user.nama} mengajukan ${items.length} jenis ATK.`,
+          'atk',
+          req.reqId,
+        );
+        this.addAudit(user, 'PermintaanATK', 'CREATE', req.reqId, `Permohonan ATK oleh ${user.nama}`);
+        this.persist();
+        return req;
+      }
+
+      case 'approveAtkRequest': {
+        const user = this.requireRoles(actor, ['Approver', 'Pelaksana TURT']);
+        const req = this.state.snapshot.permintaanAtk.find((r) => r.reqId === String(payload.reqId));
+        if (!req) throw new Error('Permohonan ATK tidak ditemukan.');
+        const decision = String(payload.decision) as PermintaanATK['status'];
+        if (decision === 'Disetujui' && !user.roles.includes('Approver')) {
+          throw new Error('Hanya peran Approver yang berwenang menyetujui permintaan ATK.');
+        }
+        if (req.status !== 'Menunggu' && decision === 'Disetujui') {
+          throw new Error('Permohonan ATK sudah disetujui sebelumnya.');
+        }
+
+        if (decision === 'Disetujui') {
+          for (const item of req.items) {
+            const master = this.state.snapshot.atkMaster.find((m) => m.atkId === item.atkId);
+            if (!master || master.stokSaatIni < item.jumlah) {
+              throw new Error(`Stok "${item.namaBarang}" tidak mencukupi (tersedia ${master?.stokSaatIni ?? 0}).`);
+            }
+          }
+          for (const item of req.items) {
+            const master = this.state.snapshot.atkMaster.find((m) => m.atkId === item.atkId);
+            if (master) master.stokSaatIni -= item.jumlah;
+          }
+        }
+
+        req.status = decision;
+        req.approverId = user.userId;
+        req.catatanApprover = payload.catatan ? String(payload.catatan) : undefined;
+        this.addNotification(
+          ['Pegawai', 'Pelaksana TURT'],
+          `Permintaan ATK ${decision}`,
+          `Permohonan ${req.reqId} telah ${decision}.`,
+          'atk',
+          req.reqId,
+          req.pemohonId,
+        );
+        this.addAudit(user, 'PermintaanATK', decision.toUpperCase(), req.reqId, `ATK ${req.reqId} -> ${decision}`);
+        this.persist();
+        return req;
+      }
+
+      case 'createRumdinRequest': {
+        const user = this.requireRoles(actor, [
+          'Admin',
+          'Pegawai',
+          'Pelaksana TURT',
+          'Approver',
+          'Sekretaris Pimpinan Tingkat 1',
+          'Sekretaris Pimpinan Tingkat 2',
+        ]);
+        const rumdin = this.state.snapshot.rumahDinas.find((r) => r.rumdinId === String(payload.rumdinId));
+        if (!rumdin) throw new Error('Unit Rumah Dinas tidak ditemukan.');
+        if (rumdin.statusKondisi === 'Renovasi') {
+          throw new Error(`Rumah Dinas "${rumdin.namaRumah}" sedang dalam status Renovasi.`);
+        }
+        const tanggalMasuk = String(payload.tanggalMasuk);
+        const tanggalKeluar = String(payload.tanggalKeluar);
+        if (tanggalKeluar < tanggalMasuk) throw new Error('Tanggal keluar tidak boleh sebelum tanggal masuk.');
+
+        // Pra-validasi bentrok hunian aktif
+        const clash = this.state.snapshot.hunianRumdin.find(
+          (h) =>
+            h.rumdinId === rumdin.rumdinId &&
+            h.status === 'Aktif' &&
+            !(tanggalKeluar < h.tanggalMasuk || tanggalMasuk > h.tanggalKeluar),
+        );
+        if (clash) {
+          throw new Error(
+            `Rumah Dinas "${rumdin.namaRumah}" masih aktif ditempati oleh ${clash.namaPenghuni} pada periode tersebut.`,
+          );
+        }
+
+        const hunian: HunianRumdin = {
+          hunianId: `HUN-${Date.now()}`,
+          rumdinId: rumdin.rumdinId,
+          namaRumah: rumdin.namaRumah,
+          penghuniId: user.userId,
+          namaPenghuni: user.nama,
+          nipPenghuni: user.nip,
+          unitId: user.unitId,
+          tanggalMasuk,
+          tanggalKeluar,
+          keperluan: String(payload.keperluan || ''),
+          status: 'Menunggu',
+          createdAt: new Date().toISOString(),
+        };
+        this.state.snapshot.hunianRumdin.unshift(hunian);
+        this.addNotification(
+          ['Approver', 'Pelaksana TURT', 'Admin'],
+          'Permohonan Rumah Dinas',
+          `${user.nama} mengajukan penempatan ${rumdin.namaRumah}.`,
+          'rumah-dinas',
+          hunian.hunianId,
+        );
+        this.addAudit(user, 'HunianRumdin', 'CREATE', hunian.hunianId, `Pengajuan ${rumdin.namaRumah}`);
+        this.persist();
+        return hunian;
+      }
+
+      case 'approveRumdin': {
+        const user = this.requireRoles(actor, ['Approver', 'Pelaksana TURT']);
+        const hunian = this.state.snapshot.hunianRumdin.find((h) => h.hunianId === String(payload.hunianId));
+        if (!hunian) throw new Error('Data hunian tidak ditemukan.');
+        const decision = String(payload.decision) as HunianRumdin['status'];
+        if (decision === 'Aktif' && !user.roles.includes('Approver')) {
+          throw new Error('Hanya peran Approver yang berwenang menyetujui penempatan Rumah Dinas.');
+        }
+
+        if (decision === 'Aktif') {
+          const clash = this.state.snapshot.hunianRumdin.find(
+            (h) =>
+              h.hunianId !== hunian.hunianId &&
+              h.rumdinId === hunian.rumdinId &&
+              h.status === 'Aktif' &&
+              !(hunian.tanggalKeluar < h.tanggalMasuk || hunian.tanggalMasuk > h.tanggalKeluar),
+          );
+          if (clash) {
+            throw new Error(
+              `Bentrok hunian: "${hunian.namaRumah}" masih aktif dihuni oleh ${clash.namaPenghuni} (${clash.tanggalMasuk} s.d. ${clash.tanggalKeluar}).`,
+            );
+          }
+        }
+
+        hunian.status = decision;
+        hunian.approverId = user.userId;
+        hunian.catatanApprover = payload.catatan ? String(payload.catatan) : undefined;
+        this.addNotification(
+          ['Pegawai', 'Pelaksana TURT'],
+          `Status Rumah Dinas: ${decision}`,
+          `${hunian.namaRumah} (${hunian.namaPenghuni}) -> ${decision}.`,
+          'rumah-dinas',
+          hunian.hunianId,
+          hunian.penghuniId,
+        );
+        this.addAudit(user, 'HunianRumdin', decision.toUpperCase(), hunian.hunianId, `Hunian -> ${decision}`);
+        this.persist();
+        return hunian;
+      }
+
+      case 'createKetidakhadiran': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana SDM']);
+        const item = {
+          absenId: `ABS-${Date.now()}`,
+          pegawaiId: String(payload.pegawaiId),
+          namaPegawai: String(payload.namaPegawai),
+          nip: String(payload.nip || '-'),
+          unitId: String(payload.unitId),
+          jenis: payload.jenis as 'Cuti' | 'Izin' | 'Diklat' | 'Dinas Luar',
+          tanggalMulai: String(payload.tanggalMulai),
+          tanggalSelesai: String(payload.tanggalSelesai),
+          lokasiTujuan: String(payload.lokasiTujuan || '-'),
+          keterangan: String(payload.keterangan || ''),
+          namaDokumen: payload.namaDokumen ? String(payload.namaDokumen) : undefined,
+          docDataUrl: payload.docDataUrl ? String(payload.docDataUrl) : undefined,
+          createdBy: user.userId,
+          createdAt: new Date().toISOString(),
+        };
+        this.state.snapshot.ketidakhadiran.unshift(item);
+        this.addAudit(user, 'Ketidakhadiran', 'CREATE', item.absenId, `${item.jenis}: ${item.namaPegawai}`);
+        this.persist();
+        return item;
+      }
+
+      case 'createPlh': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana SDM']);
+        const item = {
+          plhId: `PLH-${Date.now()}`,
+          pejabatDefinitifId: String(payload.pejabatDefinitifId),
+          namaPejabatDefinitif: String(payload.namaPejabatDefinitif),
+          jabatanDefinitif: String(payload.jabatanDefinitif),
+          pejabatPlhId: String(payload.pejabatPlhId),
+          namaPejabatPlh: String(payload.namaPejabatPlh),
+          jenis: (payload.jenis as 'Plh' | 'Plt') || 'Plh',
+          unitId: String(payload.unitId),
+          tanggalMulai: String(payload.tanggalMulai),
+          tanggalSelesai: String(payload.tanggalSelesai),
+          nomorSurat: String(payload.nomorSurat),
+          namaDokumen: payload.namaDokumen ? String(payload.namaDokumen) : undefined,
+          docDataUrl: payload.docDataUrl ? String(payload.docDataUrl) : undefined,
+          catatan: payload.catatan ? String(payload.catatan) : undefined,
+          createdAt: new Date().toISOString(),
+        };
+        this.state.snapshot.penunjukanPlh.unshift(item);
+        this.addNotification(
+          ['Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1'],
+          `Penunjukan ${item.jenis} Baru`,
+          `${item.namaPejabatPlh} ditunjuk sebagai ${item.jenis} ${item.jabatanDefinitif}.`,
+          'kehadiran-plh',
+          item.plhId,
+        );
+        this.addAudit(user, 'PenunjukanPlh', 'CREATE', item.plhId, `${item.jenis} ${item.namaPejabatPlh}`);
+        this.persist();
+        return item;
+      }
+
+      case 'createLembur': {
+        const user = this.requireRoles(actor, [
+          'Pegawai',
+          'Admin',
+          'Pelaksana TURT',
+          'Approver',
+          'Sekretaris Pimpinan Tingkat 1',
+          'Sekretaris Pimpinan Tingkat 2',
+          'Pelaksana SDM',
+        ]);
+        const tanggal = String(payload.tanggal || '').trim();
+        const jamMulai = String(payload.jamMulai || '').trim();
+        const jamSelesai = String(payload.jamSelesai || '').trim();
+        const uraianTugas = String(payload.uraianTugas || '').trim();
+        if (!tanggal || !jamMulai || !jamSelesai || !uraianTugas) {
+          throw new Error('Tanggal, jam mulai, jam selesai, dan uraian tugas lembur wajib diisi.');
+        }
+        const diffMin = toMinutes(jamSelesai) - toMinutes(jamMulai);
+        if (diffMin <= 0) {
+          throw new Error('Jam selesai lembur harus lebih besar dari jam mulai.');
+        }
+        const durasiJam = Number((diffMin / 60).toFixed(2));
+        const targetPegawai =
+          (user.roles.includes('Admin') || user.roles.includes('Pelaksana SDM')) && payload.pegawaiId
+            ? this.state.snapshot.users.find((u) => u.userId === String(payload.pegawaiId)) || user
+            : user;
+
+        const item: PengajuanLembur = {
+          lemburId: `LMB-${Date.now()}`,
+          pegawaiId: targetPegawai.userId,
+          namaPegawai: targetPegawai.nama,
+          nip: targetPegawai.nip || '-',
+          unitId: targetPegawai.unitId,
+          tanggal,
+          jamMulai,
+          jamSelesai,
+          durasiJam,
+          uraianTugas,
+          outputLembur: payload.outputLembur ? String(payload.outputLembur).trim() : undefined,
+          namaDokumen: payload.namaDokumen ? String(payload.namaDokumen) : undefined,
+          docDataUrl: payload.docDataUrl ? String(payload.docDataUrl) : undefined,
+          status: 'Diajukan',
+          createdAt: new Date().toISOString(),
+        };
+        this.state.snapshot.pengajuanLembur.unshift(item);
+        this.addNotification(
+          ['Pelaksana SDM', 'Admin'],
+          'Pengajuan Lembur Pegawai',
+          `${item.namaPegawai} mengajukan lembur pada ${item.tanggal} (${item.jamMulai}–${item.jamSelesai} WIB).`,
+          'kehadiran-lembur',
+          item.lemburId,
+        );
+        this.addAudit(user, 'PengajuanLembur', 'CREATE', item.lemburId, `Pengajuan lembur ${item.namaPegawai} (${item.tanggal})`);
+        this.persist();
+        return item;
+      }
+
+      case 'confirmLembur': {
+        const user = this.requireRoles(actor, ['Pelaksana SDM', 'Admin']);
+        const lembur = this.state.snapshot.pengajuanLembur.find((l) => l.lemburId === String(payload.lemburId));
+        if (!lembur) {
+          throw new Error('Data pengajuan lembur tidak ditemukan.');
+        }
+        if (lembur.status === 'Terkonfirmasi') {
+          throw new Error('Pengajuan lembur ini sudah terkonfirmasi.');
+        }
+        lembur.status = 'Terkonfirmasi';
+        lembur.konfirmatorId = user.userId;
+        lembur.namaKonfirmator = user.nama;
+        lembur.confirmedAt = new Date().toISOString();
+        this.addNotification(
+          ['Pegawai'],
+          'Pengajuan Lembur Terkonfirmasi',
+          `Pengajuan lembur Anda tanggal ${lembur.tanggal} (${lembur.jamMulai}–${lembur.jamSelesai}) telah dikonfirmasi oleh ${user.nama}.`,
+          'kehadiran-lembur',
+          lembur.lemburId,
+          lembur.pegawaiId,
+        );
+        this.addAudit(user, 'PengajuanLembur', 'CONFIRM', lembur.lemburId, `Konfirmasi lembur ${lembur.namaPegawai} (${lembur.tanggal})`);
+        this.persist();
+        return lembur;
+      }
+
+      case 'saveRencanaBelanja': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan', 'Sekretaris Pimpinan Tingkat 2']);
+        const akunStr = String(payload.akunBelanja || '').trim();
+        const inferredJenis = /^5[123]/.test(akunStr) ? akunStr.slice(0, 2) : '52';
+        const jenisBelanja = String(payload.jenisBelanja || inferredJenis);
+        const rawBulan = Number(payload.bulan);
+        const bulan = rawBulan >= 1 && rawBulan <= 12 ? Math.round(rawBulan) : undefined;
+        const derivedTw = bulan ? Math.ceil(bulan / 3) : Number(payload.triwulan) || 1;
+        const triwulan = (derivedTw >= 1 && derivedTw <= 4 ? derivedTw : 1) as 1 | 2 | 3 | 4;
+        const item = {
+          rencanaId: `RNC-${Date.now()}`,
+          tahun: Number(payload.tahun),
+          triwulan,
+          ...(bulan ? { bulan } : {}),
+          unitId: String(payload.unitId),
+          jenisBelanja,
+          akunBelanja: akunStr,
+          uraian: String(payload.uraian),
+          pagu: Number(payload.pagu),
+          targetRealisasi: Number(payload.targetRealisasi),
+          updatedAt: new Date().toISOString(),
+        };
+        this.state.snapshot.rencanaBelanja.unshift(item);
+        this.addAudit(
+          user,
+          'RencanaBelanja',
+          'CREATE',
+          item.rencanaId,
+          `${item.jenisBelanja} · ${item.akunBelanja} (${item.unitId}${bulan ? ` · Bln ${bulan}` : ''})`,
+        );
+        this.persist();
+        return item;
+      }
+
+      case 'saveRealisasiBelanja': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan']);
+        const refId = String(payload.rencanaId || '');
+        const refRencana = this.state.snapshot.rencanaBelanja.find((r) => r.rencanaId === refId);
+        const akunBelanja = String(payload.akunBelanja || refRencana?.akunBelanja || '');
+        const inferredJenis = /^5[123]/.test(akunBelanja) ? akunBelanja.slice(0, 2) : '52';
+        const jenisBelanja = String(payload.jenisBelanja || refRencana?.jenisBelanja || inferredJenis);
+        const item = {
+          realisasiId: `RLS-${Date.now()}`,
+          rencanaId: refId,
+          tahun: Number(payload.tahun || refRencana?.tahun || new Date().getFullYear()),
+          triwulan: Number(payload.triwulan || refRencana?.triwulan || 1) as 1 | 2 | 3 | 4,
+          bulan: Number(payload.bulan),
+          unitId: String(payload.unitId || refRencana?.unitId || ''),
+          jenisBelanja,
+          akunBelanja,
+          nominalRealisasi: Number(payload.nominalRealisasi),
+          keterangan: String(payload.keterangan || ''),
+          createdBy: user.userId,
+          createdAt: new Date().toISOString(),
+        };
+        this.state.snapshot.realisasiBelanja.unshift(item);
+        this.addAudit(user, 'RealisasiBelanja', 'CREATE', item.realisasiId, `Realisasi Rp ${item.nominalRealisasi}`);
+        this.persist();
+        return item;
+      }
+
+      case 'saveRevisiBelanja': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan']);
+        const akunStr = String(payload.akunBelanja || '').trim();
+        const inferredJenis = /^5[123]/.test(akunStr) ? akunStr.slice(0, 2) : '52';
+        const jenisBelanja = String(payload.jenisBelanja || inferredJenis);
+        const jenisRevisi = payload.jenisRevisi === 'Pengurangan' ? 'Pengurangan' : 'Penambahan';
+        const nominalRevisi = Math.round(Number(payload.nominalRevisi) || 0);
+        if (nominalRevisi <= 0) {
+          throw new Error('Nominal revisi harus lebih besar dari Rp 0.');
+        }
+        const twRaw = Number(payload.triwulan);
+        const triwulan = (twRaw >= 1 && twRaw <= 4 ? twRaw : 1) as 1 | 2 | 3 | 4;
+        const item = {
+          revisiId: `REV-${Date.now()}`,
+          tahun: Number(payload.tahun || new Date().getFullYear()),
+          triwulan,
+          tanggalRevisi: String(payload.tanggalRevisi || new Date().toISOString().slice(0, 10)),
+          unitId: String(payload.unitId || 'UNIT-UMUM'),
+          jenisBelanja,
+          akunBelanja: akunStr || `${jenisBelanja}1111 - Akun Belanja`,
+          uraian: payload.uraian ? String(payload.uraian).trim() : undefined,
+          jenisRevisi: jenisRevisi as 'Penambahan' | 'Pengurangan',
+          nominalRevisi,
+          nomorDokumen: String(payload.nomorDokumen || '').trim(),
+          keterangan: String(payload.keterangan || '').trim(),
+          createdBy: user.userId,
+          createdAt: new Date().toISOString(),
+        };
+        if (!Array.isArray(this.state.snapshot.revisiBelanja)) {
+          this.state.snapshot.revisiBelanja = [];
+        }
+        this.state.snapshot.revisiBelanja.unshift(item);
+        const sign = item.jenisRevisi === 'Pengurangan' ? '-' : '+';
+        this.addAudit(
+          user,
+          'RevisiBelanja',
+          'CREATE',
+          item.revisiId,
+          `Revisi TW ${item.triwulan} ${sign}Rp ${item.nominalRevisi} (${item.jenisBelanja} · ${item.unitId})`,
+        );
+        this.persist();
+        return item;
+      }
+
+      case 'deleteRevisiBelanja': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan']);
+        const revisiId = String(payload.revisiId || '');
+        const list = this.state.snapshot.revisiBelanja || [];
+        const idx = list.findIndex((r) => r.revisiId === revisiId);
+        if (idx === -1) throw new Error('Data revisi anggaran tidak ditemukan.');
+        const [removed] = list.splice(idx, 1);
+        this.state.snapshot.revisiBelanja = list;
+        this.addAudit(user, 'RevisiBelanja', 'DELETE', revisiId, `Hapus revisi ${removed.akunBelanja}`);
+        this.persist();
+        return true;
+      }
+
+      case 'importPokBelanja': {
+        const importMode = payload.importMode === 'revisi' ? 'revisi' : 'rencana';
+        const user = this.requireRoles(
+          actor,
+          importMode === 'revisi'
+            ? ['Admin', 'Pelaksana Keuangan']
+            : ['Admin', 'Pelaksana Keuangan', 'Sekretaris Pimpinan Tingkat 2'],
+        );
+        const tahun = Number(payload.tahun || new Date().getFullYear());
+        const twRaw = Number(payload.triwulan);
+        const triwulan = (twRaw >= 1 && twRaw <= 4 ? twRaw : 1) as 1 | 2 | 3 | 4;
+        const tanggalRevisi = String(payload.tanggalRevisi || new Date().toISOString().slice(0, 10));
+        const nomorDokumen = String(payload.nomorDokumen || '').trim();
+        const duplicateStrategy = payload.duplicateStrategy === 'append' ? 'append' : 'upsert';
+        const rawItems = Array.isArray(payload.items) ? payload.items : [];
+        if (rawItems.length === 0) {
+          throw new Error('Tidak ada baris data POK yang dipilih untuk diimpor.');
+        }
+
+        const nowIso = new Date().toISOString();
+        const ts = Date.now();
+        let insertedCount = 0;
+        let updatedCount = 0;
+        let totalNominal = 0;
+
+        if (importMode === 'rencana') {
+          const normKey = (v: unknown) =>
+            String(v || '')
+              .toLowerCase()
+              .replace(/\s+/g, ' ')
+              .trim();
+          const extractCode = (v: string) => {
+            const m = v.match(/\b(5[123]\d{4})\b/);
+            return m ? m[1] : normKey(v);
+          };
+
+          const createdItems: RencanaBelanja[] = [];
+          for (let i = 0; i < rawItems.length; i++) {
+            const row = rawItems[i] as Record<string, unknown>;
+            const akunStr = String(row.akunBelanja || '').trim();
+            const uraianStr = String(row.uraian || '').trim();
+            const paguVal = Math.round(Number(row.pagu) || 0);
+            if (!akunStr || !uraianStr || paguVal <= 0) continue;
+
+            const inferredJenis = /^5[123]/.test(akunStr) ? akunStr.slice(0, 2) : '52';
+            const jenisBelanja = String(row.jenisBelanja || inferredJenis);
+            const rowUnitId = String(row.unitId || payload.defaultUnitId || 'UNIT-UMUM');
+            const targetVal = Math.round(Number(row.targetRealisasi) || paguVal);
+
+            let matchedExisting: RencanaBelanja | undefined;
+            if (duplicateStrategy === 'upsert') {
+              const rowAkunKey = extractCode(akunStr);
+              const rowUraianKey = normKey(uraianStr);
+              matchedExisting = this.state.snapshot.rencanaBelanja.find(
+                (existing) =>
+                  Number(existing.tahun) === tahun &&
+                  Number(existing.triwulan) === triwulan &&
+                  existing.unitId === rowUnitId &&
+                  extractCode(existing.akunBelanja) === rowAkunKey &&
+                  normKey(existing.uraian) === rowUraianKey,
+              );
+            }
+
+            if (matchedExisting) {
+              matchedExisting.jenisBelanja = jenisBelanja;
+              matchedExisting.akunBelanja = akunStr;
+              matchedExisting.uraian = uraianStr;
+              matchedExisting.pagu = paguVal;
+              matchedExisting.targetRealisasi = targetVal;
+              matchedExisting.updatedAt = nowIso;
+              updatedCount++;
+            } else {
+              const item: RencanaBelanja = {
+                rencanaId: `RNC-POK-${ts}-${i}`,
+                tahun,
+                triwulan,
+                unitId: rowUnitId,
+                jenisBelanja,
+                akunBelanja: akunStr,
+                uraian: uraianStr,
+                pagu: paguVal,
+                targetRealisasi: targetVal,
+                updatedAt: nowIso,
+              };
+              createdItems.push(item);
+              insertedCount++;
+            }
+            totalNominal += paguVal;
+          }
+
+          if (insertedCount === 0 && updatedCount === 0) {
+            throw new Error('Tidak ada baris POK rencana yang valid untuk disimpan.');
+          }
+          if (createdItems.length > 0) {
+            this.state.snapshot.rencanaBelanja.unshift(...createdItems.reverse());
+          }
+          this.addAudit(
+            user,
+            'RencanaBelanja',
+            'IMPORT_POK',
+            `POK-RNC-${tahun}-TW${triwulan}`,
+            `Impor POK Rencana TA ${tahun} TW ${triwulan}: ${insertedCount} baru, ${updatedCount} diperbarui (Total Rp ${totalNominal})`,
+          );
+          this.persist();
+          return { importMode, insertedCount, updatedCount, totalNominal };
+        }
+
+        // importMode === 'revisi'
+        if (!Array.isArray(this.state.snapshot.revisiBelanja)) {
+          this.state.snapshot.revisiBelanja = [];
+        }
+        const createdRevisi: RevisiBelanja[] = [];
+        let netNominal = 0;
+
+        for (let i = 0; i < rawItems.length; i++) {
+          const row = rawItems[i] as Record<string, unknown>;
+          const akunStr = String(row.akunBelanja || '').trim();
+          const nominalRevisi = Math.round(Number(row.nominalRevisi) || 0);
+          if (!akunStr || nominalRevisi <= 0) continue;
+
+          const inferredJenis = /^5[123]/.test(akunStr) ? akunStr.slice(0, 2) : '52';
+          const jenisBelanja = String(row.jenisBelanja || inferredJenis);
+          const jenisRevisi: 'Penambahan' | 'Pengurangan' =
+            row.jenisRevisi === 'Pengurangan' ? 'Pengurangan' : 'Penambahan';
+          const rowUnitId = String(row.unitId || payload.defaultUnitId || 'UNIT-UMUM');
+          const uraianStr = row.uraian ? String(row.uraian).trim() : '';
+          const ketStr = String(
+            row.keterangan || (uraianStr ? `Revisi POK: ${uraianStr}` : 'Impor Revisi POK'),
+          ).trim();
+
+          const revItem: RevisiBelanja = {
+            revisiId: `REV-POK-${ts}-${i}`,
+            tahun,
+            triwulan,
+            tanggalRevisi,
+            unitId: rowUnitId,
+            jenisBelanja,
+            akunBelanja: akunStr,
+            uraian: uraianStr || undefined,
+            jenisRevisi,
+            nominalRevisi,
+            nomorDokumen: nomorDokumen || (row.nomorDokumen ? String(row.nomorDokumen).trim() : ''),
+            keterangan: ketStr,
+            createdBy: user.userId,
+            createdAt: nowIso,
+          };
+          createdRevisi.push(revItem);
+          insertedCount++;
+          netNominal += jenisRevisi === 'Pengurangan' ? -nominalRevisi : nominalRevisi;
+        }
+
+        if (insertedCount === 0) {
+          throw new Error('Tidak ada baris POK revisi yang valid untuk disimpan.');
+        }
+
+        this.state.snapshot.revisiBelanja.unshift(...createdRevisi.reverse());
+        const sign = netNominal < 0 ? '-' : '+';
+        this.addAudit(
+          user,
+          'RevisiBelanja',
+          'IMPORT_POK',
+          `POK-REV-${tahun}-TW${triwulan}`,
+          `Impor POK Revisi TA ${tahun} TW ${triwulan}: ${insertedCount} akun (Neto ${sign}Rp ${Math.abs(netNominal)})`,
+        );
+        this.persist();
+        return { importMode, insertedCount, updatedCount: 0, netNominal };
+      }
+
+      case 'manageUser': {
+        const admin = this.requireRoles(actor, ['Admin']);
+        const mode = String(payload.mode || '');
+        const validRoles: UserRole[] = [
+          'Admin',
+          'Pimpinan Tingkat 1',
+          'Pimpinan Tingkat 2',
+          'Sekretaris Pimpinan Tingkat 1',
+          'Sekretaris Pimpinan Tingkat 2',
+          'Pelaksana TURT',
+          'Pelaksana SDM',
+          'Pelaksana Keuangan',
+          'Approver',
+          'Pegawai',
+        ];
+        const validStatuses: UserAccount['statusAkun'][] = ['Aktif', 'Menunggu Persetujuan', 'Nonaktif'];
+
+        if (mode === 'create') {
+          const nama = String(payload.nama || '').trim();
+          const email = String(payload.email || '').trim().toLowerCase();
+          const username = String(payload.username || email.split('@')[0] || '').trim().toLowerCase();
+          const password = String(payload.password || '');
+          const nip = String(payload.nip || '-').trim() || '-';
+          const jabatan = String(payload.jabatan || 'Pegawai').trim() || 'Pegawai';
+          const unitId = String(payload.unitId || 'UNIT-UMUM').trim() || 'UNIT-UMUM';
+          const noWa = payload.noWa ? String(payload.noWa).trim() : undefined;
+          const requestedRoles = Array.isArray(payload.roles)
+            ? (payload.roles.filter((r): r is UserRole => validRoles.includes(r as UserRole)))
+            : [];
+          const roles: UserRole[] = requestedRoles.length > 0 ? requestedRoles : ['Pegawai'];
+          const statusAkun: UserAccount['statusAkun'] = validStatuses.includes(payload.statusAkun as UserAccount['statusAkun'])
+            ? (payload.statusAkun as UserAccount['statusAkun'])
+            : 'Aktif';
+
+          if (!nama || !email || !username) {
+            throw new Error('Nama, username, dan email wajib diisi.');
+          }
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            throw new Error('Format email tidak valid.');
+          }
+          if (password.length < 6) {
+            throw new Error('Kata sandi minimal 6 karakter.');
+          }
+          const duplicate = this.state.snapshot.users.some(
+            (u) => u.email.toLowerCase() === email || u.username.toLowerCase() === username,
+          );
+          if (duplicate) {
+            throw new Error('Username atau email sudah terdaftar.');
+          }
+
+          const userId = `USR-${Date.now()}`;
+          const salt = crypto.randomBytes(16).toString('hex');
+          const newUser: UserAccount = {
+            userId,
+            username,
+            email,
+            nama,
+            nip,
+            jabatan,
+            unitId,
+            roles,
+            statusAkun,
+            noWa,
+            createdAt: new Date().toISOString(),
+          };
+          this.state.snapshot.users.push(newUser);
+          this.state.credentials[userId] = {
+            userId,
+            salt,
+            hash: hashPassword(password, salt),
+          };
+          this.addAudit(admin, 'Users', 'CREATE', userId, `Rekam akun ${newUser.username} (${roles.join(', ')})`);
+          this.persist();
+          return newUser;
+        }
+
+        const targetId = String(payload.userId || '');
+        const idx = this.state.snapshot.users.findIndex((u) => u.userId === targetId);
+        if (idx === -1) throw new Error('User tidak ditemukan.');
+
+        if (mode === 'delete') {
+          if (targetId === admin.userId) throw new Error('Tidak dapat menghapus akun Anda sendiri.');
+          const [removed] = this.state.snapshot.users.splice(idx, 1);
+          delete this.state.credentials[targetId];
+          this.addAudit(admin, 'Users', 'DELETE', targetId, `Hapus akun ${removed.username}`);
+          this.persist();
+          return true;
+        }
+
+        if (mode !== 'update') {
+          throw new Error('Mode pengelolaan user tidak valid.');
+        }
+
+        const target = this.state.snapshot.users[idx];
+        if (payload.nama !== undefined) {
+          const nama = String(payload.nama).trim();
+          if (!nama) throw new Error('Nama pegawai tidak boleh kosong.');
+          target.nama = nama;
+        }
+        if (payload.username !== undefined) {
+          const username = String(payload.username).trim().toLowerCase();
+          if (!username) throw new Error('Username tidak boleh kosong.');
+          const dupUser = this.state.snapshot.users.some(
+            (u) => u.userId !== targetId && u.username.toLowerCase() === username,
+          );
+          if (dupUser) throw new Error('Username sudah digunakan oleh akun lain.');
+          target.username = username;
+        }
+        if (payload.email !== undefined) {
+          const email = String(payload.email).trim().toLowerCase();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Format email tidak valid.');
+          const dupEmail = this.state.snapshot.users.some(
+            (u) => u.userId !== targetId && u.email.toLowerCase() === email,
+          );
+          if (dupEmail) throw new Error('Email sudah digunakan oleh akun lain.');
+          target.email = email;
+        }
+        if (payload.nip !== undefined) target.nip = String(payload.nip).trim() || '-';
+        if (payload.jabatan !== undefined) target.jabatan = String(payload.jabatan).trim() || 'Pegawai';
+        if (payload.noWa !== undefined) target.noWa = String(payload.noWa).trim() || undefined;
+        if (payload.statusAkun !== undefined) {
+          if (!validStatuses.includes(payload.statusAkun as UserAccount['statusAkun'])) {
+            throw new Error('Status akun tidak valid.');
+          }
+          if (targetId === admin.userId && payload.statusAkun === 'Nonaktif') {
+            throw new Error('Tidak dapat menonaktifkan akun Anda sendiri.');
+          }
+          target.statusAkun = payload.statusAkun as UserAccount['statusAkun'];
+        }
+        if (payload.roles !== undefined) {
+          const filteredRoles = Array.isArray(payload.roles)
+            ? payload.roles.filter((r): r is UserRole => validRoles.includes(r as UserRole))
+            : [];
+          if (filteredRoles.length === 0) throw new Error('Setiap pengguna minimal harus memiliki 1 peran.');
+          if (targetId === admin.userId && !filteredRoles.includes('Admin')) {
+            throw new Error('Tidak dapat mencabut peran Admin dari akun Anda sendiri.');
+          }
+          target.roles = filteredRoles;
+        }
+        if (payload.unitId) target.unitId = String(payload.unitId);
+        if (payload.newPassword !== undefined && String(payload.newPassword).length > 0) {
+          if (String(payload.newPassword).length < 6) {
+            throw new Error('Kata sandi baru minimal 6 karakter.');
+          }
+          const salt = crypto.randomBytes(16).toString('hex');
+          this.state.credentials[targetId] = {
+            userId: targetId,
+            salt,
+            hash: hashPassword(String(payload.newPassword), salt),
+          };
+        }
+        this.addAudit(admin, 'Users', 'UPDATE', targetId, `Perbarui akun ${target.username}`);
+        this.persist();
+        return target;
+      }
+
+      case 'saveMasterRecord': {
+        const collection = String(payload.collection) as
+          | 'unitKerja'
+          | 'kategoriKegiatan'
+          | 'ruangan'
+          | 'kendaraan'
+          | 'peralatan'
+          | 'drivers'
+          | 'atkMaster'
+          | 'rumahDinas';
+        const user =
+          collection === 'unitKerja'
+            ? this.requireRoles(actor, ['Admin'])
+            : this.requireRoles(actor, ['Admin', 'Pelaksana TURT']);
+        const op = String(payload.op);
+        const idField = String(payload.idField);
+        const record = (payload.record || {}) as Record<string, unknown>;
+        const list = this.state.snapshot[collection] as unknown as Array<Record<string, unknown>>;
+        if (!Array.isArray(list)) throw new Error('Koleksi master tidak valid.');
+
+        if (collection === 'unitKerja') {
+          if (op === 'add') {
+            const unitId = String(record.unitId || `UNIT-${Date.now()}`).trim();
+            const kodeUnit = String(record.kodeUnit || '').trim();
+            const namaUnit = String(record.namaUnit || '').trim();
+            const namaPimpinan = String(record.namaPimpinan || '').trim();
+            const jabatanPimpinan = String(record.jabatanPimpinan || '').trim() || namaUnit;
+            const nipPimpinan = String(record.nipPimpinan || '-').trim() || '-';
+            const tingkatRaw = Number(record.tingkatPimpinan);
+            const tingkatPimpinan = tingkatRaw === 1 ? 1 : 2;
+            if (!kodeUnit || !namaUnit || !namaPimpinan) {
+              throw new Error('Kode unit, nama unit kerja, dan nama pimpinan aktif wajib diisi.');
+            }
+            const dup = this.state.snapshot.unitKerja.some(
+              (u) => u.unitId === unitId || u.kodeUnit.toLowerCase() === kodeUnit.toLowerCase(),
+            );
+            if (dup) {
+              throw new Error('Kode unit atau ID unit kerja sudah terdaftar.');
+            }
+            const newUnit = {
+              unitId,
+              kodeUnit,
+              namaUnit,
+              tingkatPimpinan: tingkatPimpinan as 1 | 2,
+              namaPimpinan,
+              nipPimpinan,
+              jabatanPimpinan,
+            };
+            this.state.snapshot.unitKerja.push(newUnit);
+            this.addAudit(user, 'unitKerja', 'CREATE', unitId, `Rekam unit ${kodeUnit} (${namaPimpinan})`);
+            this.persist();
+            return this.state.snapshot.unitKerja;
+          }
+          if (op === 'update') {
+            const idVal = String(payload.idValue || '');
+            const idx = this.state.snapshot.unitKerja.findIndex((u) => u.unitId === idVal);
+            if (idx === -1) throw new Error('Unit kerja tidak ditemukan.');
+            const current = this.state.snapshot.unitKerja[idx];
+            const kodeUnit = record.kodeUnit !== undefined ? String(record.kodeUnit).trim() : current.kodeUnit;
+            const namaUnit = record.namaUnit !== undefined ? String(record.namaUnit).trim() : current.namaUnit;
+            const namaPimpinan =
+              record.namaPimpinan !== undefined ? String(record.namaPimpinan).trim() : current.namaPimpinan;
+            const jabatanPimpinan =
+              record.jabatanPimpinan !== undefined
+                ? String(record.jabatanPimpinan).trim() || namaUnit
+                : current.jabatanPimpinan;
+            const nipPimpinan =
+              record.nipPimpinan !== undefined ? String(record.nipPimpinan).trim() || '-' : current.nipPimpinan;
+            const tingkatPimpinan =
+              record.tingkatPimpinan !== undefined
+                ? (Number(record.tingkatPimpinan) === 1 ? 1 : 2)
+                : current.tingkatPimpinan;
+
+            if (!kodeUnit || !namaUnit || !namaPimpinan) {
+              throw new Error('Kode unit, nama unit kerja, dan nama pimpinan aktif wajib diisi.');
+            }
+            const dupKode = this.state.snapshot.unitKerja.some(
+              (u) => u.unitId !== idVal && u.kodeUnit.toLowerCase() === kodeUnit.toLowerCase(),
+            );
+            if (dupKode) {
+              throw new Error('Kode unit sudah digunakan oleh unit kerja lain.');
+            }
+            this.state.snapshot.unitKerja[idx] = {
+              ...current,
+              kodeUnit,
+              namaUnit,
+              tingkatPimpinan: tingkatPimpinan as 1 | 2,
+              namaPimpinan,
+              nipPimpinan,
+              jabatanPimpinan,
+            };
+            this.addAudit(user, 'unitKerja', 'UPDATE', idVal, `Perbarui unit ${kodeUnit} (${namaPimpinan})`);
+            this.persist();
+            return this.state.snapshot.unitKerja;
+          }
+          if (op === 'delete') {
+            const idVal = String(payload.idValue || '');
+            const idx = this.state.snapshot.unitKerja.findIndex((u) => u.unitId === idVal);
+            if (idx === -1) throw new Error('Unit kerja tidak ditemukan.');
+            if (this.state.snapshot.unitKerja.length <= 1) {
+              throw new Error('Minimal harus tersisa 1 unit kerja aktif dalam struktur organisasi.');
+            }
+            const [removed] = this.state.snapshot.unitKerja.splice(idx, 1);
+            this.addAudit(user, 'unitKerja', 'DELETE', idVal, `Hapus unit ${removed.kodeUnit} (${removed.namaUnit})`);
+            this.persist();
+            return this.state.snapshot.unitKerja;
+          }
+          throw new Error('Operasi unit kerja tidak valid.');
+        }
+
+        if (op === 'add') {
+          list.push(record);
+          this.addAudit(user, collection, 'CREATE', String(record[idField] || '-'), `Tambah data ${collection}`);
+        } else if (op === 'update') {
+          const idVal = String(payload.idValue);
+          const idx = list.findIndex((item) => String(item[idField]) === idVal);
+          if (idx === -1) throw new Error('Data tidak ditemukan.');
+          list[idx] = { ...list[idx], ...record };
+          this.addAudit(user, collection, 'UPDATE', idVal, `Ubah data ${collection}`);
+        } else if (op === 'delete') {
+          const idVal = String(payload.idValue);
+          const idx = list.findIndex((item) => String(item[idField]) === idVal);
+          if (idx !== -1) list.splice(idx, 1);
+          this.addAudit(user, collection, 'DELETE', idVal, `Hapus data ${collection}`);
+        }
+        this.persist();
+        return list;
+      }
+
+      case 'updateConfig': {
+        const admin = this.requireRoles(actor, ['Admin']);
+        this.state.snapshot.config = {
+          ...this.state.snapshot.config,
+          ...(payload as Partial<AppConfiguration>),
+        };
+        this.addAudit(admin, 'Config', 'UPDATE', 'APP_CONFIG', 'Pembaruan konfigurasi aplikasi');
+        this.persist();
+        return this.state.snapshot.config;
+      }
+
+      case 'markNotificationsRead': {
+        if (!actor) return false;
+        const notifIds = (payload.notifIds || []) as string[];
+        for (const n of this.state.snapshot.notifications) {
+          if (notifIds.length === 0 || notifIds.includes(n.notifId)) {
+            if (!n.isReadBy.includes(actor.userId)) {
+              n.isReadBy.push(actor.userId);
+            }
+          }
+        }
+        this.persist();
+        return true;
+      }
+
+      default:
+        throw new Error(`Aksi tidak dikenali: ${action}`);
+    }
+  }
+
+  public applyVerifiedConfig(
+    payload: Partial<AppConfiguration>,
+    actor?: { userId: string; nama: string },
+  ): AppConfiguration {
+    this.state.snapshot.config = {
+      ...this.state.snapshot.config,
+      ...payload,
+    };
+    this.addAudit(
+      actor || { userId: 'GAS-ADMIN', nama: 'Admin (GAS)' },
+      'Config',
+      'UPDATE',
+      'APP_CONFIG',
+      'Pembaruan konfigurasi aplikasi (sinkron GAS)',
+    );
+    this.persist();
+    return this.state.snapshot.config;
+  }
+}

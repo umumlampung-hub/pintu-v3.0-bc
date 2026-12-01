@@ -1,0 +1,6 @@
+{
+  "name": "PINTU — Satu Pintu, Semua Terbantu",
+  "description": "Sistem Informasi Layanan Perkantoran Terintegrasi Kantor Wilayah DJPb Provinsi Lampung berbasis Web & PWA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

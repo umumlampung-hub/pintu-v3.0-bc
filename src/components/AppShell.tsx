@@ -646,9 +646,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <button
                   type="button"
                   onClick={() => setAuthModalMode('profile')}
-                  className="hidden h-9 shrink-0 items-center gap-2 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-xs font-medium text-slate-800 hover:bg-slate-50 sm:inline-flex dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:hover:bg-slate-800"
+                  title={`${currentUser.nama} · ${effectiveRoles.join(', ')}`}
+                  className="hidden h-10 shrink-0 items-center gap-2 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-left transition hover:bg-slate-50 sm:inline-flex dark:border-[#1E3557] dark:bg-[#091830] dark:hover:bg-slate-800"
                 >
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-pintu-primary text-[10px] font-bold text-pintu-accent">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-pintu-primary text-[10px] font-bold text-pintu-accent">
                     <UserAvatar
                       avatarUrl={currentUser.avatarUrl}
                       nama={currentUser.nama}
@@ -656,7 +657,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       className="h-full w-full object-cover"
                     />
                   </span>
-                  <span className="hidden max-w-[130px] truncate sm:inline">{currentUser.nama}</span>
+                  <span className="hidden min-w-0 flex-col items-start leading-tight sm:flex">
+                    <span className="max-w-[145px] truncate text-xs font-semibold text-slate-800 dark:text-white">
+                      {currentUser.nama}
+                    </span>
+                    <span className="max-w-[145px] truncate text-[10px] font-medium text-slate-500 dark:text-pintu-accent/90">
+                      {effectiveRoles.join(', ')}
+                    </span>
+                  </span>
                 </button>
               ) : (
                 <button

@@ -194,30 +194,42 @@ export const DashboardView: React.FC = () => {
 
   // Informasi Penggunaan Kendaraan
   const vehicleInsights = useMemo(() => {
-    const carLoans = snapshot.peminjaman.filter((p) => p.jenisAset === 'Kendaraan');
+    const carLoans = snapshot.peminjaman
+      .filter((p) => p.jenisAset === 'Kendaraan' && p.status !== 'Ditolak' && p.status !== 'Dibatalkan')
+      .sort((a, b) => (b.createdAt || b.tanggalMulai).localeCompare(a.createdAt || a.tanggalMulai));
     const byCar: Record<string, number> = {};
     const byDest: Record<string, number> = {};
     let totalKm = 0;
     let totalBbm = 0;
 
     for (const loan of carLoans) {
-      byCar[loan.namaAset] = (byCar[loan.namaAset] || 0) + 1;
-      byDest[loan.tujuan] = (byDest[loan.tujuan] || 0) + 1;
+      if (loan.namaAset) {
+        byCar[loan.namaAset] = (byCar[loan.namaAset] || 0) + 1;
+      }
+      if (loan.tujuan) {
+        byDest[loan.tujuan] = (byDest[loan.tujuan] || 0) + 1;
+      }
       if (loan.kmAkhir && loan.kmAwal && loan.kmAkhir > loan.kmAwal) {
         totalKm += loan.kmAkhir - loan.kmAwal;
       }
-      if (loan.bbmLiter) totalBbm += loan.bbmLiter;
+      if (loan.bbmLiter && loan.bbmLiter > 0) {
+        totalBbm += loan.bbmLiter;
+      }
     }
 
     const topCar = Object.entries(byCar).sort((a, b) => b[1] - a[1])[0];
     const topDest = Object.entries(byDest).sort((a, b) => b[1] - a[1])[0];
-    const avgKmPerLiter = totalBbm > 0 ? (totalKm / totalBbm).toFixed(1) : '14.2';
+    const hasEfficiency = totalBbm > 0 && totalKm > 0;
 
     return {
-      topCar: topCar ? `${topCar[0]} (${topCar[1]}x)` : 'Toyota Innova Zenix',
-      topDest: topDest ? `${topDest[0]} (${topDest[1]}x)` : 'KPPN Metro / Pemda',
-      latestReason: carLoans[0]?.keperluan || 'Koordinasi & Monev Pelaksanaan Anggaran',
-      efficiency: `${avgKmPerLiter} km/liter`,
+      hasTopCar: Boolean(topCar),
+      topCar: topCar ? `${topCar[0]} (${topCar[1]}x)` : 'Belum ada data',
+      hasTopDest: Boolean(topDest),
+      topDest: topDest ? `${topDest[0]} (${topDest[1]}x)` : 'Belum ada data',
+      hasLatestReason: Boolean(carLoans[0]?.keperluan),
+      latestReason: carLoans[0]?.keperluan || 'Belum ada data',
+      hasEfficiency,
+      efficiency: hasEfficiency ? `${(totalKm / totalBbm).toFixed(1)} km/liter` : 'Belum ada data',
     };
   }, [snapshot.peminjaman]);
 
@@ -525,21 +537,50 @@ export const DashboardView: React.FC = () => {
             <dl className="mt-3 space-y-2.5 text-xs">
               <div className="flex justify-between gap-2 border-b border-[#E5EAF1] pb-2 dark:border-[#1E3557]">
                 <dt className="text-slate-500 dark:text-slate-400">Armada Terbanyak Dipinjam</dt>
-                <dd className="text-right font-medium text-slate-900 dark:text-white">{vehicleInsights.topCar}</dd>
+                <dd
+                  className={`text-right font-medium ${
+                    vehicleInsights.hasTopCar
+                      ? 'text-slate-900 dark:text-white'
+                      : 'text-slate-400 dark:text-slate-500'
+                  }`}
+                >
+                  {vehicleInsights.topCar}
+                </dd>
               </div>
               <div className="flex justify-between gap-2 border-b border-[#E5EAF1] pb-2 dark:border-[#1E3557]">
                 <dt className="text-slate-500 dark:text-slate-400">Daerah Tujuan Terbanyak</dt>
-                <dd className="text-right font-medium text-slate-900 dark:text-white">{vehicleInsights.topDest}</dd>
+                <dd
+                  className={`text-right font-medium ${
+                    vehicleInsights.hasTopDest
+                      ? 'text-slate-900 dark:text-white'
+                      : 'text-slate-400 dark:text-slate-500'
+                  }`}
+                >
+                  {vehicleInsights.topDest}
+                </dd>
               </div>
               <div className="flex justify-between gap-2 border-b border-[#E5EAF1] pb-2 dark:border-[#1E3557]">
                 <dt className="text-slate-500 dark:text-slate-400">Alasan Penggunaan Terkini</dt>
-                <dd className="max-w-[180px] truncate text-right font-medium text-slate-900 dark:text-white">
+                <dd
+                  title={vehicleInsights.latestReason}
+                  className={`max-w-[180px] truncate text-right font-medium ${
+                    vehicleInsights.hasLatestReason
+                      ? 'text-slate-900 dark:text-white'
+                      : 'text-slate-400 dark:text-slate-500'
+                  }`}
+                >
                   {vehicleInsights.latestReason}
                 </dd>
               </div>
               <div className="flex justify-between gap-2">
                 <dt className="text-slate-500 dark:text-slate-400">Efisiensi BBM Rata-rata</dt>
-                <dd className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
+                <dd
+                  className={
+                    vehicleInsights.hasEfficiency
+                      ? 'font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400'
+                      : 'text-right font-medium text-slate-400 dark:text-slate-500'
+                  }
+                >
                   {vehicleInsights.efficiency}
                 </dd>
               </div>

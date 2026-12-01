@@ -439,124 +439,153 @@ export const CetakLaporanView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       {isLandscape && (
         <style media="print">{`@page { size: A4 landscape; margin: 10mm; }`}</style>
       )}
-      <div className="no-print flex flex-col gap-4 rounded-xl border border-[#E5EAF1] bg-white p-5 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+      <div className="no-print flex flex-col gap-4 rounded-xl border border-[#E5EAF1] bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
         <div className="min-w-0 flex-1">
-          <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+          <h1 className="font-display text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
             Cetak Laporan Resmi (PDF)
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Pratinjau Kop Surat Kementerian Keuangan / Kanwil DJPb Provinsi Lampung ·{' '}
-            {isLandscape ? 'Format A4 Landscape' : `Paginasi ${rowsPerPage} baris per halaman`}
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Pratinjau Kop Surat Kemenkeu / Kanwil DJPb Lampung ·{' '}
+            {isLandscape ? 'Format A4 Landscape' : `Paginasi ${rowsPerPage} baris/hal`}
           </p>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-nowrap">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:items-center">
           <button
             type="button"
             onClick={handleExportPdf}
-            className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-pintu-primary px-4 py-2.5 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-3 py-2.5 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary sm:w-auto sm:px-4"
           >
             <Download className="h-4 w-4 shrink-0 text-pintu-accent" />
-            Ekspor PDF {isLandscape ? '(A4 Landscape)' : ''}
+            <span>Ekspor PDF{isLandscape ? ' (Landscape)' : ''}</span>
           </button>
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-pintu-primary px-4 py-2.5 text-xs font-semibold whitespace-nowrap text-pintu-ink hover:bg-slate-50 dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-slate-800/40"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-pintu-primary px-3 py-2.5 text-xs font-semibold whitespace-nowrap text-pintu-ink hover:bg-slate-50 sm:w-auto sm:px-4 dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-slate-800/40"
           >
             <Printer className="h-4 w-4 shrink-0" />
-            Cetak Browser
+            <span>Cetak Browser</span>
           </button>
         </div>
       </div>
 
       {/* Filter Laporan */}
-      <div className="no-print flex flex-wrap items-center gap-3 rounded-xl border border-[#E5EAF1] bg-white p-4 text-xs text-slate-700 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200">
-        <div className="flex items-center gap-2">
-          <FileText className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
-          <span className="font-medium">Jenis Laporan:</span>
-          <select
-            value={reportType}
-            onChange={(e) => setReportType(e.target.value as ReportType)}
-            className="rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-          >
-            <option value="agenda">Laporan Agenda Pimpinan</option>
-            <option value="peminjaman">Laporan Peminjaman Kendaraan & Peralatan</option>
-            <option value="atk">Laporan Permintaan ATK</option>
-            <option value="rencana-belanja">Laporan Rencana Belanja</option>
-            <option value="belanja">Laporan Realisasi Belanja</option>
-          </select>
+      <div className="no-print rounded-xl border border-[#E5EAF1] bg-white p-4 text-xs text-slate-700 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#E5EAF1] pb-2.5 dark:border-[#1E3557]">
+          <div className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
+            <FileText className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+            <span>Parameter &amp; Filter Laporan</span>
+          </div>
+          <span className="font-mono-tabular rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-[#091830] dark:text-slate-300">
+            {rows.length} data · {pages.length} halaman
+          </span>
         </div>
 
-        {reportType === 'rencana-belanja' ? (
-          <>
-            <div className="flex items-center gap-2">
-              <span className="font-medium">Tahun:</span>
-              <select
-                value={activeBudgetYear}
-                onChange={(e) => setSelectedTahun(Number(e.target.value))}
-                className="font-mono-tabular rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              >
-                {availableBudgetYears.map((yr) => (
-                  <option key={yr} value={yr}>
-                    {yr}
-                  </option>
-                ))}
-              </select>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-end">
+          <label className="block min-w-0 md:col-span-5">
+            <span className="mb-1 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+              Jenis Laporan
+            </span>
+            <select
+              value={reportType}
+              onChange={(e) => setReportType(e.target.value as ReportType)}
+              className="w-full min-w-0 max-w-full truncate rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            >
+              <option value="agenda">Laporan Agenda Pimpinan</option>
+              <option value="peminjaman">Laporan Peminjaman Kendaraan &amp; Peralatan</option>
+              <option value="atk">Laporan Permintaan ATK</option>
+              <option value="rencana-belanja">Laporan Rencana Belanja</option>
+              <option value="belanja">Laporan Realisasi Belanja</option>
+            </select>
+          </label>
+
+          {reportType === 'rencana-belanja' ? (
+            <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-3 md:col-span-7">
+              <label className="block min-w-0">
+                <span className="mb-1 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                  Tahun
+                </span>
+                <select
+                  value={activeBudgetYear}
+                  onChange={(e) => setSelectedTahun(Number(e.target.value))}
+                  className="font-mono-tabular w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                >
+                  {availableBudgetYears.map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block min-w-0">
+                <span className="mb-1 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                  Bulan
+                </span>
+                <select
+                  value={bulanFilter}
+                  onChange={(e) => setBulanFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+                  className="w-full min-w-0 max-w-full truncate rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                >
+                  <option value="ALL">Semua Bulan</option>
+                  {BULAN_NAMES.map((nama, idx) => (
+                    <option key={nama} value={idx + 1}>
+                      {nama}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="col-span-2 block min-w-0 sm:col-span-1">
+                <span className="mb-1 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                  Unit Kerja
+                </span>
+                <select
+                  value={unitFilter}
+                  onChange={(e) => setUnitFilter(e.target.value)}
+                  className="w-full min-w-0 max-w-full truncate rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                >
+                  <option value="ALL">Semua Unit Kerja</option>
+                  {unit2List.map((u) => (
+                    <option key={u.unitId} value={u.unitId}>
+                      {u.namaUnit}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="font-medium">Bulan:</span>
-              <select
-                value={bulanFilter}
-                onChange={(e) => setBulanFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
-                className="rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              >
-                <option value="ALL">Semua Bulan</option>
-                {BULAN_NAMES.map((nama, idx) => (
-                  <option key={nama} value={idx + 1}>
-                    {nama}
-                  </option>
-                ))}
-              </select>
+          ) : (
+            <div className="grid min-w-0 grid-cols-2 gap-2.5 md:col-span-7">
+              <label className="block min-w-0">
+                <span className="mb-1 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                  Dari Tanggal
+                </span>
+                <input
+                  type="date"
+                  value={dateStart}
+                  onChange={(e) => setDateStart(e.target.value)}
+                  className="font-mono-tabular w-full min-w-0 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </label>
+              <label className="block min-w-0">
+                <span className="mb-1 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                  Sampai Tanggal
+                </span>
+                <input
+                  type="date"
+                  value={dateEnd}
+                  onChange={(e) => setDateEnd(e.target.value)}
+                  className="font-mono-tabular w-full min-w-0 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </label>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="font-medium">Unit Kerja:</span>
-              <select
-                value={unitFilter}
-                onChange={(e) => setUnitFilter(e.target.value)}
-                className="rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              >
-                <option value="ALL">Semua Unit Kerja</option>
-                {unit2List.map((u) => (
-                  <option key={u.unitId} value={u.unitId}>
-                    {u.namaUnit}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </>
-        ) : (
-          <div className="flex items-center gap-2">
-            <span className="font-medium">Dari:</span>
-            <input
-              type="date"
-              value={dateStart}
-              onChange={(e) => setDateStart(e.target.value)}
-              className="font-mono-tabular rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-            <span className="font-medium">Sampai:</span>
-            <input
-              type="date"
-              value={dateEnd}
-              onChange={(e) => setDateEnd(e.target.value)}
-              className="font-mono-tabular rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Pratinjau Dokumen Resmi */}
@@ -564,7 +593,7 @@ export const CetakLaporanView: React.FC = () => {
         {pages.map((chunk, pageIdx) => (
           <div
             key={pageIdx}
-            className={`mx-auto rounded-xl border border-[#E5EAF1] bg-white p-8 text-slate-900 shadow-sm print:border-0 print:p-0 print:shadow-none print-page-break ${
+            className={`mx-auto w-full min-w-0 rounded-xl border border-[#E5EAF1] bg-white p-4 text-slate-900 shadow-sm sm:p-8 print:border-0 print:p-0 print:shadow-none print-page-break ${
               isLandscape ? 'max-w-[1120px]' : 'max-w-[900px]'
             }`}
           >
@@ -657,7 +686,7 @@ export const CetakLaporanView: React.FC = () => {
 
             {pageIdx === pages.length - 1 && (
               <div className="mt-8 flex justify-end text-xs">
-                <div className="w-64">
+                <div className="w-full max-w-[16rem] sm:w-64">
                   <p>Bandar Lampung, {formatTanggalIndo(today)}</p>
                   <p>{snapshot.config.pejabatPenandatanganJabatan}</p>
                   <div className="h-16" />
@@ -667,7 +696,7 @@ export const CetakLaporanView: React.FC = () => {
               </div>
             )}
 
-            <div className="mt-6 flex justify-between border-t border-slate-200 pt-2 text-[10px] text-slate-500">
+            <div className="mt-6 flex flex-wrap justify-between gap-1 border-t border-slate-200 pt-2 text-[10px] text-slate-500">
               <span>
                 Dokumen resmi PINTU · {snapshot.config.namaInstansi}
                 {isLandscape ? ' · A4 Landscape' : ''}

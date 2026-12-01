@@ -34,7 +34,7 @@ import {
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
 import type { MenuId, PengaturanSubmenuId } from '../types/pintu';
-import { formatClockWib, formatTanggalIndo, addDaysIso, getTodayWib } from '../utils/formatters';
+import { formatClockWib, formatRentangJamWib, formatTanggalIndo, addDaysIso, getTodayWib } from '../utils/formatters';
 import { canAccessMenu, getEffectiveRoles, hasRole, isSekelikGuest } from '../utils/rbac';
 import { UserAvatar } from './UserAvatar';
 
@@ -535,7 +535,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     >
                       <span className="font-medium text-slate-900 dark:text-white">{ag.judul}</span>
                       <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {formatTanggalIndo(ag.tanggal)} · {ag.jamMulai}–{ag.jamSelesai} · {ag.lokasi}
+                        {formatTanggalIndo(ag.tanggal)} · {formatRentangJamWib(ag.jamMulai, ag.jamSelesai)} · {ag.lokasi}
                       </span>
                     </button>
                   ))}

@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
 import type { AgendaItem, HunianRumdin, MenuId } from '../types/pintu';
-import { addDaysIso, formatRupiahCompact, formatTanggalIndo, getTodayWib } from '../utils/formatters';
+import { addDaysIso, formatRentangJamWib, formatRupiahCompact, formatTanggalIndo, getTodayWib } from '../utils/formatters';
 import { canAccessMenu, isSekelikGuest } from '../utils/rbac';
 import { UserAvatar } from './UserAvatar';
 
@@ -323,7 +323,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
           id: ag.agendaId,
           category: formatTanggalIndo(ag.tanggal),
           title: ag.judul,
-          subtitle: `${ag.jamMulai}–${ag.jamSelesai} · ${ag.lokasi}`,
+          subtitle: `${formatRentangJamWib(ag.jamMulai, ag.jamSelesai)} · ${ag.lokasi}`,
           metric: ag.status,
           icon: CalendarDays,
           toneClass: 'bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent-dark',
@@ -339,7 +339,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
           id: `ag-${ag.agendaId}`,
           category: `Agenda · ${formatTanggalIndo(ag.tanggal)}`,
           title: ag.judul,
-          subtitle: `${ag.jamMulai}–${ag.jamSelesai} · ${ag.namaPimpinan}`,
+          subtitle: `${formatRentangJamWib(ag.jamMulai, ag.jamSelesai)} · ${ag.namaPimpinan}`,
           metric: ag.status,
           icon: CalendarDays,
           toneClass: 'bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent-dark',
@@ -559,7 +559,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
               >
                 <span className="font-semibold text-slate-900 dark:text-white">{ag.judul}</span>
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {formatTanggalIndo(ag.tanggal)} · {ag.jamMulai}–{ag.jamSelesai} · {ag.lokasi}
+                  {formatTanggalIndo(ag.tanggal)} · {formatRentangJamWib(ag.jamMulai, ag.jamSelesai)} · {ag.lokasi}
                 </span>
               </button>
             ))}
@@ -770,7 +770,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
                       />
                     </button>
                     <span className="font-mono-tabular absolute bottom-2.5 left-3 text-xs font-semibold text-white">
-                      {ag.jamMulai}–{ag.jamSelesai} WIB
+                      {formatRentangJamWib(ag.jamMulai, ag.jamSelesai)}
                     </span>
                   </div>
 

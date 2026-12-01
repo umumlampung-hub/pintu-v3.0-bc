@@ -83,9 +83,64 @@ export function formatRupiahCompact(nominal: number): string {
   return `${sign}Rp ${Math.round(abs)}`;
 }
 
+export function formatJamWib(rawTime?: string): string {
+  const val = String(rawTime || '').trim();
+  if (!val) return '--:--';
+
+  if (/^\d{4}-\d{2}-\d{2}T/.test(val)) {
+    const dt = new Date(val);
+    if (!Number.isNaN(dt.getTime())) {
+      return new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Jakarta',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      })
+        .format(dt)
+        .replace(/\./g, ':');
+    }
+  }
+
+  const colonMatch = val.match(/(\d{1,2})[:.](\d{2})(?:[:.]\d{2})?(?:\s*(AM|PM))?/i);
+  if (colonMatch) {
+    let hour = Number(colonMatch[1]);
+    const minute = colonMatch[2];
+    const ampm = colonMatch[3]?.toUpperCase();
+    if (ampm === 'PM' && hour < 12) hour += 12;
+    if (ampm === 'AM' && hour === 12) hour = 0;
+    if (!Number.isNaN(hour) && hour >= 0 && hour <= 23) {
+      return `${String(hour).padStart(2, '0')}:${minute}`;
+    }
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+    return '--:--';
+  }
+  return val;
+}
+
+export function formatRentangJamWib(
+  jamMulai?: string,
+  jamSelesai?: string,
+  withSuffix = true,
+): string {
+  const start = formatJamWib(jamMulai);
+  const end = formatJamWib(jamSelesai);
+  if (start === '--:--' && end === '--:--') {
+    return withSuffix ? 'Waktu belum tercatat (WIB)' : 'Belum tercatat';
+  }
+  if (start !== '--:--' && end === '--:--') {
+    return withSuffix ? `${start} WIB` : start;
+  }
+  return withSuffix ? `${start} – ${end} WIB` : `${start} – ${end}`;
+}
+
 export function durationHours(jamMulai: string, jamSelesai: string): number {
-  const [h1, m1] = String(jamMulai || '00:00').split(':').map(Number);
-  const [h2, m2] = String(jamSelesai || '00:00').split(':').map(Number);
+  const s = formatJamWib(jamMulai);
+  const e = formatJamWib(jamSelesai);
+  if (s === '--:--' || e === '--:--') return 0;
+  const [h1, m1] = s.split(':').map(Number);
+  const [h2, m2] = e.split(':').map(Number);
   const diff = (h2 * 60 + m2) - (h1 * 60 + m1);
   return diff > 0 ? Number((diff / 60).toFixed(2)) : 0;
 }

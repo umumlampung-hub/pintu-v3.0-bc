@@ -3,7 +3,7 @@ import { CheckSquare, Crown, Forward, NotebookPen } from 'lucide-react';
 import { ModalShell, StatusLabel } from '../components/CommonUI';
 import { usePintu } from '../context/PintuContext';
 import type { AgendaItem } from '../types/pintu';
-import { addDaysIso, formatTanggalIndo, getTodayWib } from '../utils/formatters';
+import { addDaysIso, formatRentangJamWib, formatTanggalIndo, getTodayWib } from '../utils/formatters';
 import { hasRole } from '../utils/rbac';
 
 export const RuangPimpinanView: React.FC = () => {
@@ -104,7 +104,7 @@ export const RuangPimpinanView: React.FC = () => {
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                     <span className="font-mono-tabular font-semibold text-pintu-ink dark:text-pintu-accent-dark">
-                      {ag.tanggal === today ? 'HARI INI' : 'BESOK (H+1)'} · {ag.jamMulai}–{ag.jamSelesai}
+                      {ag.tanggal === today ? 'HARI INI' : 'BESOK (H+1)'} · {formatRentangJamWib(ag.jamMulai, ag.jamSelesai)}
                     </span>
                     <span>·</span>
                     <span>{ag.namaPimpinan}</span>

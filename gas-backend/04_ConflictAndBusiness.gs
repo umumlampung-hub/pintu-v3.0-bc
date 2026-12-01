@@ -6,12 +6,18 @@
  */
 
 function toMinutes_(hhmm) {
-  var parts = String(hhmm || '00:00').split(':');
-  return Number(parts[0]) * 60 + Number(parts[1]);
+  var match = String(hhmm || '').trim().match(/(\d{1,2})[:.](\d{2})/);
+  if (!match) return -1;
+  return Number(match[1]) * 60 + Number(match[2]);
 }
 
 function timeOverlaps_(startA, endA, startB, endB) {
-  return toMinutes_(startA) < toMinutes_(endB) && toMinutes_(startB) < toMinutes_(endA);
+  var sA = toMinutes_(startA);
+  var eA = toMinutes_(endA);
+  var sB = toMinutes_(startB);
+  var eB = toMinutes_(endB);
+  if (sA < 0 || eA < 0 || sB < 0 || eB < 0) return false;
+  return sA < eB && sB < eA;
 }
 
 function dateRangeDays_(startStr, endStr) {

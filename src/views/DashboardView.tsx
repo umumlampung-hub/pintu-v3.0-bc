@@ -24,6 +24,7 @@ import {
 } from '../utils/budget';
 import {
   addDaysIso,
+  formatRentangJamWib,
   formatRupiah,
   formatTanggalIndo,
   getTodayWib,
@@ -417,7 +418,7 @@ export const DashboardView: React.FC = () => {
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                       <span className="font-mono-tabular font-semibold text-pintu-ink dark:text-pintu-accent-dark">
-                        {ag.jamMulai}–{ag.jamSelesai}
+                        {formatRentangJamWib(ag.jamMulai, ag.jamSelesai)}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>{ag.namaPimpinan}</span>
@@ -632,7 +633,7 @@ export const DashboardView: React.FC = () => {
                       {formatTanggalIndo(ag.tanggal)}
                     </td>
                     <td className="font-mono-tabular whitespace-nowrap py-3 pr-4 text-slate-700 dark:text-slate-300">
-                      {ag.jamMulai}–{ag.jamSelesai}
+                      {formatRentangJamWib(ag.jamMulai, ag.jamSelesai)}
                     </td>
                     <td className="py-3 pr-4 font-medium text-slate-900 dark:text-white">{ag.judul}</td>
                     <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">{ag.namaPimpinan}</td>

@@ -16,6 +16,7 @@ import { usePintu } from '../context/PintuContext';
 import type { Kendaraan, PemeliharaanJenis, PemeliharaanKendaraanBbm, PeminjamanAset } from '../types/pintu';
 import {
   buildWhatsAppLink,
+  formatRentangJamWib,
   formatRupiah,
   formatTanggalIndo,
   getTodayWib,
@@ -444,7 +445,7 @@ export const PeminjamanView: React.FC = () => {
                       {formatTanggalIndo(ln.tanggalMulai)}
                       {ln.tanggalSelesai !== ln.tanggalMulai ? ` – ${formatTanggalIndo(ln.tanggalSelesai)}` : ''}
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {ln.jamMulai}–{ln.jamSelesai}
+                        {formatRentangJamWib(ln.jamMulai, ln.jamSelesai)}
                       </div>
                     </td>
                     <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">
@@ -476,7 +477,7 @@ export const PeminjamanView: React.FC = () => {
                           <a
                             href={buildWhatsAppLink(
                               turtWaContact.noWa,
-                              `[PINTU] Notifikasi Peminjaman ${ln.pinjamId}\nAset: ${ln.namaAset}\nPemohon: ${ln.namaPemohon}\nTanggal: ${ln.tanggalMulai} (${ln.jamMulai}-${ln.jamSelesai})\nTujuan: ${ln.tujuan}\nStatus: ${ln.status}`,
+                              `[PINTU] Notifikasi Peminjaman ${ln.pinjamId}\nAset: ${ln.namaAset}\nPemohon: ${ln.namaPemohon}\nTanggal: ${ln.tanggalMulai} (${formatRentangJamWib(ln.jamMulai, ln.jamSelesai)})\nTujuan: ${ln.tujuan}\nStatus: ${ln.status}`,
                             )}
                             target="_blank"
                             rel="noreferrer"
@@ -1174,7 +1175,7 @@ export const PeminjamanView: React.FC = () => {
                   <a
                     href={buildWhatsAppLink(
                       snapshot.drivers.find((d) => d.driverId === driverId)!.noWa,
-                      `[PINTU Penugasan Driver] Mohon bersiap mengantar ${approvalTarget.namaPemohon} ke ${approvalTarget.tujuan} pada ${approvalTarget.tanggalMulai} pukul ${approvalTarget.jamMulai}-${approvalTarget.jamSelesai} dengan ${approvalTarget.namaAset}.`,
+                      `[PINTU Penugasan Driver] Mohon bersiap mengantar ${approvalTarget.namaPemohon} ke ${approvalTarget.tujuan} pada ${approvalTarget.tanggalMulai} pukul ${formatRentangJamWib(approvalTarget.jamMulai, approvalTarget.jamSelesai)} dengan ${approvalTarget.namaAset}.`,
                     )}
                     target="_blank"
                     rel="noreferrer"

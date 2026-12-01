@@ -10,7 +10,7 @@ import {
   resolveJenisBelanjaKode,
   TRIWULAN_ROMAN,
 } from '../utils/budget';
-import { addDaysIso, formatRupiah, formatTanggalIndo, getTodayWib } from '../utils/formatters';
+import { addDaysIso, formatRentangJamWib, formatRupiah, formatTanggalIndo, getTodayWib } from '../utils/formatters';
 
 type ReportType = 'agenda' | 'peminjaman' | 'atk' | 'rencana-belanja' | 'belanja';
 
@@ -62,7 +62,7 @@ export const CetakLaporanView: React.FC = () => {
         .map((a, idx) => ({
           no: idx + 1,
           col1: formatTanggalIndo(a.tanggal),
-          col2: `${a.jamMulai}–${a.jamSelesai}`,
+          col2: formatRentangJamWib(a.jamMulai, a.jamSelesai),
           col3: a.judul,
           col4: a.namaPimpinan,
           col5: a.lokasi,
@@ -75,7 +75,7 @@ export const CetakLaporanView: React.FC = () => {
         .map((p, idx) => ({
           no: idx + 1,
           col1: formatTanggalIndo(p.tanggalMulai),
-          col2: `${p.jamMulai}–${p.jamSelesai}`,
+          col2: formatRentangJamWib(p.jamMulai, p.jamSelesai),
           col3: p.namaAset,
           col4: p.namaPemohon,
           col5: p.tujuan,

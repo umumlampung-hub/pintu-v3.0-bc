@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, List } from 'lucide-react';
 import { PaginationControls, StatusLabel } from '../components/CommonUI';
 import { usePintu } from '../context/PintuContext';
-import { formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
+import { formatJamWib, formatRentangJamWib, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
 
 export const KalenderView: React.FC = () => {
   const { snapshot, setSelectedAgendaDetail } = usePintu();
@@ -303,7 +303,7 @@ export const KalenderView: React.FC = () => {
                             className={`h-2 w-2 shrink-0 rounded-full ${getAgendaDotClass(ag.status, ag.prioritas)}`}
                           />
                           <span className="font-mono-tabular text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
-                            {ag.jamMulai}–{ag.jamSelesai} WIB
+                            {formatRentangJamWib(ag.jamMulai, ag.jamSelesai)}
                           </span>
                         </div>
                         <p className="text-xs font-bold leading-snug text-slate-900 dark:text-white">
@@ -371,9 +371,9 @@ export const KalenderView: React.FC = () => {
                             ag.status,
                             ag.prioritas,
                           )}`}
-                          title={`${ag.jamMulai} ${ag.judul}`}
+                          title={`${formatRentangJamWib(ag.jamMulai, ag.jamSelesai)} · ${ag.judul}`}
                         >
-                          {ag.jamMulai} {ag.judul}
+                          {formatJamWib(ag.jamMulai)} {ag.judul}
                         </button>
                       ))}
                       {dayAgendas.length > 3 && (
@@ -423,7 +423,7 @@ export const KalenderView: React.FC = () => {
                     >
                       <td className="font-mono-tabular whitespace-nowrap py-3 pr-4 text-slate-700 dark:text-slate-200">{formatTanggalIndo(ag.tanggal)}</td>
                       <td className="font-mono-tabular whitespace-nowrap py-3 pr-4 text-slate-700 dark:text-slate-300">
-                        {ag.jamMulai}–{ag.jamSelesai}
+                        {formatRentangJamWib(ag.jamMulai, ag.jamSelesai)}
                       </td>
                       <td className="py-3 pr-4 font-medium text-slate-900 dark:text-white">{ag.judul}</td>
                       <td className="py-3 pr-4 text-slate-700 dark:text-slate-300">{ag.namaPimpinan}</td>

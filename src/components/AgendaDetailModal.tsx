@@ -18,7 +18,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
-import { formatTanggalIndo, safeExternalUrl } from '../utils/formatters';
+import { formatRentangJamWib, formatTanggalIndo, safeExternalUrl } from '../utils/formatters';
 import { canManageAgendaFlags, hasRole, isSekelikGuest } from '../utils/rbac';
 import { ModalShell, StatusLabel } from './CommonUI';
 
@@ -180,7 +180,7 @@ export const AgendaDetailModal: React.FC = () => {
             <div>
               <p className="text-xs text-slate-500 dark:text-slate-400">Waktu (WIB)</p>
               <p className="font-mono-tabular font-medium text-slate-900 dark:text-white">
-                {agenda.jamMulai} – {agenda.jamSelesai} WIB
+                {formatRentangJamWib(agenda.jamMulai, agenda.jamSelesai)}
               </p>
             </div>
           </div>

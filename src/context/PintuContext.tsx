@@ -10,7 +10,7 @@ import type {
   UserAccount,
   UserRole,
 } from '../types/pintu';
-import { addDaysIso, getTodayWib } from '../utils/formatters';
+import { addDaysIso, formatJamWib, getTodayWib } from '../utils/formatters';
 import { canAccessMenu, isSekelikGuest } from '../utils/rbac';
 import { applyThemeColorsToDocument } from '../utils/theme';
 
@@ -147,6 +147,13 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     isReadBy: Array.isArray(n?.isReadBy) ? n.isReadBy : [],
   }));
 
+  const cleanTime = (raw: unknown): string => {
+    const str = String(raw || '').trim();
+    if (!str) return '';
+    const formatted = formatJamWib(str);
+    return formatted === '--:--' ? '' : formatted;
+  };
+
   return {
     ...seed,
     ...data,
@@ -161,8 +168,16 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     kendaraan: arr(data.kendaraan),
     peralatan: arr(data.peralatan),
     drivers: arr(data.drivers),
-    agenda: arr(data.agenda),
-    peminjaman: arr(data.peminjaman),
+    agenda: arr<PintuDatabaseSnapshot['agenda'][number]>(data.agenda).map((item) => ({
+      ...item,
+      jamMulai: cleanTime(item.jamMulai),
+      jamSelesai: cleanTime(item.jamSelesai),
+    })),
+    peminjaman: arr<PintuDatabaseSnapshot['peminjaman'][number]>(data.peminjaman).map((item) => ({
+      ...item,
+      jamMulai: cleanTime(item.jamMulai),
+      jamSelesai: cleanTime(item.jamSelesai),
+    })),
     pemeliharaanKendaraan: arr(data.pemeliharaanKendaraan),
     atkMaster: arr(data.atkMaster),
     permintaanAtk: arr(data.permintaanAtk),
@@ -171,7 +186,11 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     realisasiBelanja: arr(data.realisasiBelanja),
     ketidakhadiran: arr(data.ketidakhadiran),
     penunjukanPlh: arr(data.penunjukanPlh),
-    pengajuanLembur: arr(data.pengajuanLembur),
+    pengajuanLembur: arr<PintuDatabaseSnapshot['pengajuanLembur'][number]>(data.pengajuanLembur).map((item) => ({
+      ...item,
+      jamMulai: cleanTime(item.jamMulai),
+      jamSelesai: cleanTime(item.jamSelesai),
+    })),
     dataPegawai: arr(data.dataPegawai),
     rumahDinas: arr(data.rumahDinas),
     hunianRumdin: arr(data.hunianRumdin),

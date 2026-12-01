@@ -3,7 +3,7 @@ import { Briefcase, CheckCircle2, Clock, FileSpreadsheet, Plus, UserCheck } from
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { PegawaiManagerSection } from '../components/PegawaiManagerSection';
 import { usePintu } from '../context/PintuContext';
-import { formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
+import { formatRentangJamWib, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
 import { canAccessMenu, hasRole } from '../utils/rbac';
 
 function calcDurationHours(jamMulai: string, jamSelesai: string): number {
@@ -588,7 +588,7 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
                         <td className="py-3 pr-4 whitespace-nowrap">
                           <p className="font-medium text-slate-900 dark:text-white">{formatTanggalIndo(l.tanggal)}</p>
                           <p className="font-mono-tabular text-[11px] text-slate-500">
-                            {l.jamMulai}–{l.jamSelesai} WIB ({l.durasiJam} jam)
+                            {formatRentangJamWib(l.jamMulai, l.jamSelesai)} ({l.durasiJam} jam)
                           </p>
                         </td>
                         <td className="py-3 pr-4">

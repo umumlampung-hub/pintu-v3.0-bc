@@ -21,7 +21,7 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
   const [formOpen, setFormOpen] = useState(false);
 
   // Cuti/DL form
-  const [pegawaiId, setPegawaiId] = useState(snapshot.users[0]?.userId || 'USR-09');
+  const [pegawaiId, setPegawaiId] = useState(snapshot.users[0]?.userId || '');
   const [jenisAbsen, setJenisAbsen] = useState<'Cuti' | 'Izin' | 'Diklat' | 'Dinas Luar'>('Dinas Luar');
   const [tglMulai, setTglMulai] = useState(today);
   const [tglSelesai, setTglSelesai] = useState(today);
@@ -31,8 +31,8 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
   const [docDataUrl, setDocDataUrl] = useState('');
 
   // Plh/Plt form
-  const [defUnitId, setDefUnitId] = useState('UNIT-PPA1');
-  const [plhUserId, setPlhUserId] = useState(snapshot.users[2]?.userId || 'USR-03');
+  const [defUnitId, setDefUnitId] = useState(snapshot.unitKerja[0]?.unitId || 'UNIT-UMUM');
+  const [plhUserId, setPlhUserId] = useState(snapshot.users[0]?.userId || '');
   const [jenisPlh, setJenisPlh] = useState<'Plh' | 'Plt'>('Plh');
   const [nomorSurat, setNomorSurat] = useState('');
   const [catatanPlh, setCatatanPlh] = useState('');

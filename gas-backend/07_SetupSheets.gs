@@ -63,12 +63,12 @@ function seedInitialDataIfEmpty_() {
 
   var nowIso = new Date().toISOString();
   var units = [
-    ['UNIT-KANWIL', 'KANWIL', 'Kepala Kantor Wilayah DJPb Provinsi Lampung', 1, 'Mohammad Dody Fachrudin, S.E., M.M.', '196908121995031001', 'Kepala Kanwil DJPb Provinsi Lampung'],
-    ['UNIT-UMUM', 'UMUM', 'Bagian Umum', 2, 'Drs. Muhammad Dody, M.Si.', '197205141998031002', 'Kepala Bagian Umum'],
-    ['UNIT-PPA1', 'PPA-I', 'Bidang Pembinaan Pelaksanaan Anggaran I (PPA I)', 2, 'Rina Kusumawati, S.E., M.Ak.', '197503212000032001', 'Kepala Bidang PPA I'],
-    ['UNIT-PPA2', 'PPA-II', 'Bidang Pembinaan Pelaksanaan Anggaran II (PPA II)', 2, 'Hendra Gunawan, S.E., M.Si.', '197611082001121003', 'Kepala Bidang PPA II'],
-    ['UNIT-PAPK', 'PAPK', 'Bidang Pembinaan Akuntansi dan Pelaporan Keuangan (PAPK)', 2, 'Siti Aminah, S.E., Ak., M.Fin.', '197804172002122002', 'Kepala Bidang PAPK'],
-    ['UNIT-SKKI', 'SKKI', 'Bidang Supervisi KPPN dan Kepatuhan Internal (SKKI)', 2, 'Ahmad Fauzi, S.H., M.H.', '197909252003121001', 'Kepala Bidang SKKI']
+    ['UNIT-KANWIL', 'KANWIL', 'Kepala Kantor Wilayah DJPb Provinsi Lampung', 1, 'Kepala Kanwil DJPb Provinsi Lampung', '-', 'Kepala Kanwil DJPb Provinsi Lampung'],
+    ['UNIT-UMUM', 'UMUM', 'Bagian Umum', 2, 'Kepala Bagian Umum', '-', 'Kepala Bagian Umum'],
+    ['UNIT-PPA1', 'PPA-I', 'Bidang Pembinaan Pelaksanaan Anggaran I (PPA I)', 2, 'Kepala Bidang PPA I', '-', 'Kepala Bidang PPA I'],
+    ['UNIT-PPA2', 'PPA-II', 'Bidang Pembinaan Pelaksanaan Anggaran II (PPA II)', 2, 'Kepala Bidang PPA II', '-', 'Kepala Bidang PPA II'],
+    ['UNIT-PAPK', 'PAPK', 'Bidang Pembinaan Akuntansi dan Pelaporan Keuangan (PAPK)', 2, 'Kepala Bidang PAPK', '-', 'Kepala Bidang PAPK'],
+    ['UNIT-SKKI', 'SKKI', 'Bidang Supervisi KPPN dan Kepatuhan Internal (SKKI)', 2, 'Kepala Bidang SKKI', '-', 'Kepala Bidang SKKI']
   ];
   units.forEach(function (u) {
     appendRecord_('DB_CORE', 'UnitKerja', {
@@ -86,8 +86,8 @@ function seedInitialDataIfEmpty_() {
     userId: 'USR-01',
     username: 'admin',
     email: 'admin.lampung@kemenkeu.go.id',
-    nama: 'Fajar Ramadhan',
-    nip: '199104122015021001',
+    nama: 'Administrator PINTU',
+    nip: '-',
     jabatan: 'Administrator Sistem TIK',
     unitId: 'UNIT-UMUM',
     rolesJson: JSON.stringify(['Admin']),
@@ -95,7 +95,7 @@ function seedInitialDataIfEmpty_() {
     salt: adminSalt,
     statusAkun: 'Aktif',
     avatarUrl: '',
-    noWa: '6281271110001',
+    noWa: '',
     resetCode: '',
     resetExpiry: '',
     createdAt: nowIso,
@@ -106,8 +106,8 @@ function seedInitialDataIfEmpty_() {
     ['namaAplikasi', 'PINTU'],
     ['tagline', 'Satu Pintu, Semua Terbantu'],
     ['namaInstansi', 'Kantor Wilayah DJPb Provinsi Lampung'],
-    ['pejabatPenandatanganNama', 'Drs. Muhammad Dody, M.Si.'],
-    ['pejabatPenandatanganNip', '197205141998031002'],
+    ['pejabatPenandatanganNama', 'Kepala Bagian Umum'],
+    ['pejabatPenandatanganNip', '-'],
     ['pejabatPenandatanganJabatan', 'Kepala Bagian Umum']
   ];
   configs.forEach(function (c) {

@@ -33,9 +33,9 @@ export const RekamAgendaView: React.FC = () => {
   const [tanggalSelesai, setTanggalSelesai] = useState(editingAgenda?.tanggal || today);
   const [jamMulai, setJamMulai] = useState(editingAgenda?.jamMulai || '09:00');
   const [jamSelesai, setJamSelesai] = useState(editingAgenda?.jamSelesai || '11:00');
-  const [kategoriId, setKategoriId] = useState(editingAgenda?.kategoriId || snapshot.kategoriKegiatan[0]?.kategoriId || 'KAT-1');
+  const [kategoriId, setKategoriId] = useState(editingAgenda?.kategoriId || snapshot.kategoriKegiatan[0]?.kategoriId || '');
   const [pimpinanId, setPimpinanId] = useState(editingAgenda?.pimpinanId || snapshot.unitKerja[0]?.unitId || 'UNIT-KANWIL');
-  const [ruanganId, setRuanganId] = useState(editingAgenda?.ruanganId || snapshot.ruangan[0]?.ruanganId || 'RNG-1');
+  const [ruanganId, setRuanganId] = useState(editingAgenda?.ruanganId || snapshot.ruangan[0]?.ruanganId || '');
   const [lokasiCustom, setLokasiCustom] = useState(editingAgenda?.lokasi || snapshot.ruangan[0]?.namaRuangan || '');
   const [linkMeeting, setLinkMeeting] = useState(editingAgenda?.linkMeeting || '');
   const [linkBahan, setLinkBahan] = useState(editingAgenda?.linkBahan || '');
@@ -315,6 +315,9 @@ export const RekamAgendaView: React.FC = () => {
               onChange={(e) => setKategoriId(e.target.value)}
               className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
             >
+              {snapshot.kategoriKegiatan.length === 0 && (
+                <option value="">Umum (Belum ada master kategori)</option>
+              )}
               {snapshot.kategoriKegiatan.map((k) => (
                 <option key={k.kategoriId} value={k.kategoriId}>
                   {k.namaKategori}
@@ -407,6 +410,9 @@ export const RekamAgendaView: React.FC = () => {
               }}
               className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
             >
+              {snapshot.ruangan.length === 0 && (
+                <option value="">Lokasi Manual (Tambah master di Pengaturan)</option>
+              )}
               {snapshot.ruangan.map((r) => (
                 <option key={r.ruanganId} value={r.ruanganId}>
                   {r.namaRuangan} ({r.kapasitas} org)

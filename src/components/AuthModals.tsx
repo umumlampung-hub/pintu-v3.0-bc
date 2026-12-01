@@ -361,7 +361,7 @@ export const AuthModals: React.FC = () => {
   const instansiName = snapshot.config.namaInstansi || 'Kanwil DJPb Provinsi Lampung';
 
   const inputCls =
-    'w-full rounded-xl border border-[#DFE4EC] bg-white px-3.5 py-2 text-[13px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-pintu-primary focus-visible:ring-2 focus-visible:ring-pintu-accent/35 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:placeholder:text-slate-500 dark:focus:border-pintu-accent';
+    'w-full rounded-xl border border-[#DFE4EC] bg-white px-3.5 py-2 text-base text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-pintu-primary focus-visible:ring-2 focus-visible:ring-pintu-accent/35 sm:text-[13px] dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:placeholder:text-slate-500 dark:focus:border-pintu-accent';
 
   const headingTitle =
     authModalMode === 'login'

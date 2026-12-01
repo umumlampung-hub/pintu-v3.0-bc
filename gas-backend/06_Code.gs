@@ -525,10 +525,38 @@ function doPost(e) {
         return jsonResponse_(false, 'Mode manageUser tidak valid');
 
       case 'saveMasterRecord':
-        requireRoles(['Admin', 'Pelaksana TURT']);
-        if (payload.op === 'add') return jsonResponse_(true, appendRecord_(payload.dbKey, payload.sheetName, payload.record));
-        if (payload.op === 'update') return jsonResponse_(true, updateRecordById_(payload.dbKey, payload.sheetName, payload.idField, payload.idValue, payload.record));
-        if (payload.op === 'delete') return jsonResponse_(true, deleteRecordById_(payload.dbKey, payload.sheetName, payload.idField, payload.idValue));
+        var masterTargetMap = {
+          unitKerja: { dbKey: 'DB_CORE', sheetName: 'UnitKerja' },
+          kategoriKegiatan: { dbKey: 'DB_CORE', sheetName: 'KategoriKegiatan' },
+          ruangan: { dbKey: 'DB_CORE', sheetName: 'Ruangan' },
+          kendaraan: { dbKey: 'DB_CORE', sheetName: 'Kendaraan' },
+          peralatan: { dbKey: 'DB_CORE', sheetName: 'Peralatan' },
+          drivers: { dbKey: 'DB_CORE', sheetName: 'Drivers' },
+          atkMaster: { dbKey: 'DB_SUPPORT', sheetName: 'ATKMaster' },
+          rumahDinas: { dbKey: 'DB_RUMDIN', sheetName: 'RumahDinas' }
+        };
+        var resolvedMaster = masterTargetMap[String(payload.collection || '')] || {};
+        var targetDbKey = payload.dbKey || resolvedMaster.dbKey;
+        var targetSheetName = payload.sheetName || resolvedMaster.sheetName;
+        if (!targetDbKey || !targetSheetName) {
+          return jsonResponse_(false, 'Target database/sheet master tidak valid.');
+        }
+        requireRoles(targetSheetName === 'UnitKerja' ? ['Admin'] : ['Admin', 'Pelaksana TURT']);
+        if (payload.op === 'add') {
+          var addedMaster = appendRecord_(targetDbKey, targetSheetName, payload.record);
+          recordAudit_(actor.userId, actor.nama, targetSheetName, 'CREATE', (payload.record && payload.idField ? payload.record[payload.idField] : '') || '-', 'Tambah data master ' + targetSheetName);
+          return jsonResponse_(true, addedMaster);
+        }
+        if (payload.op === 'update') {
+          var updatedMaster = updateRecordById_(targetDbKey, targetSheetName, payload.idField, payload.idValue, payload.record);
+          recordAudit_(actor.userId, actor.nama, targetSheetName, 'UPDATE', String(payload.idValue || '-'), 'Perbarui data master ' + targetSheetName);
+          return jsonResponse_(true, updatedMaster);
+        }
+        if (payload.op === 'delete') {
+          var deletedMaster = deleteRecordById_(targetDbKey, targetSheetName, payload.idField, payload.idValue);
+          recordAudit_(actor.userId, actor.nama, targetSheetName, 'DELETE', String(payload.idValue || '-'), 'Hapus data master ' + targetSheetName);
+          return jsonResponse_(true, deletedMaster);
+        }
         return jsonResponse_(false, 'Operasi master tidak dikenal.');
 
       case 'updateConfig':

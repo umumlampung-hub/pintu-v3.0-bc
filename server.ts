@@ -150,6 +150,27 @@ app.post('/api/gas', async (req, res) => {
       cfg.modeKoneksi === 'gas' &&
       activeGasUrl
     ) {
+      const masterTargets: Record<string, { dbKey: string; sheetName: string }> = {
+        unitKerja: { dbKey: 'DB_CORE', sheetName: 'UnitKerja' },
+        kategoriKegiatan: { dbKey: 'DB_CORE', sheetName: 'KategoriKegiatan' },
+        ruangan: { dbKey: 'DB_CORE', sheetName: 'Ruangan' },
+        kendaraan: { dbKey: 'DB_CORE', sheetName: 'Kendaraan' },
+        peralatan: { dbKey: 'DB_CORE', sheetName: 'Peralatan' },
+        drivers: { dbKey: 'DB_CORE', sheetName: 'Drivers' },
+        atkMaster: { dbKey: 'DB_SUPPORT', sheetName: 'ATKMaster' },
+        rumahDinas: { dbKey: 'DB_RUMDIN', sheetName: 'RumahDinas' },
+      };
+      const forwardedPayload = (() => {
+        if (action !== 'saveMasterRecord' || !payload || typeof payload !== 'object') return payload;
+        const p = payload as Record<string, unknown>;
+        const target = masterTargets[String(p.collection || '')];
+        if (!target) return payload;
+        return {
+          ...p,
+          dbKey: p.dbKey || target.dbKey,
+          sheetName: p.sheetName || target.sheetName,
+        };
+      })();
       try {
         const gasRes = await fetch(activeGasUrl, {
           method: 'POST',
@@ -158,7 +179,7 @@ app.post('/api/gas', async (req, res) => {
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({
             action,
-            payload,
+            payload: forwardedPayload,
             token,
             apiSecret: process.env.GAS_API_SECRET || '',
           }),

@@ -102,6 +102,26 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     }
 
     if (!forceLocal && cfg.modeKoneksi === 'gas' && activeGasUrl) {
+      const masterTargets: Record<string, { dbKey: string; sheetName: string }> = {
+        unitKerja: { dbKey: 'DB_CORE', sheetName: 'UnitKerja' },
+        kategoriKegiatan: { dbKey: 'DB_CORE', sheetName: 'KategoriKegiatan' },
+        ruangan: { dbKey: 'DB_CORE', sheetName: 'Ruangan' },
+        kendaraan: { dbKey: 'DB_CORE', sheetName: 'Kendaraan' },
+        peralatan: { dbKey: 'DB_CORE', sheetName: 'Peralatan' },
+        drivers: { dbKey: 'DB_CORE', sheetName: 'Drivers' },
+        atkMaster: { dbKey: 'DB_SUPPORT', sheetName: 'ATKMaster' },
+        rumahDinas: { dbKey: 'DB_RUMDIN', sheetName: 'RumahDinas' },
+      };
+      const forwardedPayload = (() => {
+        if (action !== 'saveMasterRecord' || !payload || typeof payload !== 'object') return payload;
+        const target = masterTargets[String(payload.collection || '')];
+        if (!target) return payload;
+        return {
+          ...payload,
+          dbKey: payload.dbKey || target.dbKey,
+          sheetName: payload.sheetName || target.sheetName,
+        };
+      })();
       const gasRes = await fetch(activeGasUrl, {
         method: 'POST',
         redirect: 'follow',
@@ -109,7 +129,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action,
-          payload,
+          payload: forwardedPayload,
           token,
           apiSecret: process.env.GAS_API_SECRET || '',
         }),

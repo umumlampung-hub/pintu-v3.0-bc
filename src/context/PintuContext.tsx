@@ -20,6 +20,17 @@ interface ToastMessage {
   text: string;
 }
 
+const MASTER_COLLECTION_TARGETS: Record<string, { dbKey: string; sheetName: string }> = {
+  unitKerja: { dbKey: 'DB_CORE', sheetName: 'UnitKerja' },
+  kategoriKegiatan: { dbKey: 'DB_CORE', sheetName: 'KategoriKegiatan' },
+  ruangan: { dbKey: 'DB_CORE', sheetName: 'Ruangan' },
+  kendaraan: { dbKey: 'DB_CORE', sheetName: 'Kendaraan' },
+  peralatan: { dbKey: 'DB_CORE', sheetName: 'Peralatan' },
+  drivers: { dbKey: 'DB_CORE', sheetName: 'Drivers' },
+  atkMaster: { dbKey: 'DB_SUPPORT', sheetName: 'ATKMaster' },
+  rumahDinas: { dbKey: 'DB_RUMDIN', sheetName: 'RumahDinas' },
+};
+
 export interface ColorThemeOverride {
   warnaUtama: string;
   warnaSekunder?: string;
@@ -813,11 +824,22 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const performAction = useCallback(
     async <T = unknown>(action: string, payload: Record<string, unknown> = {}, forceLocal = false): Promise<T> => {
       const activeToken = token || localStorage.getItem(STORAGE_TOKEN_KEY);
+      const effectivePayload = (() => {
+        if (action !== 'saveMasterRecord') return payload;
+        const collection = String(payload.collection || '');
+        const target = MASTER_COLLECTION_TARGETS[collection];
+        if (!target) return payload;
+        return {
+          ...payload,
+          dbKey: payload.dbKey || target.dbKey,
+          sheetName: payload.sheetName || target.sheetName,
+        };
+      })();
       try {
-        const result = await callPintuApi<T>(action, payload, activeToken, forceLocal);
+        const result = await callPintuApi<T>(action, effectivePayload, activeToken, forceLocal);
 
         setSnapshot((prev) => {
-          const next = applyMutationToSnapshot(prev, action, payload, result);
+          const next = applyMutationToSnapshot(prev, action, effectivePayload, result);
           if (next !== prev) {
             persistOfflineCache(next);
           }

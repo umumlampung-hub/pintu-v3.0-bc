@@ -179,6 +179,7 @@ function claimInitialAdmin_(payload) {
     exp: Date.now() + PINTU_CONFIG.SESSION_TTL_HOURS * 3600 * 1000
   });
   var sanitized = sanitizeUser_(updated);
+  sanitized.avatarUrl = resolveAvatarUrl_(updated.avatarUrl);
   sanitized.availableRoles = roles.slice();
   sanitized.roles = roles.slice();
   return { token: token, user: sanitized };
@@ -266,6 +267,7 @@ function authenticateUser_(usernameOrEmail, password, selectedRole) {
   });
 
   var sanitized = sanitizeUser_(user);
+  sanitized.avatarUrl = resolveAvatarUrl_(user.avatarUrl);
   sanitized.availableRoles = roles.slice();
   sanitized.roles = activeRoles;
   return {
@@ -305,12 +307,37 @@ function switchUserRole_(userId, selectedRole) {
     exp: Date.now() + PINTU_CONFIG.SESSION_TTL_HOURS * 3600 * 1000
   });
   var sanitized = sanitizeUser_(user);
+  sanitized.avatarUrl = resolveAvatarUrl_(user.avatarUrl);
   sanitized.availableRoles = roles.slice();
   sanitized.roles = activeRoles;
   return {
     token: token,
     user: sanitized
   };
+}
+
+function resolveAvatarUrl_(rawUrl) {
+  var val = String(rawUrl || '').trim();
+  if (!val) return '';
+  if (val.indexOf('drive:') === 0) {
+    var fileId = val.slice(6).trim();
+    if (!fileId) return '';
+    try {
+      var fileData = readPrivateDriveFile_(fileId);
+      return fileData && fileData.dataUrl ? fileData.dataUrl : '';
+    } catch (e) {
+      return '';
+    }
+  }
+  if (
+    val.indexOf('data:image/') === 0 ||
+    val.indexOf('https://') === 0 ||
+    val.indexOf('http://') === 0 ||
+    val.indexOf('/') === 0
+  ) {
+    return val;
+  }
+  return '';
 }
 
 function sanitizeUser_(u) {
@@ -349,10 +376,22 @@ function registerUser_(payload) {
   var salt = generateRandomHex_(16);
   var hash = hashPasswordKdf_(password, salt);
   var userId = 'USR-' + Date.now();
-  var rawAvatar = payload.avatarBase64 || payload.avatarUrl || '';
-  var avatarId = String(rawAvatar).indexOf('data:') === 0
-    ? savePrivateDriveFile_(rawAvatar, 'avatar_' + userId + '.jpg', 'FotoProfil')
-    : '';
+  var rawAvatar = String(payload.avatarBase64 || payload.avatarUrl || '').trim();
+  var storedAvatar = '';
+  if (rawAvatar.indexOf('data:image/') === 0) {
+    if (rawAvatar.length <= 45000) {
+      storedAvatar = rawAvatar;
+    } else {
+      var avatarId = savePrivateDriveFile_(rawAvatar, 'avatar_' + userId + '.jpg', 'FotoProfil');
+      storedAvatar = avatarId ? ('drive:' + avatarId) : '';
+    }
+  } else if (
+    rawAvatar.indexOf('https://') === 0 ||
+    rawAvatar.indexOf('http://') === 0 ||
+    rawAvatar.indexOf('/') === 0
+  ) {
+    storedAvatar = rawAvatar;
+  }
 
   var newUser = {
     userId: userId,
@@ -366,7 +405,7 @@ function registerUser_(payload) {
     passwordHash: hash,
     salt: salt,
     statusAkun: 'Menunggu Persetujuan',
-    avatarUrl: avatarId ? ('drive:' + avatarId) : (rawAvatar && String(rawAvatar).indexOf('data:') !== 0 ? String(rawAvatar) : ''),
+    avatarUrl: storedAvatar,
     noWa: payload.noWa || '',
     resetCode: '',
     resetExpiry: '',
@@ -377,7 +416,9 @@ function registerUser_(payload) {
   appendRecord_('DB_CORE', 'Users', newUser);
   createNotification_(['Admin'], '', 'Pendaftaran Akun Baru', payload.nama + ' menunggu persetujuan aktivasi Admin.', 'pengaturan', userId);
   recordAudit_(userId, payload.nama, 'Users', 'REGISTER', userId, 'Registrasi akun mandiri');
-  return sanitizeUser_(newUser);
+  var sanitizedReg = sanitizeUser_(newUser);
+  sanitizedReg.avatarUrl = resolveAvatarUrl_(newUser.avatarUrl);
+  return sanitizedReg;
 }
 
 function generateCryptoSixDigitCode_() {

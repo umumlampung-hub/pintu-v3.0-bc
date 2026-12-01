@@ -25,6 +25,7 @@ import { usePintu } from '../context/PintuContext';
 import type { AgendaItem, HunianRumdin, MenuId } from '../types/pintu';
 import { addDaysIso, formatRupiahCompact, formatTanggalIndo, getTodayWib } from '../utils/formatters';
 import { canAccessMenu, isSekelikGuest } from '../utils/rbac';
+import { UserAvatar } from './UserAvatar';
 
 interface MobileDashboardViewProps {
   onOpenStaffModal: () => void;
@@ -40,6 +41,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
   const {
     snapshot,
     currentUser,
+    token,
     setActiveMenu,
     setSelectedAgendaDetail,
     setAuthModalMode,
@@ -481,11 +483,11 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
         >
           <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#E5EAF1] bg-pintu-primary text-xs font-bold text-pintu-accent shadow-xs dark:border-[#1E3557]">
-            {currentUser?.avatarUrl ? (
-              <img
-                src={currentUser.avatarUrl}
-                alt={currentUser.nama}
-                referrerPolicy="no-referrer"
+            {currentUser ? (
+              <UserAvatar
+                avatarUrl={currentUser.avatarUrl}
+                nama={currentUser.nama}
+                token={token}
                 className="h-full w-full object-cover"
               />
             ) : (

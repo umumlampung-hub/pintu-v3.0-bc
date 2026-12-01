@@ -36,6 +36,7 @@ import { usePintu } from '../context/PintuContext';
 import type { MenuId, PengaturanSubmenuId } from '../types/pintu';
 import { formatClockWib, formatTanggalIndo, addDaysIso, getTodayWib } from '../utils/formatters';
 import { canAccessMenu, getEffectiveRoles, hasRole, isSekelikGuest } from '../utils/rbac';
+import { UserAvatar } from './UserAvatar';
 
 const PENGATURAN_ITEMS: Array<{ id: PengaturanSubmenuId; label: string }> = [
   { id: 'konfigurasi', label: 'Konfigurasi Aplikasi & GAS' },
@@ -54,6 +55,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const {
     snapshot,
     currentUser,
+    token,
     activeMenu,
     setActiveMenu,
     pengaturanSubmenu,
@@ -647,16 +649,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   className="hidden h-9 shrink-0 items-center gap-2 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-xs font-medium text-slate-800 hover:bg-slate-50 sm:inline-flex dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:hover:bg-slate-800"
                 >
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-pintu-primary text-[10px] font-bold text-pintu-accent">
-                    {currentUser.avatarUrl ? (
-                      <img
-                        src={currentUser.avatarUrl}
-                        alt={currentUser.nama}
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      (currentUser.nama || 'US').slice(0, 2).toUpperCase()
-                    )}
+                    <UserAvatar
+                      avatarUrl={currentUser.avatarUrl}
+                      nama={currentUser.nama}
+                      token={token}
+                      className="h-full w-full object-cover"
+                    />
                   </span>
                   <span className="hidden max-w-[130px] truncate sm:inline">{currentUser.nama}</span>
                 </button>

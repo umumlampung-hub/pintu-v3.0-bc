@@ -536,6 +536,7 @@ export class PintuEngine {
 
         const userId = `USR-${Date.now()}`;
         const salt = crypto.randomBytes(16).toString('hex');
+        const sanitizedRegAvatar = this.sanitizeAvatarUrlInput(payload.avatarUrl);
         const newUser: UserAccount = {
           userId,
           username,
@@ -546,7 +547,7 @@ export class PintuEngine {
           unitId,
           roles: ['Pegawai'],
           statusAkun: 'Menunggu Persetujuan',
-          avatarUrl: payload.avatarUrl ? String(payload.avatarUrl) : undefined,
+          avatarUrl: sanitizedRegAvatar || undefined,
           noWa: payload.noWa ? String(payload.noWa) : undefined,
           createdAt: new Date().toISOString(),
         };
@@ -661,7 +662,9 @@ export class PintuEngine {
         if (!user) throw new Error('Pengguna tidak ditemukan.');
         if (payload.nama) user.nama = String(payload.nama);
         if (payload.noWa !== undefined) user.noWa = String(payload.noWa);
-        if (payload.avatarUrl !== undefined) user.avatarUrl = String(payload.avatarUrl);
+        if (payload.avatarUrl !== undefined) {
+          user.avatarUrl = this.sanitizeAvatarUrlInput(payload.avatarUrl);
+        }
         this.addAudit(actor, 'Profil', 'UPDATE', actor.userId, 'Pembaruan profil pengguna');
         this.persist();
         return { ...user, roles: actor.roles, availableRoles: [...user.roles] };
@@ -2138,6 +2141,25 @@ export class PintuEngine {
       default:
         throw new Error(`Aksi tidak dikenali: ${action}`);
     }
+  }
+
+  private sanitizeAvatarUrlInput(raw: unknown): string {
+    if (raw === undefined || raw === null) return '';
+    const val = String(raw).trim();
+    if (!val) return '';
+    if (val.startsWith('data:image/')) {
+      if (!/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val)) {
+        throw new Error('Format gambar profil tidak valid. Gunakan JPG, PNG, atau WebP.');
+      }
+      if (val.length > 600000) {
+        throw new Error('Ukuran foto profil terlalu besar setelah dipotong.');
+      }
+      return val;
+    }
+    if (val.startsWith('https://') || val.startsWith('http://') || val.startsWith('/')) {
+      return val;
+    }
+    throw new Error('Format URL foto profil tidak valid.');
   }
 
   public applyVerifiedConfig(

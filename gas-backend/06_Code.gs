@@ -37,6 +37,7 @@ function doGet(e) {
           if (String(users[i].userId) === String(payload.userId)) {
             var u = sanitizeUser_(users[i]);
             if (u.statusAkun === 'Aktif') {
+              u.avatarUrl = typeof resolveAvatarUrl_ === 'function' ? resolveAvatarUrl_(users[i].avatarUrl) : u.avatarUrl;
               u.availableRoles = (u.roles || []).slice();
               if (payload.roles && payload.roles.length > 0) {
                 var scoped = payload.roles.filter(function (r) { return u.roles.indexOf(r) !== -1; });
@@ -104,6 +105,10 @@ function doPost(e) {
         if (String(bootUsers[bi].userId) === String(optSession.userId)) {
           var cand = sanitizeUser_(bootUsers[bi]);
           if (cand.statusAkun === 'Aktif') {
+            cand._rawAvatarUrl = bootUsers[bi].avatarUrl || '';
+            if (action === 'bootstrap' && typeof resolveAvatarUrl_ === 'function') {
+              cand.avatarUrl = resolveAvatarUrl_(bootUsers[bi].avatarUrl);
+            }
             cand.availableRoles = (cand.roles || []).slice();
             if (optSession.roles && optSession.roles.length > 0) {
               var optScoped = optSession.roles.filter(function (r) { return cand.roles.indexOf(r) !== -1; });
@@ -117,6 +122,9 @@ function doPost(e) {
     }
 
     if (action === 'bootstrap') {
+      if (optActor && optActor._rawAvatarUrl !== undefined) {
+        delete optActor._rawAvatarUrl;
+      }
       return jsonResponse_(true, getBootstrapSnapshot_(optActor));
     }
 
@@ -149,16 +157,30 @@ function doPost(e) {
         if (payload.nama) profUpd.nama = String(payload.nama).trim();
         if (payload.noWa !== undefined) profUpd.noWa = String(payload.noWa || '');
         if (payload.avatarUrl !== undefined) {
-          var rawProfAvatar = String(payload.avatarUrl || '');
-          if (rawProfAvatar.indexOf('data:') === 0) {
-            var pAvId = savePrivateDriveFile_(rawProfAvatar, 'avatar_' + actor.userId + '.jpg', 'FotoProfil');
-            profUpd.avatarUrl = pAvId ? ('drive:' + pAvId) : rawProfAvatar;
-          } else {
+          var rawProfAvatar = String(payload.avatarUrl || '').trim();
+          if (!rawProfAvatar) {
+            profUpd.avatarUrl = '';
+          } else if (rawProfAvatar.indexOf('data:image/') === 0) {
+            if (rawProfAvatar.length <= 45000) {
+              profUpd.avatarUrl = rawProfAvatar;
+            } else {
+              var pAvId = savePrivateDriveFile_(rawProfAvatar, 'avatar_' + actor.userId + '.jpg', 'FotoProfil');
+              profUpd.avatarUrl = pAvId ? ('drive:' + pAvId) : '';
+            }
+          } else if (
+            rawProfAvatar.indexOf('https://') === 0 ||
+            rawProfAvatar.indexOf('http://') === 0 ||
+            rawProfAvatar.indexOf('/') === 0 ||
+            rawProfAvatar.indexOf('drive:') === 0
+          ) {
             profUpd.avatarUrl = rawProfAvatar;
+          } else {
+            throw new Error('Format foto profil tidak valid. Gunakan gambar JPG, PNG, atau WebP.');
           }
         }
         var updatedProf = updateRecordById_('DB_CORE', 'Users', 'userId', actor.userId, profUpd);
         var sanitizedProf = sanitizeUser_(updatedProf);
+        sanitizedProf.avatarUrl = typeof resolveAvatarUrl_ === 'function' ? resolveAvatarUrl_(updatedProf.avatarUrl) : sanitizedProf.avatarUrl;
         sanitizedProf.availableRoles = actor.availableRoles ? actor.availableRoles.slice() : sanitizedProf.roles.slice();
         sanitizedProf.roles = roles.slice();
         recordAudit_(actor.userId, actor.nama, 'Profil', 'UPDATE', actor.userId, 'Pembaruan profil pengguna');
@@ -1026,8 +1048,15 @@ function doPost(e) {
         return jsonResponse_(true, markNotificationsRead_(actor, payload.notifIds));
 
       case 'getPrivateFile':
-        requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM', 'Pelaksana TURT', 'Approver']);
-        return jsonResponse_(true, readPrivateDriveFile_(payload.fileId));
+        var reqFileId = String(payload.fileId || '').trim();
+        if (!reqFileId) {
+          throw new Error('Parameter fileId wajib diisi.');
+        }
+        var isOwnAvatarFile = String(actor._rawAvatarUrl || actor.avatarUrl || '') === ('drive:' + reqFileId);
+        if (!isOwnAvatarFile) {
+          requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM', 'Pelaksana TURT', 'Approver']);
+        }
+        return jsonResponse_(true, readPrivateDriveFile_(reqFileId));
 
       default:
         return jsonResponse_(false, 'Aksi tidak dikenali: ' + action);
@@ -1070,6 +1099,7 @@ function executeSwitchRoleFallback_(userId, selectedRole) {
     exp: Date.now() + PINTU_CONFIG.SESSION_TTL_HOURS * 3600 * 1000
   });
   var sanitized = sanitizeUser_(user);
+  sanitized.avatarUrl = typeof resolveAvatarUrl_ === 'function' ? resolveAvatarUrl_(user.avatarUrl) : sanitized.avatarUrl;
   sanitized.availableRoles = roles.slice();
   sanitized.roles = activeRoles;
   return {

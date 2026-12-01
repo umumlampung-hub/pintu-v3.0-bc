@@ -10,12 +10,15 @@ import {
   LogIn,
   LogOut,
   ShieldCheck,
+  Trash2,
   UserPlus,
   X,
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
 import { callPintuApi } from '../services/pintuApi';
 import type { UserRole } from '../types/pintu';
+import { AvatarCropModal } from './AvatarCropModal';
+import { UserAvatar } from './UserAvatar';
 
 const AUTH_SLIDES = [
   {
@@ -88,11 +91,24 @@ export const AuthModals: React.FC = () => {
   const [pendingAvatarName, setPendingAvatarName] = useState('');
   const [switchingRole, setSwitchingRole] = useState(false);
   const [fetchedProfileRoles, setFetchedProfileRoles] = useState<UserRole[]>([]);
+  const [cropModal, setCropModal] = useState<{
+    target: 'profile' | 'register';
+    imageSrc: string;
+    fileName: string;
+  } | null>(null);
 
   useEffect(() => {
     setProfileAvatar(currentUser?.avatarUrl || '');
     setPendingAvatarName('');
-  }, [currentUser?.avatarUrl]);
+  }, [currentUser?.avatarUrl, authModalMode]);
+
+  useEffect(() => {
+    return () => {
+      if (cropModal?.imageSrc.startsWith('blob:')) {
+        URL.revokeObjectURL(cropModal.imageSrc);
+      }
+    };
+  }, [cropModal]);
 
   useEffect(() => {
     if (authModalMode !== 'profile' || !currentUser?.username) return;
@@ -119,42 +135,63 @@ export const AuthModals: React.FC = () => {
   useEffect(() => {
     if (!authModalMode) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setAuthModalMode(null);
+      if (e.key === 'Escape' && !cropModal) setAuthModalMode(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [authModalMode, setAuthModalMode]);
+  }, [authModalMode, cropModal, setAuthModalMode]);
 
-  const handleFileAvatar = (file: File | undefined, cb: (dataUrl: string) => void) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const rawDataUrl = String(reader.result || '');
-      if (!file.type.startsWith('image/')) {
-        cb(rawDataUrl);
-        return;
+  const closeCropModal = () => {
+    setCropModal((prev) => {
+      if (prev?.imageSrc.startsWith('blob:')) {
+        URL.revokeObjectURL(prev.imageSrc);
       }
-      const img = new Image();
-      img.onload = () => {
-        const maxSide = 256;
-        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
-        const w = Math.max(1, Math.round((img.width || maxSide) * scale));
-        const h = Math.max(1, Math.round((img.height || maxSide) * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          cb(rawDataUrl);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        cb(canvas.toDataURL('image/jpeg', 0.8));
+      return null;
+    });
+  };
+
+  const openAvatarCropper = (file: File | undefined, target: 'profile' | 'register') => {
+    if (!file) return;
+    const isImageFile =
+      file.type.startsWith('image/') ||
+      /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(file.name);
+    if (!isImageFile) {
+      notify('error', 'Pilih file foto berformat JPG, PNG, atau WebP.');
+      return;
+    }
+    const objectUrl = URL.createObjectURL(file);
+    setCropModal((prev) => {
+      if (prev?.imageSrc.startsWith('blob:')) {
+        URL.revokeObjectURL(prev.imageSrc);
+      }
+      return {
+        target,
+        imageSrc: objectUrl,
+        fileName: file.name,
       };
-      img.onerror = () => cb(rawDataUrl);
-      img.src = rawDataUrl;
-    };
-    reader.readAsDataURL(file);
+    });
+  };
+
+  const handleCropConfirm = async (croppedDataUrl: string) => {
+    if (!cropModal) return;
+    if (cropModal.target === 'register') {
+      setRegAvatar(croppedDataUrl);
+      closeCropModal();
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await performAction('updateProfile', { avatarUrl: croppedDataUrl });
+      setProfileAvatar(croppedDataUrl);
+      setPendingAvatarName('');
+      closeCropModal();
+      notify('success', 'Foto profil berhasil diperbarui.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal memperbarui foto profil.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -268,6 +305,20 @@ export const AuthModals: React.FC = () => {
       notify('success', 'Foto profil berhasil diperbarui.');
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal memperbarui foto profil.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRemoveProfilePhoto = async () => {
+    setSubmitting(true);
+    try {
+      await performAction('updateProfile', { avatarUrl: '' });
+      setProfileAvatar('');
+      setPendingAvatarName('');
+      notify('success', 'Foto profil berhasil dihapus.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menghapus foto profil.');
     } finally {
       setSubmitting(false);
     }
@@ -717,12 +768,41 @@ export const AuthModals: React.FC = () => {
                         <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
                           Foto Profil (Opsional)
                         </label>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) => handleFileAvatar(e.target.files?.[0], setRegAvatar)}
-                          className="w-full rounded-xl border border-[#DFE4EC] bg-white px-2.5 py-2 text-xs text-slate-600 file:mr-2 file:rounded-md file:border-0 file:bg-slate-100 file:px-2 file:py-0.5 file:text-[11px] file:font-medium file:text-slate-700 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-300 dark:file:bg-slate-800 dark:file:text-slate-200"
-                        />
+                        <div className="flex items-center gap-2">
+                          {regAvatar && (
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-pintu-accent/50 bg-pintu-primary text-[10px] font-bold text-pintu-accent">
+                              <UserAvatar
+                                avatarUrl={regAvatar}
+                                nama={regNama || 'User'}
+                                className="h-full w-full object-cover"
+                              />
+                            </div>
+                          )}
+                          <label className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#DFE4EC] bg-white px-3 text-xs font-medium text-slate-700 transition hover:border-pintu-primary hover:text-pintu-ink dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:border-pintu-accent">
+                            <Camera className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">{regAvatar ? 'Ganti / Crop Foto' : 'Pilih & Crop Foto'}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="sr-only"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                openAvatarCropper(file, 'register');
+                              }}
+                            />
+                          </label>
+                          {regAvatar && (
+                            <button
+                              type="button"
+                              onClick={() => setRegAvatar('')}
+                              aria-label="Hapus foto pendaftaran"
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -915,20 +995,16 @@ export const AuthModals: React.FC = () => {
                   className="group relative mx-auto inline-flex cursor-pointer items-center justify-center"
                   title="Klik untuk mengganti foto profil"
                 >
-                  <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border-2 border-pintu-accent/55 bg-pintu-primary font-display text-lg font-bold text-pintu-accent shadow-md">
-                    {profileAvatar || currentUser.avatarUrl ? (
-                      <img
-                        src={profileAvatar || currentUser.avatarUrl}
-                        alt={currentUser.nama}
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      (currentUser.nama || 'US').slice(0, 2).toUpperCase()
-                    )}
+                  <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border-2 border-pintu-accent/55 bg-pintu-primary font-display text-xl font-bold text-pintu-accent shadow-md">
+                    <UserAvatar
+                      avatarUrl={profileAvatar || currentUser.avatarUrl}
+                      nama={currentUser.nama}
+                      token={token}
+                      className="h-full w-full object-cover"
+                    />
                   </div>
-                  <span className="absolute -right-1 -bottom-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-pintu-primary text-pintu-accent shadow-sm transition group-hover:scale-105 dark:border-[#0C1E3A]">
-                    <Camera className="h-3 w-3" />
+                  <span className="absolute -right-1 -bottom-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-pintu-primary text-pintu-accent shadow-sm transition group-hover:scale-105 dark:border-[#0C1E3A]">
+                    <Camera className="h-3.5 w-3.5" />
                   </span>
                   <input
                     id="profile-avatar-input"
@@ -937,9 +1013,8 @@ export const AuthModals: React.FC = () => {
                     className="sr-only"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
-                      if (!file) return;
-                      setPendingAvatarName(file.name);
-                      handleFileAvatar(file, setProfileAvatar);
+                      e.target.value = '';
+                      openAvatarCropper(file, 'profile');
                     }}
                   />
                 </label>
@@ -954,14 +1029,26 @@ export const AuthModals: React.FC = () => {
                   {currentUser.jabatan || 'Pegawai'} · NIP {currentUser.nip || '-'}
                 </p>
 
-                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                   <label
                     htmlFor="profile-avatar-input"
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#DFE4EC] bg-[#F8FAFC] px-3 py-1 text-[11px] font-medium text-slate-700 transition hover:border-pintu-primary hover:text-pintu-ink dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-300 dark:hover:border-pintu-accent dark:hover:text-pintu-accent"
+                    className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border border-[#DFE4EC] bg-[#F8FAFC] px-3.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-pintu-primary hover:text-pintu-ink dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-300 dark:hover:border-pintu-accent dark:hover:text-pintu-accent"
                   >
-                    <Camera className="h-3 w-3" />
-                    {pendingAvatarName ? pendingAvatarName : 'Ganti Foto Profil'}
+                    <Camera className="h-3.5 w-3.5" />
+                    {pendingAvatarName ? pendingAvatarName : 'Ganti & Crop Foto Profil'}
                   </label>
+
+                  {(profileAvatar || currentUser.avatarUrl) && !hasPendingPhoto && (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={handleRemoveProfilePhoto}
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-rose-200 bg-rose-50/70 px-3 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300 dark:hover:bg-rose-950/60"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Hapus Foto
+                    </button>
+                  )}
 
                   {hasPendingPhoto && (
                     <>
@@ -969,7 +1056,7 @@ export const AuthModals: React.FC = () => {
                         type="button"
                         onClick={handleUpdateProfilePhoto}
                         disabled={submitting}
-                        className="inline-flex items-center rounded-full bg-pintu-primary px-3.5 py-1 text-[11px] font-semibold text-pintu-on-primary shadow-sm transition hover:bg-pintu-secondary disabled:opacity-50 dark:bg-pintu-accent dark:text-pintu-on-accent dark:hover:bg-[#E5B852]"
+                        className="inline-flex min-h-[36px] items-center rounded-full bg-pintu-primary px-3.5 py-1.5 text-xs font-semibold text-pintu-on-primary shadow-sm transition hover:bg-pintu-secondary disabled:opacity-50 dark:bg-pintu-accent dark:text-pintu-on-accent dark:hover:bg-[#E5B852]"
                       >
                         {submitting ? 'Menyimpan...' : 'Simpan Foto'}
                       </button>
@@ -979,7 +1066,7 @@ export const AuthModals: React.FC = () => {
                           setProfileAvatar(currentUser.avatarUrl || '');
                           setPendingAvatarName('');
                         }}
-                        className="inline-flex items-center rounded-full border border-[#DFE4EC] px-2.5 py-1 text-[11px] font-medium text-slate-500 transition hover:text-slate-800 dark:border-[#1E3557] dark:text-slate-400 dark:hover:text-slate-200"
+                        className="inline-flex min-h-[36px] items-center rounded-full border border-[#DFE4EC] px-3 py-1.5 text-xs font-medium text-slate-500 transition hover:text-slate-800 dark:border-[#1E3557] dark:text-slate-400 dark:hover:text-slate-200"
                       >
                         Batal
                       </button>
@@ -1130,6 +1217,18 @@ export const AuthModals: React.FC = () => {
           </div>
         );
       })()}
+
+      {cropModal && (
+        <AvatarCropModal
+          imageSrc={cropModal.imageSrc}
+          fileName={cropModal.fileName}
+          confirmLabel={cropModal.target === 'profile' ? 'Simpan Foto' : 'Gunakan Foto'}
+          busy={submitting}
+          onCancel={closeCropModal}
+          onConfirm={handleCropConfirm}
+          onLoadError={(msg) => notify('error', msg)}
+        />
+      )}
     </>
   );
 };

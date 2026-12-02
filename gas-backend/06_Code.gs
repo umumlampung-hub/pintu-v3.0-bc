@@ -1156,6 +1156,64 @@ function doPost(e) {
           recordAudit_(actor.userId, actor.nama, 'RencanaBelanja', 'IMPORT_POK', 'POK-RNC-' + pokTahun + '-TW' + pokTw, 'Impor POK Rencana: ' + pokBatch.length + ' baru, ' + pokUpdatedCount + ' diperbarui');
           return jsonResponse_(true, { importMode: pokMode, insertedCount: pokBatch.length, updatedCount: pokUpdatedCount, totalNominal: pokTotalNominal, createdRencana: pokBatch });
         } else {
+          if (pokSourceType === 'fa-detail-16') {
+            var revPaguBatch = [];
+            for (var rfi = 0; rfi < pokItems.length; rfi++) {
+              var rfRow = pokItems[rfi] || {};
+              var rfAkun = String(rfRow.akunBelanja || '').trim();
+              var rfUraian = String(rfRow.uraian || '').trim();
+              var rfHasPagu = rfRow.pagu !== undefined || rfRow.paguRevisi !== undefined;
+              var rfPagu = Math.max(0, Math.round(Number(rfHasPagu ? (rfRow.pagu !== undefined ? rfRow.pagu : rfRow.paguRevisi) : rfRow.nominalRevisi) || 0));
+              var rfInfoDelta = Math.round(Number(rfRow.nominalRevisi) || 0);
+              if (!rfAkun || !rfUraian || (rfPagu <= 0 && rfInfoDelta <= 0)) continue;
+              var rfUnit = String(rfRow.unitId || payload.defaultUnitId || 'UNIT-UMUM');
+              var rfJenis = String(rfRow.jenisBelanja || (/^5[123]/.test(rfAkun) ? rfAkun.slice(0, 2) : '52'));
+              var rfInfoJenisRev = rfRow.jenisRevisi === 'Pengurangan' ? 'Pengurangan' : 'Penambahan';
+              revPaguBatch.push({
+                paguId: 'PAGU-' + pokTs + '-' + rfi,
+                tahun: pokTahun,
+                triwulan: pokTw,
+                bulan: pokBulan,
+                unitId: rfUnit,
+                jenisBelanja: rfJenis,
+                akunBelanja: rfAkun,
+                uraian: rfUraian,
+                pagu: rfPagu,
+                tanggalDokumen: pokTanggalDok,
+                nomorDokumen: pokNomorDok,
+                batchId: pokDocId,
+                sourceType: 'fa-detail-16',
+                updatedAt: pokNow
+              });
+              pokTotalNominal += rfPagu;
+              pokNetNominal += (rfInfoJenisRev === 'Pengurangan' ? -rfInfoDelta : rfInfoDelta);
+            }
+            if (revPaguBatch.length === 0) {
+              return jsonResponse_(false, 'Tidak ada baris FA Detail 16 revisi yang valid untuk disimpan ke Daftar Pagu Belanja.');
+            }
+            appendRecordsBatch_('DB_SUPPORT', 'PaguBelanja', revPaguBatch);
+            var revDocTotal = Math.round(Number(payload.paguTotalDokumen) || pokTotalNominal);
+            var revDocNet = payload.netRevisiDokumen !== undefined ? Math.round(Number(payload.netRevisiDokumen) || 0) : pokNetNominal;
+            var createdRevFaDoc = {
+              dokumenId: pokDocId,
+              tahun: pokTahun,
+              bulan: pokBulan || ((pokTw - 1) * 3 + 1),
+              tanggal: pokTanggalDok || payload.tanggalRevisi || pokNow.slice(0, 10),
+              nomorDokumen: pokNomorDok || '-',
+              jenisData: 'Revisi',
+              jenisRevisi: pokKatRev || (revDocNet < 0 ? 'Pengurangan' : 'Revisi DIPA'),
+              revisiKe: pokRevKe || '',
+              paguTotal: revDocTotal,
+              netRevisi: revDocNet,
+              jumlahAkun: revPaguBatch.length,
+              createdBy: actor.userId,
+              createdAt: pokNow
+            };
+            appendRecord_('DB_SUPPORT', 'PaguDokumen', createdRevFaDoc);
+            recordAudit_(actor.userId, actor.nama, 'PaguBelanja', 'IMPORT_FA_DETAIL', 'FA-REV-' + pokTahun + '-TW' + pokTw, 'Impor FA Detail 16 (Revisi Pagu) ke Daftar Pagu Belanja: ' + revPaguBatch.length + ' akun');
+            return jsonResponse_(true, { importMode: pokMode, sourceType: pokSourceType, insertedCount: revPaguBatch.length, updatedCount: 0, totalNominal: pokTotalNominal, netNominal: revDocNet, dokumen: createdRevFaDoc, createdPagu: revPaguBatch });
+          }
+
           for (var pri = 0; pri < pokItems.length; pri++) {
             var rRow = pokItems[pri] || {};
             var rAkun = String(rRow.akunBelanja || '').trim();
@@ -1187,7 +1245,7 @@ function doPost(e) {
             });
             pokNetNominal += (rJenisRev === 'Pengurangan' ? -rNom : rNom);
           }
-          if (pokBatch.length === 0 && pokSourceType !== 'fa-detail-16') {
+          if (pokBatch.length === 0) {
             return jsonResponse_(false, 'Tidak ada baris POK revisi yang valid untuk disimpan.');
           }
           if (pokBatch.length > 0) {

@@ -2175,6 +2175,99 @@ export class PintuEngine {
         }
 
         // importMode === 'revisi'
+        if (sourceType === 'fa-detail-16') {
+          const createdPaguItems: PaguBelanjaItem[] = [];
+          let netNominal = 0;
+
+          for (let i = 0; i < rawItems.length; i++) {
+            const row = rawItems[i] as Record<string, unknown>;
+            const akunStr = String(row.akunBelanja || '').trim();
+            const uraianStr = String(row.uraian || '').trim();
+            const hasExplicitPagu = row.pagu !== undefined || row.paguRevisi !== undefined;
+            const paguVal = Math.max(
+              0,
+              Math.round(Number(hasExplicitPagu ? (row.pagu ?? row.paguRevisi) : row.nominalRevisi) || 0),
+            );
+            const infoDelta = Math.round(Number(row.nominalRevisi) || 0);
+            if (!akunStr || !uraianStr || (paguVal <= 0 && infoDelta <= 0)) continue;
+
+            const inferredJenis = /^5[123]/.test(akunStr) ? akunStr.slice(0, 2) : '52';
+            const jenisBelanja = String(row.jenisBelanja || inferredJenis);
+            const rowUnitId = String(row.unitId || payload.defaultUnitId || 'UNIT-UMUM');
+            const infoJenisRev: 'Penambahan' | 'Pengurangan' =
+              row.jenisRevisi === 'Pengurangan' ? 'Pengurangan' : 'Penambahan';
+
+            createdPaguItems.push({
+              paguId: `PAGU-${ts}-${i}`,
+              tahun,
+              triwulan,
+              ...(bulan ? { bulan } : {}),
+              unitId: rowUnitId,
+              jenisBelanja,
+              akunBelanja: akunStr,
+              uraian: uraianStr,
+              pagu: paguVal,
+              ...(tanggalDokumen ? { tanggalDokumen } : {}),
+              ...(nomorDokumen ? { nomorDokumen } : {}),
+              batchId: dokumenId,
+              sourceType: 'fa-detail-16',
+              updatedAt: nowIso,
+            });
+            insertedCount++;
+            totalNominal += paguVal;
+            netNominal += infoJenisRev === 'Pengurangan' ? -infoDelta : infoDelta;
+          }
+
+          if (insertedCount === 0) {
+            throw new Error(
+              'Tidak ada baris FA Detail 16 revisi yang valid untuk disimpan ke Daftar Pagu Belanja.',
+            );
+          }
+
+          this.state.snapshot.paguBelanja.unshift(...createdPaguItems.reverse());
+          const paguTotalDokumen = Math.round(Number(payload.paguTotalDokumen) || totalNominal);
+          const resolvedNet =
+            payload.netRevisiDokumen !== undefined
+              ? Math.round(Number(payload.netRevisiDokumen) || 0)
+              : netNominal;
+          const createdDoc: PaguDokumenRecord = {
+            dokumenId,
+            tahun,
+            bulan: bulan || (triwulan - 1) * 3 + 1,
+            tanggal: tanggalDokumen || tanggalRevisi || nowIso.slice(0, 10),
+            nomorDokumen: nomorDokumen || '-',
+            jenisData: 'Revisi',
+            jenisRevisi: kategoriRevisi || (resolvedNet < 0 ? 'Pengurangan' : 'Revisi DIPA'),
+            ...(revisiKe ? { revisiKe } : {}),
+            paguTotal: paguTotalDokumen,
+            netRevisi: resolvedNet,
+            jumlahAkun: insertedCount,
+            createdBy: user.userId,
+            createdAt: nowIso,
+          };
+          this.state.snapshot.paguDokumen.unshift(createdDoc);
+
+          const revTag = `${revisiKe ? ` Rev ke-${revisiKe}` : ''}${kategoriRevisi ? ` (${kategoriRevisi})` : ''}${nomorDokumen ? ` · ${nomorDokumen}` : ''}`;
+          this.addAudit(
+            user,
+            'PaguBelanja',
+            'IMPORT_FA_DETAIL',
+            `FA-REV-${tahun}-TW${triwulan}`,
+            `Impor FA Detail 16 (Revisi Pagu) TA ${tahun}${revTag}: ${insertedCount} akun pengganti pagu awal (Total Rp ${paguTotalDokumen})`,
+          );
+          this.persist();
+          return {
+            importMode,
+            sourceType,
+            insertedCount,
+            updatedCount: 0,
+            totalNominal,
+            netNominal: resolvedNet,
+            dokumen: createdDoc,
+            createdPagu: createdPaguItems,
+          };
+        }
+
         if (!Array.isArray(this.state.snapshot.revisiBelanja)) {
           this.state.snapshot.revisiBelanja = [];
         }
@@ -2228,7 +2321,7 @@ export class PintuEngine {
           netNominal += jenisRevisi === 'Pengurangan' ? -nominalRevisi : nominalRevisi;
         }
 
-        if (insertedCount === 0 && sourceType !== 'fa-detail-16') {
+        if (insertedCount === 0) {
           throw new Error('Tidak ada baris POK revisi yang valid untuk disimpan.');
         }
 

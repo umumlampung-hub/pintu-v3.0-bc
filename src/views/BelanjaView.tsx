@@ -150,8 +150,6 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   const [faJenisRevisi, setFaJenisRevisi] = useState<FaJenisRevisi>('Revisi DIPA');
   const [faNomorSpDipa, setFaNomorSpDipa] = useState<string>('');
   const [faDefaultUnitId, setFaDefaultUnitId] = useState<string>('UNIT-UMUM');
-  const [faRevisiInterpretMode, setFaRevisiInterpretMode] =
-    useState<PokRevisiInterpretMode>('compare-pagu');
   const [faFileName, setFaFileName] = useState<string>('');
   const [faFileBuffer, setFaFileBuffer] = useState<ArrayBuffer | null>(null);
   const [faParseResult, setFaParseResult] = useState<PokParseResult | null>(null);
@@ -876,6 +874,8 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     }
     setPokSubmitting(true);
     try {
+      const isFaDetailUpload =
+        pokFileName.toLowerCase().endsWith('.pdf') || Boolean(pokParseResult?.sheetName.startsWith('PDF'));
       const payloadItems =
         pokImportMode === 'rencana'
           ? selectedRows.map((r) => ({
@@ -891,13 +891,12 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               jenisBelanja: r.jenisBelanja,
               akunBelanja: r.akunBelanja,
               uraian: r.uraian,
+              ...(isFaDetailUpload ? { pagu: r.paguRevisi } : {}),
               jenisRevisi: r.jenisRevisi,
               nominalRevisi: r.nominalRevisi,
               keterangan: r.keterangan,
             }));
 
-      const isFaDetailUpload =
-        pokFileName.toLowerCase().endsWith('.pdf') || Boolean(pokParseResult?.sheetName.startsWith('PDF'));
       const res = (await performAction('importPokBelanja', {
         importMode: pokImportMode,
         sourceType: isFaDetailUpload ? 'fa-detail-16' : 'pok',
@@ -905,6 +904,9 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
         triwulan: pokTriwulan,
         tanggalRevisi: pokTanggalRevisi,
         nomorDokumen: pokNomorDokumen,
+        ...(isFaDetailUpload && pokImportMode === 'revisi'
+          ? { paguTotalDokumen: selectedRows.reduce((s, r) => s + r.paguRevisi, 0) }
+          : {}),
         defaultUnitId: pokDefaultUnitId,
         duplicateStrategy: pokDuplicateStrategy,
         items: payloadItems,
@@ -1092,6 +1094,12 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
 
   const suggestedNextRevisiKe = useMemo(() => {
     let maxKe = 0;
+    for (const doc of paguDokumenList) {
+      if (Number(doc.tahun) === Number(faTahun) && doc.jenisData === 'Revisi') {
+        const k = Number(doc.revisiKe) || 0;
+        if (k > maxKe) maxKe = k;
+      }
+    }
     for (const rev of revisiList) {
       if (Number(rev.tahun) === Number(faTahun)) {
         const k = Number(rev.revisiKe) || 0;
@@ -1099,13 +1107,12 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       }
     }
     return maxKe + 1;
-  }, [revisiList, faTahun]);
+  }, [paguDokumenList, revisiList, faTahun]);
 
   const reparseFaDetail16File = async (overrides?: {
     buffer?: ArrayBuffer | null;
     fileName?: string;
     jenisData?: 'Pagu Awal' | 'Revisi';
-    revisiInterpretMode?: PokRevisiInterpretMode;
     defaultUnitId?: string;
     tahun?: number;
     revisiKe?: number;
@@ -1116,9 +1123,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     if (!buf || !fName) return;
     const targetJenisData = overrides?.jenisData ?? faJenisData;
     const targetMode: PokImportMode = targetJenisData === 'Revisi' ? 'revisi' : 'rencana';
-    const targetInterpret = overrides?.revisiInterpretMode ?? faRevisiInterpretMode;
     const targetTahun = overrides?.tahun ?? faTahun;
-    const targetRevisiKe = overrides?.revisiKe ?? faRevisiKe;
     const activeSliceForUpload = resolveActiveBudgetSlice({
       rencanaBelanja: snapshot.rencanaBelanja,
       paguBelanja: paguBelanjaList,
@@ -1127,24 +1132,20 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       defaultPaguByYear,
       tahun: targetTahun,
     });
-    const priorRevisiForCompare = revisiList.filter((rev) => {
-      if (Number(rev.tahun) !== Number(targetTahun)) return false;
-      const revKeNum = Number(rev.revisiKe) || 0;
-      return revKeNum === 0 || revKeNum < targetRevisiKe;
-    });
     setFaParsing(true);
     try {
       const result = await parseFaDetail16Pdf(buf, {
         fileName: fName,
         importMode: targetMode,
-        revisiInterpretMode: targetInterpret,
+        revisiInterpretMode: 'compare-pagu',
+        preserveAllPositiveAccounts: targetMode === 'revisi',
         defaultUnitId: overrides?.defaultUnitId ?? faDefaultUnitId,
         defaultTargetPct: 100,
         tahun: targetTahun,
         unitKerja: snapshot.unitKerja,
         existingRencana: activeSliceForUpload.rencanaBelanja,
         existingPagu: activeSliceForUpload.paguBelanja,
-        existingRevisi: priorRevisiForCompare,
+        existingRevisi: activeSliceForUpload.revisiBelanja,
       });
       if (overrides?.syncDetectedMeta) {
         if (result.detectedTahun) setFaTahun(result.detectedTahun);
@@ -1240,9 +1241,6 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     let totalAdd = 0;
     let totalSub = 0;
     for (const r of faRows) {
-      if (r.paguRevisi > 0) {
-        totalPdfRevisiPagu += r.paguRevisi;
-      }
       if (!r.valid) {
         skippedCount++;
         continue;
@@ -1251,6 +1249,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       if (!r.selected) continue;
       selectedCount++;
       totalPagu += r.paguAwal;
+      totalPdfRevisiPagu += r.paguRevisi;
       if (r.jenisRevisi === 'Pengurangan') {
         totalSub += r.nominalRevisi;
       } else {
@@ -1308,11 +1307,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     const safeBulan = Math.min(12, Math.max(1, Math.round(faBulan || 1)));
     const safeTw = Math.ceil(safeBulan / 3) as 1 | 2 | 3 | 4;
     const paguTotalDokumen =
-      importMode === 'rencana'
-        ? faSummaryStats.totalPagu
-        : faRevisiInterpretMode === 'compare-pagu' && faSummaryStats.totalPdfRevisiPagu > 0
-          ? faSummaryStats.totalPdfRevisiPagu
-          : Math.max(0, monthlyBudgetReport.totals.paguEfektif + faSummaryStats.netRevisi);
+      importMode === 'rencana' ? faSummaryStats.totalPagu : faSummaryStats.totalPdfRevisiPagu;
 
     setFaSubmitting(true);
     try {
@@ -1331,6 +1326,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               jenisBelanja: r.jenisBelanja,
               akunBelanja: r.akunBelanja,
               uraian: r.uraian,
+              pagu: r.paguRevisi,
               jenisRevisi: r.jenisRevisi,
               nominalRevisi: r.nominalRevisi,
               revisiKe: faRevisiKe,
@@ -1350,6 +1346,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
         revisiKe: importMode === 'revisi' ? faRevisiKe : undefined,
         kategoriRevisi: importMode === 'revisi' ? faJenisRevisi : undefined,
         paguTotalDokumen,
+        ...(importMode === 'revisi' ? { netRevisiDokumen: faSummaryStats.netRevisi } : {}),
         defaultUnitId: faDefaultUnitId,
         duplicateStrategy: 'upsert',
         items: payloadItems,
@@ -2227,27 +2224,12 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               </div>
 
               {isFaRevisiFieldsActive && (
-                <div className="flex flex-col items-stretch justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 py-2.5 text-[11px] sm:flex-row sm:items-center dark:border-[#1E3557] dark:bg-[#091830]">
-                  <span className="font-medium text-slate-700 dark:text-slate-300">
-                    Metode Hitung Selisih FA Detail 16:
+                <div className="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-[11px] leading-relaxed text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/30 dark:text-sky-200">
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-700 dark:text-sky-300" />
+                  <span>
+                    <strong>Mode Pengganti Pagu per Akun:</strong> Nilai pagu pada PDF FA Detail Pagu Revisi akan{' '}
+                    <strong>menggantikan nilai Pagu Awal per akun</strong> di tabel Daftar Pagu Belanja saat dokumen ini dicentang sebagai Default (tidak ditambahkan atau dikurangkan ke Pagu Awal).
                   </span>
-                  <select
-                    aria-label="Metode Hitung Selisih FA Detail 16"
-                    value={faRevisiInterpretMode}
-                    onChange={(e) => {
-                      const nextInterpret = e.target.value as PokRevisiInterpretMode;
-                      setFaRevisiInterpretMode(nextInterpret);
-                      if (faFileBuffer) void reparseFaDetail16File({ revisiInterpretMode: nextInterpret });
-                    }}
-                    className="min-h-[44px] w-full min-w-0 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:w-auto sm:py-1 sm:text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
-                  >
-                    <option value="compare-pagu">
-                      Bandingkan Pagu PDF FA Detail 16 vs Pagu Eksisting (Hitung Selisih + / − Otomatis)
-                    </option>
-                    <option value="direct-delta">
-                      Gunakan Nominal di PDF sebagai Nilai Revisi Langsung
-                    </option>
-                  </select>
                 </div>
               )}
 
@@ -2259,7 +2241,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                   <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
                     {faJenisData === 'Pagu Awal'
                       ? 'Membaca seluruh akun 6 digit (5xxxxx) beserta hierarki output/komponen pada PDF FA Detail 16 sebagai baseline Pagu Awal.'
-                      : 'Membandingkan pagu terbaru pada PDF FA Detail 16 terhadap pagu yang tersimpan di sistem untuk mencatat selisih penambahan (+) atau pengurangan (−).'}
+                      : 'Membaca nilai pagu terbaru setiap akun pada PDF FA Detail 16 Revisi untuk menggantikan Pagu Awal per akun (beserta info selisih terhadap pagu aktif).'}
                   </p>
                   <div className="flex flex-col items-stretch gap-2 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
                     <label className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-[38px]">
@@ -2329,7 +2311,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                       </span>
                       {faSummaryStats.skippedCount > 0 && (
                         <span className="text-slate-500 dark:text-slate-400">
-                          ({faSummaryStats.skippedCount} tidak berubah/Rp 0)
+                          ({faSummaryStats.skippedCount} Rp 0 / dilewati)
                         </span>
                       )}
                       {faJenisData === 'Pagu Awal' ? (
@@ -2337,16 +2319,21 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                           Total Pagu Awal: {formatRupiah(faSummaryStats.totalPagu)}
                         </span>
                       ) : (
-                        <span
-                          className={`font-bold ${
-                            faSummaryStats.netRevisi < 0
-                              ? 'text-amber-700 dark:text-amber-300'
-                              : 'text-emerald-700 dark:text-emerald-400'
-                          }`}
-                        >
-                          Neto Revisi ke-{faRevisiKe}: {faSummaryStats.netRevisi < 0 ? '−' : '+'}
-                          {formatRupiah(Math.abs(faSummaryStats.netRevisi))}
-                        </span>
+                        <>
+                          <span className="font-bold text-slate-900 dark:text-white">
+                            Total Pagu Revisi: {formatRupiah(faSummaryStats.totalPdfRevisiPagu)}
+                          </span>
+                          <span
+                            className={`font-semibold ${
+                              faSummaryStats.netRevisi < 0
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : 'text-emerald-700 dark:text-emerald-400'
+                            }`}
+                          >
+                            (Selisih: {faSummaryStats.netRevisi < 0 ? '−' : '+'}
+                            {formatRupiah(Math.abs(faSummaryStats.netRevisi))})
+                          </span>
+                        </>
                       )}
                     </div>
                   </div>
@@ -2449,7 +2436,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                                     <p className="text-[10px] text-slate-500 dark:text-slate-400">Selisih</p>
                                     <p
                                       className={`font-mono-tabular font-bold ${
-                                        !row.valid
+                                        !row.valid || row.nominalRevisi === 0
                                           ? 'text-slate-400'
                                           : row.jenisRevisi === 'Pengurangan'
                                             ? 'text-amber-700 dark:text-amber-300'
@@ -2457,7 +2444,9 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                                       }`}
                                     >
                                       {row.valid
-                                        ? `${row.jenisRevisi === 'Pengurangan' ? '−' : '+'}${formatRupiah(row.nominalRevisi)}`
+                                        ? row.nominalRevisi === 0
+                                          ? 'Tetap (Rp 0)'
+                                          : `${row.jenisRevisi === 'Pengurangan' ? '−' : '+'}${formatRupiah(row.nominalRevisi)}`
                                         : 'Rp 0'}
                                     </p>
                                   </div>
@@ -2569,7 +2558,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                                   </td>
                                   <td
                                     className={`font-mono-tabular px-2 py-2 text-right align-top font-semibold ${
-                                      !row.valid
+                                      !row.valid || row.nominalRevisi === 0
                                         ? 'text-slate-400'
                                         : row.jenisRevisi === 'Pengurangan'
                                           ? 'text-amber-700 dark:text-amber-300'
@@ -2577,7 +2566,9 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                                     }`}
                                   >
                                     {row.valid
-                                      ? `${row.jenisRevisi === 'Pengurangan' ? '−' : '+'}${formatRupiah(row.nominalRevisi)}`
+                                      ? row.nominalRevisi === 0
+                                        ? 'Tetap (Rp 0)'
+                                        : `${row.jenisRevisi === 'Pengurangan' ? '−' : '+'}${formatRupiah(row.nominalRevisi)}`
                                       : 'Rp 0'}
                                   </td>
                                 </>

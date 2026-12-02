@@ -407,11 +407,6 @@ export function resolveActiveBudgetSlice(params: {
   const { monthlyRencana, legacyFaPagu } = splitMonthlyRencanaAndLegacyPagu(rencanaBelanja, paguDokumen);
   const allPagu = mergePaguBelanjaSources(paguBelanja, legacyFaPagu);
 
-  const activeDocId = defaultPaguByYear?.[String(targetYear)];
-  if (!activeDocId) {
-    return { rencanaBelanja: monthlyRencana, paguBelanja: allPagu, revisiBelanja, activeDoc: null };
-  }
-
   const yearDocs = buildPaguHistoryList({
     paguDokumen,
     paguBelanja,
@@ -421,51 +416,89 @@ export function resolveActiveBudgetSlice(params: {
     .filter((d) => Number(d.tahun) === targetYear)
     .sort(comparePaguDocsChronological);
 
-  const targetIdx = yearDocs.findIndex((d) => d.dokumenId === activeDocId);
-  if (targetIdx === -1) {
+  if (yearDocs.length === 0) {
     return { rencanaBelanja: monthlyRencana, paguBelanja: allPagu, revisiBelanja, activeDoc: null };
   }
 
-  const targetDoc = yearDocs[targetIdx];
-  let baseAwalIdx = -1;
-  for (let i = targetIdx; i >= 0; i--) {
-    if (yearDocs[i].jenisData === 'Pagu Awal') {
-      baseAwalIdx = i;
+  const activeDocId = defaultPaguByYear?.[String(targetYear)];
+  const explicitIdx = activeDocId ? yearDocs.findIndex((d) => d.dokumenId === activeDocId) : -1;
+  const effectiveIdx = explicitIdx !== -1 ? explicitIdx : yearDocs.length - 1;
+  const activeDoc = explicitIdx !== -1 ? yearDocs[explicitIdx] : null;
+  const targetDoc = yearDocs[effectiveIdx];
+
+  const matchesDocPagu = (
+    doc: PaguDokumenDisplayItem | null,
+    item: Pick<RencanaBelanja | PaguBelanjaItem, 'tahun' | 'batchId' | 'nomorDokumen' | 'tanggalDokumen'>,
+  ) => {
+    if (!doc) return false;
+    if (doc.isPersisted) {
+      return item.batchId === doc.dokumenId;
+    }
+    const key = item.batchId ? `BATCH::${item.batchId}` : makeLegacyAwalKey(item);
+    return key === doc.legacyKey;
+  };
+
+  // Jika dokumen target (baik Pagu Awal maupun FA Detail Revisi) memiliki snapshot per akun di PaguBelanja,
+  // gunakan nilai pagu dokumen tersebut secara langsung (menggantikan Pagu Awal per akun, tanpa +/- delta).
+  const targetSnapshotPagu = allPagu.filter(
+    (p) => Number(p.tahun) === targetYear && matchesDocPagu(targetDoc, p),
+  );
+
+  if (targetSnapshotPagu.length > 0) {
+    const filteredPagu = allPagu.filter((p) => {
+      if (Number(p.tahun) !== targetYear) return true;
+      return matchesDocPagu(targetDoc, p);
+    });
+    const filteredRencana = monthlyRencana.filter((r) => {
+      if (Number(r.tahun) !== targetYear) return true;
+      if (!r.rencanaId.startsWith('RNC-POK-')) return true;
+      return targetDoc.jenisData === 'Pagu Awal' && matchesDocPagu(targetDoc, r);
+    });
+    const filteredRevisi = revisiBelanja.filter((rev) => Number(rev.tahun) !== targetYear);
+    return {
+      rencanaBelanja: filteredRencana,
+      paguBelanja: filteredPagu,
+      revisiBelanja: filteredRevisi,
+      activeDoc,
+    };
+  }
+
+  // Fallback untuk dokumen revisi berbasis delta/manual (tanpa snapshot PaguBelanja tersendiri):
+  // cari baseline snapshot terdekat sebelumnya (FA Detail Revisi atau Pagu Awal) + akumulasi revisi setelahnya.
+  let baseSnapshotIdx = -1;
+  for (let i = effectiveIdx; i >= 0; i--) {
+    const docCandidate = yearDocs[i];
+    const hasOwnSnapshot = allPagu.some(
+      (p) => Number(p.tahun) === targetYear && matchesDocPagu(docCandidate, p),
+    );
+    if (hasOwnSnapshot || docCandidate.jenisData === 'Pagu Awal') {
+      baseSnapshotIdx = i;
       break;
     }
   }
-  if (baseAwalIdx === -1) {
-    baseAwalIdx = yearDocs.findIndex((d) => d.jenisData === 'Pagu Awal');
+  if (baseSnapshotIdx === -1) {
+    baseSnapshotIdx = yearDocs.findIndex((d) => d.jenisData === 'Pagu Awal');
   }
-  const baseAwalDoc = baseAwalIdx !== -1 ? yearDocs[baseAwalIdx] : null;
-
-  const matchesBaseAwal = (item: Pick<RencanaBelanja | PaguBelanjaItem, 'tahun' | 'batchId' | 'nomorDokumen' | 'tanggalDokumen'>) => {
-    if (!baseAwalDoc) return false;
-    if (baseAwalDoc.isPersisted) {
-      return item.batchId === baseAwalDoc.dokumenId;
-    }
-    const key = item.batchId ? `BATCH::${item.batchId}` : makeLegacyAwalKey(item);
-    return key === baseAwalDoc.legacyKey;
-  };
+  const baseDoc = baseSnapshotIdx !== -1 ? yearDocs[baseSnapshotIdx] : null;
 
   const filteredPagu = allPagu.filter((p) => {
     if (Number(p.tahun) !== targetYear) return true;
-    return matchesBaseAwal(p);
+    return matchesDocPagu(baseDoc, p);
   });
 
   const filteredRencana = monthlyRencana.filter((r) => {
     if (Number(r.tahun) !== targetYear) return true;
     if (!r.rencanaId.startsWith('RNC-POK-')) return true;
-    return matchesBaseAwal(r);
+    return matchesDocPagu(baseDoc, r);
   });
 
   let filteredRevisi: RevisiBelanja[];
   if (targetDoc.jenisData === 'Pagu Awal') {
     filteredRevisi = revisiBelanja.filter((rev) => Number(rev.tahun) !== targetYear);
   } else {
-    const startIdx = baseAwalIdx !== -1 && baseAwalIdx < targetIdx ? baseAwalIdx + 1 : 0;
+    const startIdx = baseSnapshotIdx !== -1 && baseSnapshotIdx < effectiveIdx ? baseSnapshotIdx + 1 : 0;
     const activeRevDocs = yearDocs
-      .slice(startIdx, targetIdx + 1)
+      .slice(startIdx, effectiveIdx + 1)
       .filter((d) => d.jenisData === 'Revisi');
     const allowedBatchIds = new Set(
       activeRevDocs.filter((d) => d.isPersisted).map((d) => d.dokumenId),
@@ -489,7 +522,7 @@ export function resolveActiveBudgetSlice(params: {
     rencanaBelanja: filteredRencana,
     paguBelanja: filteredPagu,
     revisiBelanja: filteredRevisi,
-    activeDoc: targetDoc,
+    activeDoc,
   };
 }
 

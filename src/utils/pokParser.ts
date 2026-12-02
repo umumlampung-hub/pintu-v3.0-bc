@@ -69,6 +69,7 @@ export interface PokParseOptions {
   sheetName?: string;
   importMode: PokImportMode;
   revisiInterpretMode: PokRevisiInterpretMode;
+  preserveAllPositiveAccounts?: boolean;
   defaultUnitId: string;
   defaultTargetPct: number;
   tahun: number;
@@ -438,15 +439,30 @@ function lookupExistingPaguForAccount(params: {
     return normalizeHeader(itemAkun) === normAkunFull;
   };
 
-  const yearPagu = existingPagu.filter(
-    (p) => Number(p.tahun) === tahun && p.unitId === unitId,
-  );
+  const allYearPagu = existingPagu.filter((p) => Number(p.tahun) === tahun);
+  const yearPagu = allYearPagu.filter((p) => p.unitId === unitId);
   const yearRencana = existingRencana.filter(
     (r) => Number(r.tahun) === tahun && r.unitId === unitId,
   );
-  if (yearPagu.length === 0 && yearRencana.length === 0) return null;
+  if (allYearPagu.length === 0 && yearRencana.length === 0) return null;
 
-  const paguAccountMatches = yearPagu.filter((p) => matchesAccount(p.akunBelanja));
+  const unitPaguMatches = yearPagu.filter((p) => matchesAccount(p.akunBelanja));
+  const crossUnitPaguMatches =
+    unitPaguMatches.length === 0 && normUraian
+      ? allYearPagu.filter(
+          (p) => matchesAccount(p.akunBelanja) && normalizeHeader(p.uraian) === normUraian,
+        )
+      : [];
+  const paguAccountMatches =
+    unitPaguMatches.length > 0 ? unitPaguMatches : crossUnitPaguMatches;
+  const matchedUnitIds = new Set(
+    unitPaguMatches.length > 0
+      ? [unitId]
+      : crossUnitPaguMatches.length > 0
+        ? crossUnitPaguMatches.map((p) => p.unitId)
+        : [unitId],
+  );
+
   const allAccountMatches = yearRencana.filter((r) => matchesAccount(r.akunBelanja));
   const pokBaselineMatches = allAccountMatches.filter(
     (r) => r.rencanaId.startsWith('RNC-POK-') || !r.bulan,
@@ -506,7 +522,7 @@ function lookupExistingPaguForAccount(params: {
     .filter(
       (rev) =>
         Number(rev.tahun) === tahun &&
-        rev.unitId === unitId &&
+        matchedUnitIds.has(rev.unitId) &&
         matchesAccount(rev.akunBelanja) &&
         (!normUraian || !rev.uraian || normalizeHeader(rev.uraian) === normUraian),
     )
@@ -688,12 +704,21 @@ function buildFinalRow(params: {
       paguAwal = parsedPaguAwal ?? 0;
       paguRevisi = parsedPaguRevisi ?? 0;
       delta = paguRevisi - paguAwal;
-      statusNote =
-        delta === 0
-          ? 'Tidak ada selisih (Pagu tetap)'
-          : delta > 0
-            ? 'Selisih dari kolom Pagu Awal & Pagu Revisi (+)'
-            : 'Selisih dari kolom Pagu Awal & Pagu Revisi (−)';
+      if (options.preserveAllPositiveAccounts) {
+        statusNote =
+          delta === 0
+            ? 'Menggantikan Pagu Awal per akun (nilai tetap)'
+            : delta > 0
+              ? 'Menggantikan Pagu Awal per akun (+selisih)'
+              : 'Menggantikan Pagu Awal per akun (−selisih)';
+      } else {
+        statusNote =
+          delta === 0
+            ? 'Tidak ada selisih (Pagu tetap)'
+            : delta > 0
+              ? 'Selisih dari kolom Pagu Awal & Pagu Revisi (+)'
+              : 'Selisih dari kolom Pagu Awal & Pagu Revisi (−)';
+      }
     } else {
       const targetPagu = parsedPaguRevisi ?? parsedPaguAwal;
       if (targetPagu === null) {
@@ -729,12 +754,26 @@ function buildFinalRow(params: {
       paguAwal = matchedExisting ?? 0;
       paguRevisi = targetPagu;
       delta = paguRevisi - paguAwal;
-      statusNote =
-        matchedExisting !== null
-          ? delta === 0
-            ? 'Sama dengan pagu eksisting (tidak berubah)'
-            : 'Dibandingkan dengan pagu eksisting di sistem'
-          : 'Akun/kegiatan baru (dibandingkan Pagu Awal Rp 0)';
+      if (options.preserveAllPositiveAccounts) {
+        if (paguRevisi <= 0 && delta === 0) {
+          statusNote = 'Pagu Rp 0 (dilewati)';
+        } else if (matchedExisting === null) {
+          statusNote = 'Akun baru FA Detail Revisi (mengisi Daftar Pagu)';
+        } else if (delta === 0) {
+          statusNote = 'Menggantikan Pagu Awal per akun (nilai tetap)';
+        } else if (delta > 0) {
+          statusNote = 'Menggantikan Pagu Awal per akun (+selisih)';
+        } else {
+          statusNote = 'Menggantikan Pagu Awal per akun (−selisih)';
+        }
+      } else {
+        statusNote =
+          matchedExisting !== null
+            ? delta === 0
+              ? 'Sama dengan pagu eksisting (tidak berubah)'
+              : 'Dibandingkan dengan pagu eksisting di sistem'
+            : 'Akun/kegiatan baru (dibandingkan Pagu Awal Rp 0)';
+      }
     }
 
     if (delta < 0) {
@@ -758,7 +797,9 @@ function buildFinalRow(params: {
         : 'Nominal revisi Rp 0 (dilewati)';
   }
 
-  const valid = nominalRevisi > 0;
+  const valid = options.preserveAllPositiveAccounts
+    ? Boolean(uraian) && (paguRevisi > 0 || nominalRevisi > 0)
+    : nominalRevisi > 0;
   return {
     rowNumber,
     selected: valid,

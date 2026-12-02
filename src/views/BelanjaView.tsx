@@ -21,7 +21,7 @@ import {
 import { ModalShell, PaginationControls } from '../components/CommonUI';
 import { MonthlyRealisasiSummary } from '../components/MonthlyRealisasiSummary';
 import { usePintu } from '../context/PintuContext';
-import type { JenisBelanjaKode, JenisRevisiBelanja, RencanaBelanja, RevisiBelanja } from '../types/pintu';
+import type { JenisBelanjaKode, JenisRevisiBelanja, RealisasiBelanja, RencanaBelanja, RevisiBelanja } from '../types/pintu';
 import {
   buildDaftarPaguBelanja,
   buildPaguHistoryList,
@@ -139,6 +139,16 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   const [editUnitTarget, setEditUnitTarget] = useState<RencanaBelanja | null>(null);
   const [editUnitId, setEditUnitId] = useState('UNIT-UMUM');
   const [editUnitSubmitting, setEditUnitSubmitting] = useState(false);
+  const [editingRencanaId, setEditingRencanaId] = useState<string | null>(null);
+  const [editingRealisasiId, setEditingRealisasiId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    kind: 'rencana' | 'realisasi';
+    id: string;
+    title: string;
+    subtitle: string;
+    amount: number;
+  } | null>(null);
+  const [deletingRecord, setDeletingRecord] = useState(false);
 
   // Form Perekaman Pagu Awal & Revisi Pagu via PDF FA Detail 16
   type FaJenisData = 'Pagu Awal' | 'Revisi';
@@ -424,10 +434,10 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   );
 
   useEffect(() => {
-    if (formOpen && mode === 'rencana') {
+    if (formOpen && mode === 'rencana' && !editingRencanaId) {
       setPagu(monthlyPaguInfo.paguTersedia);
     }
-  }, [formOpen, mode, monthlyPaguInfo.paguTersedia]);
+  }, [formOpen, mode, editingRencanaId, monthlyPaguInfo.paguTersedia]);
 
   const revisiSimulation = useMemo(() => {
     const summary = computeJenisBelanjaTriwulanSummary({
@@ -686,6 +696,8 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   };
 
   const handleOpenForm = () => {
+    setEditingRencanaId(null);
+    setEditingRealisasiId(null);
     if (mode === 'rencana') {
       const defaultMonth = new Date().getMonth() + 1;
       setTahun(activeBudgetYear);
@@ -960,23 +972,61 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     }
   };
 
+  const handleOpenEditRencana = (item: RencanaBelanja) => {
+    const itemBulan =
+      item.bulan && item.bulan >= 1 && item.bulan <= 12
+        ? item.bulan
+        : Math.min(12, Math.max(1, ((item.triwulan || 1) - 1) * 3 + 1));
+    setEditingRencanaId(item.rencanaId);
+    setEditingRealisasiId(null);
+    setTahun(item.tahun || activeBudgetYear);
+    setBulanRencana(itemBulan);
+    setTriwulan((item.triwulan || Math.ceil(itemBulan / 3)) as 1 | 2 | 3 | 4);
+    setUnitId(item.unitId || unit2List[0]?.unitId || 'UNIT-UMUM');
+    setJenisBelanja(resolveJenisBelanjaKode(item.akunBelanja, item.jenisBelanja));
+    setAkunBelanja(item.akunBelanja || '');
+    setUraian(item.uraian || '');
+    setSelectedPokRefKey('');
+    setPagu(Number(item.pagu || 0));
+    setTargetRealisasi(Number(item.targetRealisasi || 0));
+    setFormOpen(true);
+  };
+
   const handleSaveRencana = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await performAction('saveRencanaBelanja', {
-        tahun,
-        triwulan: Math.ceil(bulanRencana / 3) as 1 | 2 | 3 | 4,
-        bulan: bulanRencana,
-        unitId,
-        jenisBelanja,
-        akunBelanja,
-        uraian,
-        pagu,
-        targetRealisasi,
-      });
-      notify('success', `Rencana belanja bulan ${formatBulanNama(bulanRencana)} ${tahun} berhasil direkam.`);
+      const computedTw = Math.ceil(bulanRencana / 3) as 1 | 2 | 3 | 4;
+      if (editingRencanaId) {
+        await performAction('updateRencanaBelanja', {
+          rencanaId: editingRencanaId,
+          tahun,
+          triwulan: computedTw,
+          bulan: bulanRencana,
+          unitId,
+          jenisBelanja,
+          akunBelanja,
+          uraian,
+          pagu,
+          targetRealisasi,
+        });
+        notify('success', `Rencana belanja bulan ${formatBulanNama(bulanRencana)} ${tahun} berhasil diperbarui.`);
+      } else {
+        await performAction('saveRencanaBelanja', {
+          tahun,
+          triwulan: computedTw,
+          bulan: bulanRencana,
+          unitId,
+          jenisBelanja,
+          akunBelanja,
+          uraian,
+          pagu,
+          targetRealisasi,
+        });
+        notify('success', `Rencana belanja bulan ${formatBulanNama(bulanRencana)} ${tahun} berhasil direkam.`);
+      }
       setFormOpen(false);
+      setEditingRencanaId(null);
       setUraian('');
       setSelectedPokRefKey('');
     } catch (err) {
@@ -1489,29 +1539,67 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     }
   };
 
+  const handleOpenEditRealisasi = (item: RealisasiBelanja) => {
+    const refRnc = realisasiReferenceOptions.find((r) => r.id === item.rencanaId);
+    const akunText = item.akunBelanja || refRnc?.akunBelanja || '';
+    const kodeJenis = resolveJenisBelanjaKode(akunText, item.jenisBelanja || refRnc?.jenisBelanja);
+    const itemBulan = item.bulan && item.bulan >= 1 && item.bulan <= 12 ? item.bulan : 1;
+    setEditingRealisasiId(item.realisasiId);
+    setEditingRencanaId(null);
+    setRencanaId(item.rencanaId || '');
+    setRealisasiJenisBelanja(formatJenisBelanjaLabel(kodeJenis));
+    setRealisasiAkunBelanja(akunText);
+    setBulan(itemBulan);
+    setRealisasiTriwulan((item.triwulan || Math.ceil(itemBulan / 3)) as 1 | 2 | 3 | 4);
+    setNominalRealisasi(Number(item.nominalRealisasi || 0));
+    setKeterangan(item.keterangan || '');
+    setFormOpen(true);
+  };
+
   const handleSaveRealisasi = async (e: React.FormEvent) => {
     e.preventDefault();
     const rnc = realisasiReferenceOptions.find((r) => r.id === rencanaId);
-    if (!rnc) {
+    const existingRealisasi = editingRealisasiId
+      ? snapshot.realisasiBelanja.find((item) => item.realisasiId === editingRealisasiId)
+      : undefined;
+    if (!rnc && !existingRealisasi) {
       notify('error', 'Pilih Referensi Rencana / Pagu Belanja terlebih dahulu.');
       return;
     }
-    const kodeJenis = resolveJenisBelanjaKode(rnc.akunBelanja, rnc.jenisBelanja);
+    const resolvedAkun = realisasiAkunBelanja || rnc?.akunBelanja || existingRealisasi?.akunBelanja || '';
+    const kodeJenis = resolveJenisBelanjaKode(resolvedAkun, rnc?.jenisBelanja || existingRealisasi?.jenisBelanja);
     setSubmitting(true);
     try {
-      await performAction('saveRealisasiBelanja', {
-        rencanaId: rnc.id,
-        tahun: rnc.tahun || currentYear,
-        triwulan: realisasiTriwulan,
-        bulan,
-        unitId: rnc.unitId || unitId,
-        jenisBelanja: kodeJenis,
-        akunBelanja: realisasiAkunBelanja || rnc.akunBelanja,
-        nominalRealisasi,
-        keterangan,
-      });
-      notify('success', 'Realisasi belanja berhasil dicatat.');
+      if (editingRealisasiId) {
+        await performAction('updateRealisasiBelanja', {
+          realisasiId: editingRealisasiId,
+          rencanaId: rnc?.id || rencanaId || existingRealisasi?.rencanaId || '',
+          tahun: rnc?.tahun || existingRealisasi?.tahun || currentYear,
+          triwulan: realisasiTriwulan,
+          bulan,
+          unitId: rnc?.unitId || existingRealisasi?.unitId || unitId,
+          jenisBelanja: kodeJenis,
+          akunBelanja: resolvedAkun,
+          nominalRealisasi,
+          keterangan,
+        });
+        notify('success', 'Transaksi realisasi belanja berhasil diperbarui.');
+      } else if (rnc) {
+        await performAction('saveRealisasiBelanja', {
+          rencanaId: rnc.id,
+          tahun: rnc.tahun || currentYear,
+          triwulan: realisasiTriwulan,
+          bulan,
+          unitId: rnc.unitId || unitId,
+          jenisBelanja: kodeJenis,
+          akunBelanja: resolvedAkun,
+          nominalRealisasi,
+          keterangan,
+        });
+        notify('success', 'Realisasi belanja berhasil dicatat.');
+      }
       setFormOpen(false);
+      setEditingRealisasiId(null);
       setRencanaId('');
       setRealisasiJenisBelanja('');
       setRealisasiAkunBelanja('');
@@ -1521,6 +1609,25 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       notify('error', err instanceof Error ? err.message : 'Gagal menyimpan realisasi.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleConfirmDeleteRecord = async () => {
+    if (!deleteTarget) return;
+    setDeletingRecord(true);
+    try {
+      if (deleteTarget.kind === 'rencana') {
+        await performAction('deleteRencanaBelanja', { rencanaId: deleteTarget.id });
+        notify('success', 'Rencana belanja berhasil dihapus.');
+      } else {
+        await performAction('deleteRealisasiBelanja', { realisasiId: deleteTarget.id });
+        notify('success', 'Transaksi realisasi belanja berhasil dihapus.');
+      }
+      setDeleteTarget(null);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menghapus data belanja.');
+    } finally {
+      setDeletingRecord(false);
     }
   };
 
@@ -2028,16 +2135,46 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                           </p>
                         </div>
                       </div>
-                      {canEditRencanaUnit && (
-                        <div className="mt-2.5 flex justify-end border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditRencanaUnit(r)}
-                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                            Edit Unit Kerja
-                          </button>
+                      {(canManageRencana || canEditRencanaUnit) && (
+                        <div className="mt-2.5 flex flex-wrap justify-end gap-1.5 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
+                          {canEditRencanaUnit && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditRencanaUnit(r)}
+                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                            >
+                              <Building2 className="h-3.5 w-3.5" />
+                              Edit Unit
+                            </button>
+                          )}
+                          {canManageRencana && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditRencana(r)}
+                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                                Ubah
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    kind: 'rencana',
+                                    id: r.rencanaId,
+                                    title: r.akunBelanja || r.uraian || r.rencanaId,
+                                    subtitle: `${r.tahun} · ${periodeLabel} · ${unit?.namaUnit || r.unitId}${r.uraian ? ` · ${r.uraian}` : ''}`,
+                                    amount: r.targetRealisasi || r.pagu,
+                                  })
+                                }
+                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-800/70 dark:bg-[#0C1E3A] dark:text-rose-400 dark:hover:bg-rose-950/40"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Hapus
+                              </button>
+                            </>
+                          )}
                         </div>
                       )}
                     </div>
@@ -2055,13 +2192,18 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                     <th className="py-2.5 pr-4 font-medium">Jenis / Akun &amp; Uraian</th>
                     <th className="py-2.5 pr-4 text-right font-medium">Pagu</th>
                     <th className="py-2.5 text-right font-medium">Target Realisasi</th>
-                    {canEditRencanaUnit && <th className="py-2.5 pl-4 text-right font-medium">Aksi</th>}
+                    {(canManageRencana || canEditRencanaUnit) && (
+                      <th className="py-2.5 pl-4 text-right font-medium">Aksi</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
                   {pagedRencana.rows.length === 0 ? (
                     <tr>
-                      <td colSpan={canEditRencanaUnit ? 6 : 5} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                      <td
+                        colSpan={canManageRencana || canEditRencanaUnit ? 6 : 5}
+                        className="py-8 text-center text-slate-500 dark:text-slate-400"
+                      >
                         Belum ada data rencana belanja untuk {filterPeriodeLabel}.
                       </td>
                     </tr>
@@ -2070,10 +2212,13 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                       const unit = snapshot.unitKerja.find((u) => u.unitId === r.unitId);
                       const jenisKode = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
                       const bulanLabel = r.bulan ? formatBulanNama(r.bulan) : '';
+                      const periodeLabel = bulanLabel
+                        ? `${bulanLabel} (TW ${r.triwulan})`
+                        : `TW ${r.triwulan}${r.rencanaId.startsWith('RNC-POK-') ? ' (POK)' : ''}`;
                       return (
                         <tr key={r.rencanaId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                           <td className="font-mono-tabular py-3 pr-4 font-semibold text-slate-900 dark:text-white">
-                            {r.tahun} · {bulanLabel ? `${bulanLabel} (TW ${r.triwulan})` : `TW ${r.triwulan}${r.rencanaId.startsWith('RNC-POK-') ? ' (POK)' : ''}`}
+                            {r.tahun} · {periodeLabel}
                           </td>
                           <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">{unit?.namaUnit || r.unitId}</td>
                           <td className="py-3 pr-4">
@@ -2089,17 +2234,51 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                           <td className="font-mono-tabular py-3 text-right font-semibold text-pintu-ink dark:text-pintu-accent-dark">
                             {formatRupiah(r.targetRealisasi)}
                           </td>
-                          {canEditRencanaUnit && (
+                          {(canManageRencana || canEditRencanaUnit) && (
                             <td className="py-3 pl-4 text-right">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditRencanaUnit(r)}
-                                title="Edit unit kerja rencana belanja"
-                                className="inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
-                              >
-                                <Edit3 className="h-3 w-3" />
-                                Edit Unit
-                              </button>
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                {canEditRencanaUnit && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditRencanaUnit(r)}
+                                    title="Edit unit kerja rencana belanja"
+                                    className="inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                                  >
+                                    <Building2 className="h-3 w-3" />
+                                    Edit Unit
+                                  </button>
+                                )}
+                                {canManageRencana && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenEditRencana(r)}
+                                      title="Ubah rencana belanja"
+                                      className="inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                                    >
+                                      <Edit3 className="h-3 w-3" />
+                                      Ubah
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDeleteTarget({
+                                          kind: 'rencana',
+                                          id: r.rencanaId,
+                                          title: r.akunBelanja || r.uraian || r.rencanaId,
+                                          subtitle: `${r.tahun} · ${periodeLabel} · ${unit?.namaUnit || r.unitId}${r.uraian ? ` · ${r.uraian}` : ''}`,
+                                          amount: r.targetRealisasi || r.pagu,
+                                        })
+                                      }
+                                      title="Hapus rencana belanja"
+                                      className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-rose-600 hover:bg-rose-50 dark:border-rose-800/70 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                      Hapus
+                                    </button>
+                                  </>
+                                )}
+                              </div>
                             </td>
                           )}
                         </tr>
@@ -3022,6 +3201,34 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                         {r.keterangan}
                       </p>
                     )}
+                    {canManageKeuangan && (
+                      <div className="mt-2.5 flex flex-wrap justify-end gap-1.5 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditRealisasi(r)}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                          Ubah
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTarget({
+                              kind: 'realisasi',
+                              id: r.realisasiId,
+                              title: akunText,
+                              subtitle: `${r.tahun} · ${formatBulanNama(r.bulan) || `Bulan ${r.bulan}`} (TW ${r.triwulan}) · ${unit?.namaUnit || r.unitId}${r.keterangan ? ` · ${r.keterangan}` : ''}`,
+                              amount: r.nominalRealisasi,
+                            })
+                          }
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-800/70 dark:bg-[#0C1E3A] dark:text-rose-400 dark:hover:bg-rose-950/40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Hapus
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })
@@ -3037,12 +3244,16 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                   <th className="py-2.5 pr-4 font-medium">Jenis &amp; Akun Belanja</th>
                   <th className="py-2.5 pr-4 font-medium">Keterangan</th>
                   <th className="py-2.5 text-right font-medium">Nominal Realisasi</th>
+                  {canManageKeuangan && <th className="py-2.5 pl-4 text-right font-medium">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
                 {pagedRealisasi.rows.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                    <td
+                      colSpan={canManageKeuangan ? 6 : 5}
+                      className="py-8 text-center text-slate-500 dark:text-slate-400"
+                    >
                       Belum ada catatan transaksi realisasi untuk {filterPeriodeLabel}.
                     </td>
                   </tr>
@@ -3071,6 +3282,38 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                         <td className="font-mono-tabular py-3 text-right font-semibold text-emerald-700 dark:text-emerald-400">
                           {formatRupiah(r.nominalRealisasi)}
                         </td>
+                        {canManageKeuangan && (
+                          <td className="py-3 pl-4 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditRealisasi(r)}
+                                title="Ubah transaksi realisasi"
+                                className="inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                              >
+                                <Edit3 className="h-3 w-3" />
+                                Ubah
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    kind: 'realisasi',
+                                    id: r.realisasiId,
+                                    title: akunText,
+                                    subtitle: `${r.tahun} · ${formatBulanNama(r.bulan) || `Bulan ${r.bulan}`} (TW ${r.triwulan}) · ${unit?.namaUnit || r.unitId}${r.keterangan ? ` · ${r.keterangan}` : ''}`,
+                                    amount: r.nominalRealisasi,
+                                  })
+                                }
+                                title="Hapus transaksi realisasi"
+                                className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-rose-600 hover:bg-rose-50 dark:border-rose-800/70 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                Hapus
+                              </button>
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     );
                   })
@@ -3089,13 +3332,21 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
 
       <ModalShell
         open={formOpen}
-        onClose={() => setFormOpen(false)}
+        onClose={() => {
+          setFormOpen(false);
+          setEditingRencanaId(null);
+          setEditingRealisasiId(null);
+        }}
         title={
           mode === 'rencana'
-            ? 'Rekam Rencana Belanja Bulanan'
+            ? editingRencanaId
+              ? 'Ubah Rencana Belanja Bulanan'
+              : 'Rekam Rencana Belanja Bulanan'
             : mode === 'revisi'
               ? 'Rekam Revisi Anggaran Manual (+/-)'
-              : 'Rekam Realisasi Belanja'
+              : editingRealisasiId
+                ? 'Ubah Realisasi Belanja'
+                : 'Rekam Realisasi Belanja'
         }
         maxWidthClass="max-w-lg"
       >
@@ -3274,7 +3525,10 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
             <div className="flex justify-end gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
               <button
                 type="button"
-                onClick={() => setFormOpen(false)}
+                onClick={() => {
+                  setFormOpen(false);
+                  setEditingRencanaId(null);
+                }}
                 className="rounded-lg border border-[#E5EAF1] px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 Batal
@@ -3284,7 +3538,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                 disabled={submitting}
                 className="rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50"
               >
-                Simpan Rencana
+                {submitting ? 'Menyimpan...' : editingRencanaId ? 'Simpan Perubahan' : 'Simpan Rencana'}
               </button>
             </div>
           </form>
@@ -3535,6 +3789,9 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                 className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               >
                 <option value="">-- Pilih Uraian Kegiatan / Output --</option>
+                {rencanaId && !realisasiReferenceOptions.some((r) => r.id === rencanaId) && (
+                  <option value={rencanaId}>{realisasiAkunBelanja || rencanaId} (Referensi tersimpan)</option>
+                )}
                 {realisasiReferenceOptions.map((r) => {
                   const unitCode = snapshot.unitKerja.find((u) => u.unitId === r.unitId)?.kodeUnit || r.unitId;
                   return (
@@ -3628,7 +3885,10 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
             <div className="flex justify-end gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
               <button
                 type="button"
-                onClick={() => setFormOpen(false)}
+                onClick={() => {
+                  setFormOpen(false);
+                  setEditingRealisasiId(null);
+                }}
                 className="rounded-lg border border-[#E5EAF1] px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 Batal
@@ -3638,7 +3898,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                 disabled={submitting}
                 className="rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50"
               >
-                Simpan Realisasi
+                {submitting ? 'Menyimpan...' : editingRealisasiId ? 'Simpan Perubahan' : 'Simpan Realisasi'}
               </button>
             </div>
           </form>
@@ -4226,6 +4486,50 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               </button>
             </div>
           </form>
+        )}
+      </ModalShell>
+
+      <ModalShell
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deletingRecord) setDeleteTarget(null);
+        }}
+        title={
+          deleteTarget?.kind === 'rencana'
+            ? 'Konfirmasi Hapus Rencana Belanja'
+            : 'Konfirmasi Hapus Realisasi Belanja'
+        }
+        subtitle="Data yang dihapus tidak dapat dikembalikan."
+        maxWidthClass="max-w-md"
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <div className="space-y-1.5 rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 text-xs dark:border-rose-800/60 dark:bg-rose-950/30">
+              <p className="font-semibold text-slate-900 dark:text-white">{deleteTarget.title}</p>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300">{deleteTarget.subtitle}</p>
+              <p className="font-mono-tabular text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                Nominal: {formatRupiah(deleteTarget.amount)}
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
+              <button
+                type="button"
+                disabled={deletingRecord}
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg border border-[#E5EAF1] px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingRecord}
+                onClick={() => void handleConfirmDeleteRecord()}
+                className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {deletingRecord ? 'Menghapus...' : 'Ya, Hapus Data'}
+              </button>
+            </div>
+          </div>
         )}
       </ModalShell>
     </div>

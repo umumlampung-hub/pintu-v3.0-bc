@@ -187,8 +187,30 @@ export function isFaDetailRencanaRecord(
   return paguDokumen.some((d) => String(d.dokumenId || '').trim() === batchId);
 }
 
+export function isFaDetailRevisiRecord(
+  rev: Pick<RevisiBelanja, 'revisiId' | 'sourceType' | 'batchId' | 'pagu'>,
+  paguDokumen: PaguDokumenRecord[] = [],
+): boolean {
+  if (rev.sourceType === 'fa-detail-16') return true;
+  if (String(rev.revisiId || '').startsWith('REV-FA-')) return true;
+  const hasNumericPagu =
+    rev.pagu !== undefined &&
+    rev.pagu !== null &&
+    String(rev.pagu).trim() !== '' &&
+    Number.isFinite(Number(rev.pagu));
+  if (hasNumericPagu && rev.batchId) {
+    return paguDokumen.some(
+      (d) =>
+        String(d.dokumenId || '').trim() === String(rev.batchId || '').trim() &&
+        d.jenisData === 'Revisi',
+    );
+  }
+  return false;
+}
+
 interface MergedPaguBelanjaItem extends PaguBelanjaItem {
   legacyRencanaId?: string;
+  legacyRevisiId?: string;
 }
 
 export function splitMonthlyRencanaAndLegacyPagu(
@@ -224,6 +246,51 @@ export function splitMonthlyRencanaAndLegacyPagu(
     }
   }
   return { monthlyRencana, legacyFaPagu };
+}
+
+export function splitRevisiDeltaAndFaSnapshots(
+  revisiBelanja: RevisiBelanja[] = [],
+  paguDokumen: PaguDokumenRecord[] = [],
+): {
+  deltaRevisi: RevisiBelanja[];
+  faRevisiSnapshots: MergedPaguBelanjaItem[];
+} {
+  const deltaRevisi: RevisiBelanja[] = [];
+  const faRevisiSnapshots: MergedPaguBelanjaItem[] = [];
+
+  for (const rev of revisiBelanja) {
+    if (isFaDetailRevisiRecord(rev, paguDokumen)) {
+      const hasNumericPagu =
+        rev.pagu !== undefined &&
+        rev.pagu !== null &&
+        String(rev.pagu).trim() !== '' &&
+        Number.isFinite(Number(rev.pagu));
+      const paguVal = hasNumericPagu
+        ? Math.max(0, Number(rev.pagu) || 0)
+        : Math.max(0, Number(rev.nominalRevisi) || 0);
+      faRevisiSnapshots.push({
+        paguId: rev.revisiId,
+        legacyRevisiId: rev.revisiId,
+        tahun: rev.tahun,
+        triwulan: rev.triwulan,
+        bulan: rev.bulan,
+        unitId: rev.unitId,
+        jenisBelanja: rev.jenisBelanja,
+        akunBelanja: rev.akunBelanja,
+        uraian: rev.uraian || rev.akunBelanja || '-',
+        pagu: paguVal,
+        tanggalDokumen: rev.tanggalRevisi,
+        nomorDokumen: rev.nomorDokumen,
+        batchId: rev.batchId,
+        sourceType: 'fa-detail-16',
+        updatedAt: rev.createdAt,
+      });
+    } else {
+      deltaRevisi.push(rev);
+    }
+  }
+
+  return { deltaRevisi, faRevisiSnapshots };
 }
 
 function mergePaguBelanjaSources(
@@ -396,43 +463,59 @@ export function buildPaguHistoryList(params: {
     else legacyRevGroups.set(key, [rev]);
   }
 
-  const legacyRevItems: PaguDokumenDisplayItem[] = [];
+  const legacyRevItems: Array<{ item: PaguDokumenDisplayItem; snapshotTotal: number | null }> = [];
   for (const [legacyKey, group] of legacyRevGroups.entries()) {
     const first = group[0];
     const yr = Number(first.tahun) || new Date().getFullYear();
     const bln = resolveRevisiBulan(first);
     const netRevisi = group.reduce((sum, rev) => sum + getSignedRevisiNominal(rev), 0);
     const firstBatchId = String(first.batchId || '').trim();
+    const isFaSnapshotGroup = group.every((g) => isFaDetailRevisiRecord(g, paguDokumen));
+    const snapshotTotal = isFaSnapshotGroup
+      ? group.reduce(
+          (sum, rev) =>
+            sum +
+            (rev.pagu !== undefined && String(rev.pagu).trim() !== ''
+              ? Number(rev.pagu) || 0
+              : Number(rev.nominalRevisi) || 0),
+          0,
+        )
+      : null;
     legacyRevItems.push({
-      dokumenId: firstBatchId || `LEGACY-REV-${yr}-${stableShortHash(legacyKey)}`,
-      tahun: yr,
-      bulan: bln,
-      tanggal: first.tanggalRevisi || `${yr}-01-01`,
-      nomorDokumen: first.nomorDokumen || '-',
-      jenisData: 'Revisi',
-      jenisRevisi: first.kategoriRevisi || first.jenisRevisi || 'Revisi',
-      revisiKe: first.revisiKe && Number(first.revisiKe) > 0 ? Number(first.revisiKe) : undefined,
-      paguTotal: 0,
-      netRevisi,
-      jumlahAkun: group.length,
-      createdBy: first.createdBy,
-      createdAt: first.createdAt || `${first.tanggalRevisi || yr + '-01-01'}T00:00:00.000Z`,
-      isPersisted: false,
-      legacyKey,
-      paguIds: firstBatchId ? paguIdsByBatch.get(firstBatchId) || [] : [],
-      rencanaIds: firstBatchId ? rencanaIdsByBatch.get(firstBatchId) || [] : [],
-      revisiIds: group.map((g) => g.revisiId).filter(Boolean),
+      snapshotTotal,
+      item: {
+        dokumenId: firstBatchId || `LEGACY-REV-${yr}-${stableShortHash(legacyKey)}`,
+        tahun: yr,
+        bulan: bln,
+        tanggal: first.tanggalRevisi || `${yr}-01-01`,
+        nomorDokumen: first.nomorDokumen || '-',
+        jenisData: 'Revisi',
+        jenisRevisi: first.kategoriRevisi || first.jenisRevisi || 'Revisi',
+        revisiKe: first.revisiKe && Number(first.revisiKe) > 0 ? Number(first.revisiKe) : undefined,
+        paguTotal: snapshotTotal ?? 0,
+        netRevisi,
+        jumlahAkun: group.length,
+        createdBy: first.createdBy,
+        createdAt: first.createdAt || `${first.tanggalRevisi || yr + '-01-01'}T00:00:00.000Z`,
+        isPersisted: false,
+        legacyKey,
+        paguIds: firstBatchId ? paguIdsByBatch.get(firstBatchId) || [] : [],
+        rencanaIds: firstBatchId ? rencanaIdsByBatch.get(firstBatchId) || [] : [],
+        revisiIds: group.map((g) => g.revisiId).filter(Boolean),
+      },
     });
   }
 
-  legacyRevItems.sort(comparePaguDocsChronological);
+  legacyRevItems.sort((a, b) => comparePaguDocsChronological(a.item, b.item));
   const runningYearNet = new Map<number, number>();
-  for (const item of legacyRevItems) {
+  for (const { item, snapshotTotal } of legacyRevItems) {
     const prevNet = runningYearNet.get(item.tahun) || 0;
     const nextNet = prevNet + (item.netRevisi || 0);
     runningYearNet.set(item.tahun, nextNet);
-    const baseAwal = awalTotalByYear.get(item.tahun) || 0;
-    item.paguTotal = Math.max(0, baseAwal + nextNet);
+    if (snapshotTotal === null) {
+      const baseAwal = awalTotalByYear.get(item.tahun) || 0;
+      item.paguTotal = Math.max(0, baseAwal + nextNet);
+    }
     items.push(item);
   }
 
@@ -463,7 +546,8 @@ export function resolveActiveBudgetSlice(params: {
   } = params;
   const targetYear = Number(tahun);
   const { monthlyRencana, legacyFaPagu } = splitMonthlyRencanaAndLegacyPagu(rencanaBelanja, paguDokumen);
-  const allPagu = mergePaguBelanjaSources(paguBelanja, legacyFaPagu);
+  const { deltaRevisi, faRevisiSnapshots } = splitRevisiDeltaAndFaSnapshots(revisiBelanja, paguDokumen);
+  const allPagu = mergePaguBelanjaSources(paguBelanja, [...legacyFaPagu, ...faRevisiSnapshots]);
 
   const yearDocs = buildPaguHistoryList({
     paguDokumen,
@@ -475,7 +559,7 @@ export function resolveActiveBudgetSlice(params: {
     .sort(comparePaguDocsChronological);
 
   if (yearDocs.length === 0) {
-    return { rencanaBelanja: monthlyRencana, paguBelanja: allPagu, revisiBelanja, activeDoc: null };
+    return { rencanaBelanja: monthlyRencana, paguBelanja: allPagu, revisiBelanja: deltaRevisi, activeDoc: null };
   }
 
   const activeDocId = defaultPaguByYear?.[String(targetYear)];
@@ -512,10 +596,10 @@ export function resolveActiveBudgetSlice(params: {
       return false;
     }
     const key = itemBatch ? `BATCH::${itemBatch}` : makeLegacyAwalKey(item);
-    return key === doc.legacyKey;
+    return key === doc.legacyKey || (Boolean(doc.legacyKey) && key === doc.legacyKey);
   };
 
-  // Jika dokumen target (baik Pagu Awal maupun FA Detail Revisi) memiliki snapshot per akun di PaguBelanja,
+  // Jika dokumen target memiliki snapshot per akun (Pagu Awal di PaguBelanja atau FA Detail Revisi di RevisiBelanja),
   // gunakan nilai pagu dokumen tersebut secara langsung (menggantikan Pagu Awal per akun, tanpa +/- delta).
   const targetSnapshotPagu = allPagu.filter(
     (p) => Number(p.tahun) === targetYear && matchesDocPagu(targetDoc, p),
@@ -531,7 +615,7 @@ export function resolveActiveBudgetSlice(params: {
       if (!r.rencanaId.startsWith('RNC-POK-')) return true;
       return targetDoc.jenisData === 'Pagu Awal' && matchesDocPagu(targetDoc, r);
     });
-    const filteredRevisi = revisiBelanja.filter((rev) => Number(rev.tahun) !== targetYear);
+    const filteredRevisi = deltaRevisi.filter((rev) => Number(rev.tahun) !== targetYear);
     return {
       rencanaBelanja: filteredRencana,
       paguBelanja: filteredPagu,
@@ -540,8 +624,8 @@ export function resolveActiveBudgetSlice(params: {
     };
   }
 
-  // Fallback untuk dokumen revisi berbasis delta/manual (tanpa snapshot PaguBelanja tersendiri):
-  // cari baseline snapshot terdekat sebelumnya (FA Detail Revisi atau Pagu Awal) + akumulasi revisi setelahnya.
+  // Fallback untuk dokumen revisi berbasis delta/manual (tanpa snapshot FA Detail tersendiri):
+  // cari baseline snapshot terdekat sebelumnya (FA Detail Revisi atau Pagu Awal) + akumulasi revisi delta setelahnya.
   let baseSnapshotIdx = -1;
   for (let i = effectiveIdx; i >= 0; i--) {
     const docCandidate = yearDocs[i];
@@ -571,7 +655,7 @@ export function resolveActiveBudgetSlice(params: {
 
   let filteredRevisi: RevisiBelanja[];
   if (targetDoc.jenisData === 'Pagu Awal') {
-    filteredRevisi = revisiBelanja.filter((rev) => Number(rev.tahun) !== targetYear);
+    filteredRevisi = deltaRevisi.filter((rev) => Number(rev.tahun) !== targetYear);
   } else {
     const startIdx = baseSnapshotIdx !== -1 && baseSnapshotIdx < effectiveIdx ? baseSnapshotIdx + 1 : 0;
     const activeRevDocs = yearDocs
@@ -584,7 +668,7 @@ export function resolveActiveBudgetSlice(params: {
       activeRevDocs.filter((d) => !d.isPersisted && d.legacyKey).map((d) => d.legacyKey as string),
     );
 
-    filteredRevisi = revisiBelanja.filter((rev) => {
+    filteredRevisi = deltaRevisi.filter((rev) => {
       if (Number(rev.tahun) !== targetYear) return true;
       if (rev.batchId && allowedBatchIds.has(rev.batchId)) return true;
       if (!rev.batchId || !paguDokumen.some((d) => d.dokumenId === rev.batchId)) {
@@ -690,6 +774,15 @@ export function computeJenisBelanjaTriwulanSummary(params: {
   for (const p of rawPagu) {
     if (!refById.has(p.paguId)) {
       refById.set(p.paguId, p);
+    }
+  }
+  for (const rev of rawRevisi) {
+    if (rev.revisiId && !refById.has(rev.revisiId)) {
+      refById.set(rev.revisiId, {
+        akunBelanja: rev.akunBelanja,
+        jenisBelanja: rev.jenisBelanja,
+        uraian: rev.uraian || rev.akunBelanja || '',
+      });
     }
   }
 
@@ -1040,6 +1133,7 @@ export function buildDaftarPaguBelanja(params: {
     pagu: number;
     paguId?: string;
     rencanaId?: string;
+    revisiId?: string;
   }) => {
     const jenis = resolveJenisBelanjaKode(row.akunBelanja, row.jenisBelanja);
     const akunKode = extractAkunCodeForMatch(row.akunBelanja);
@@ -1053,6 +1147,9 @@ export function buildDaftarPaguBelanja(params: {
       }
       if (row.rencanaId && !existing.rencanaIds.includes(row.rencanaId)) {
         existing.rencanaIds.push(row.rencanaId);
+      }
+      if (row.revisiId && !existing.revisiIds.includes(row.revisiId)) {
+        existing.revisiIds.push(row.revisiId);
       }
     } else {
       rowMap.set(key, {
@@ -1069,7 +1166,7 @@ export function buildDaftarPaguBelanja(params: {
         pagu: Number(row.pagu) || 0,
         paguIds: row.paguId ? [row.paguId] : [],
         rencanaIds: row.rencanaId ? [row.rencanaId] : [],
-        revisiIds: [],
+        revisiIds: row.revisiId ? [row.revisiId] : [],
       });
     }
   };
@@ -1081,8 +1178,9 @@ export function buildDaftarPaguBelanja(params: {
       akunBelanja: p.akunBelanja,
       uraian: p.uraian,
       pagu: p.pagu,
-      paguId: p.legacyRencanaId ? undefined : p.paguId,
+      paguId: p.legacyRencanaId || p.legacyRevisiId ? undefined : p.paguId,
       rencanaId: p.legacyRencanaId,
+      revisiId: p.legacyRevisiId,
     });
   }
 
@@ -1224,6 +1322,15 @@ export function computeMonthlyEffectivePagu(params: {
   for (const p of rawPagu) {
     if (!refById.has(p.paguId)) {
       refById.set(p.paguId, p);
+    }
+  }
+  for (const rev of rawRevisi) {
+    if (rev.revisiId && !refById.has(rev.revisiId)) {
+      refById.set(rev.revisiId, {
+        akunBelanja: rev.akunBelanja,
+        jenisBelanja: rev.jenisBelanja,
+        uraian: rev.uraian || rev.akunBelanja || '',
+      });
     }
   }
 
@@ -1409,6 +1516,15 @@ export function computeMonthlyBudgetReport(params: {
   for (const p of rawPagu) {
     if (!refById.has(p.paguId)) {
       refById.set(p.paguId, p);
+    }
+  }
+  for (const rev of rawRevisi) {
+    if (rev.revisiId && !refById.has(rev.revisiId)) {
+      refById.set(rev.revisiId, {
+        akunBelanja: rev.akunBelanja,
+        jenisBelanja: rev.jenisBelanja,
+        uraian: rev.uraian || rev.akunBelanja || '',
+      });
     }
   }
 

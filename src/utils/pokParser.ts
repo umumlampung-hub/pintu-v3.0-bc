@@ -58,6 +58,8 @@ export interface PokParseResult {
   detectedColumns: PokColumnMapping;
   detectedMeta?: string;
   detectedTahun?: number;
+  detectedBulan?: number;
+  detectedNomorSpDipa?: string;
   rows: ParsedPokRow[];
 }
 
@@ -438,8 +440,17 @@ function lookupExistingPaguForAccount(params: {
     return normalizeHeader(itemAkun) === normAkunFull;
   };
 
-  const tw1Matches = yearRencana.filter((r) => Number(r.triwulan) === 1 && matchesAccount(r.akunBelanja));
-  const candidates = tw1Matches.length > 0 ? tw1Matches : yearRencana.filter((r) => matchesAccount(r.akunBelanja));
+  const allAccountMatches = yearRencana.filter((r) => matchesAccount(r.akunBelanja));
+  const pokBaselineMatches = allAccountMatches.filter(
+    (r) => r.rencanaId.startsWith('RNC-POK-') || !r.bulan,
+  );
+  const tw1Matches = allAccountMatches.filter((r) => Number(r.triwulan) === 1);
+  const candidates =
+    pokBaselineMatches.length > 0
+      ? pokBaselineMatches
+      : tw1Matches.length > 0
+        ? tw1Matches
+        : allAccountMatches;
 
   if (candidates.length === 0) return null;
 
@@ -452,7 +463,11 @@ function lookupExistingPaguForAccount(params: {
     return null;
   }
 
-  const matchedRows = exactUraian.length > 0 ? exactUraian : candidates;
+  let matchedRows = exactUraian.length > 0 ? exactUraian : candidates;
+  if (pokBaselineMatches.length > 0 && matchedRows.length > 1) {
+    const minTw = Math.min(...matchedRows.map((r) => Math.max(1, Math.min(4, Number(r.triwulan) || 1))));
+    matchedRows = matchedRows.filter((r) => Math.max(1, Math.min(4, Number(r.triwulan) || 1)) === minTw);
+  }
   const basePagu = matchedRows.reduce((sum, r) => sum + (Number(r.pagu) || 0), 0);
 
   const priorRevNet = existingRevisi
@@ -757,6 +772,8 @@ export async function parsePokPdf(
 
   let detectedMeta = '';
   let detectedTahun: number | undefined;
+  let detectedBulan: number | undefined;
+  let detectedNomorSpDipa: string | undefined;
   let paguColMinX = 335;
   let paguColMaxX = 425;
   let uraianMaxX = 335;
@@ -777,6 +794,23 @@ export async function parsePokPdf(
   const fallbackUnit = options.unitKerja.find((u) => u.unitId === options.defaultUnitId);
   const unitLabel = fallbackUnit?.kodeUnit || fallbackUnit?.namaUnit || options.defaultUnitId;
 
+  const MONTH_MAP: Record<string, number> = {
+    januari: 1,
+    februari: 2,
+    pebruari: 2,
+    maret: 3,
+    april: 4,
+    mei: 5,
+    juni: 6,
+    juli: 7,
+    agustus: 8,
+    september: 9,
+    oktober: 10,
+    november: 11,
+    nopember: 11,
+    desember: 12,
+  };
+
   for (let p = 1; p <= doc.numPages; p++) {
     const page = await doc.getPage(p);
     const vp = page.getViewport({ scale: 1 });
@@ -795,7 +829,7 @@ export async function parsePokPdf(
     }
 
     if (p === 1) {
-      const topTokens = tokens.filter((t) => t.y < 140).sort((a, b) => a.y - b.y || a.x - b.x);
+      const topTokens = tokens.filter((t) => t.y < 155).sort((a, b) => a.y - b.y || a.x - b.x);
       const fullTopText = topTokens.map((t) => t.str).join(' ');
       const taMatch = fullTopText.match(/\bTA\s*(20\d{2})\b/i);
       if (taMatch) {
@@ -809,7 +843,22 @@ export async function parsePokPdf(
             .join(' ')
         : '';
       const satkerMatch = satkerLineText.match(/Satuan Kerja\s*:\s*(.+?)(?:\s+Hal\s+\d|$)/i);
-      const periodeMatch = fullTopText.match(/Periode\s+[A-Za-z]+\s+20\d{2}/i);
+      const periodeMatch = fullTopText.match(/Periode\s+([A-Za-z]+)\s+(20\d{2})/i);
+      if (periodeMatch) {
+        const monthKey = periodeMatch[1].toLowerCase();
+        if (MONTH_MAP[monthKey]) {
+          detectedBulan = MONTH_MAP[monthKey];
+        }
+        if (!detectedTahun) {
+          detectedTahun = Number(periodeMatch[2]);
+        }
+      }
+      const spDipaMatch = fullTopText.match(
+        /\b(SP\s*DIPA[-\s.:]*[0-9]{3}\.[0-9]{2}\.[0-9]\.[0-9]{6}\/\d{4}(?:\s*(?:Rev\.?|Revisi)\s*[0-9]+)?)/i,
+      );
+      if (spDipaMatch) {
+        detectedNomorSpDipa = normalizeText(spDipaMatch[1]);
+      }
       const metaParts = [
         satkerMatch ? `Satker ${normalizeText(satkerMatch[1])}` : '',
         periodeMatch ? normalizeText(periodeMatch[0]) : '',
@@ -943,8 +992,20 @@ export async function parsePokPdf(
     },
     detectedMeta: detectedMeta || undefined,
     detectedTahun,
+    detectedBulan,
+    detectedNomorSpDipa,
     rows,
   };
+}
+
+export async function parseFaDetail16Pdf(
+  buffer: ArrayBuffer,
+  options: PokParseOptions,
+): Promise<PokParseResult> {
+  if (!options.fileName.toLowerCase().endsWith('.pdf')) {
+    throw new Error('File harus berformat PDF FA Detail 16 (.pdf).');
+  }
+  return parsePokPdf(buffer, options);
 }
 
 export async function parsePokFile(

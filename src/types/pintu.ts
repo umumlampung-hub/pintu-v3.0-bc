@@ -260,6 +260,8 @@ export interface RencanaBelanja {
   uraian: string;
   pagu: number;
   targetRealisasi: number;
+  tanggalDokumen?: string; // YYYY-MM-DD
+  nomorDokumen?: string; // Nomor SP DIPA
   updatedAt: string;
 }
 
@@ -284,6 +286,7 @@ export interface RevisiBelanja {
   revisiId: string;
   tahun: number;
   triwulan: 1 | 2 | 3 | 4;
+  bulan?: number; // 1-12
   tanggalRevisi: string; // YYYY-MM-DD
   unitId: string;
   jenisBelanja: JenisBelanjaKode | string;
@@ -291,6 +294,8 @@ export interface RevisiBelanja {
   uraian?: string;
   jenisRevisi: JenisRevisiBelanja;
   nominalRevisi: number; // nilai absolut positif; bertanda (+) untuk Penambahan, (-) untuk Pengurangan
+  revisiKe?: number;
+  kategoriRevisi?: string; // e.g., Revisi DIPA, Revisi POK, Penambahan, Pengurangan, Pergeseran
   nomorDokumen?: string;
   keterangan: string;
   createdBy: string;

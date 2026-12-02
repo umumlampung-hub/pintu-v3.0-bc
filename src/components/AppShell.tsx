@@ -364,7 +364,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     }`}
                   >
                     <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">Rekam Revisi Belanja</span>
+                    <span className="truncate">Rekam Pagu/Revisi Pagu</span>
                   </button>
                 )}
                 {canAccessMenu(currentUser, 'belanja-realisasi') && (
@@ -849,7 +849,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       <div className="grid grid-cols-2 gap-2">
                         {[
                           { id: 'belanja-rencana' as MenuId, label: 'Rencana Belanja', icon: FileSpreadsheet },
-                          { id: 'belanja-revisi' as MenuId, label: 'Revisi (+/-)', icon: ArrowLeftRight },
+                          { id: 'belanja-revisi' as MenuId, label: 'Pagu / Revisi Pagu', icon: ArrowLeftRight },
                           { id: 'belanja-realisasi' as MenuId, label: 'Realisasi Belanja', icon: Building2 },
                           { id: 'belanja-ringkasan' as MenuId, label: 'Ringkasan Pagu', icon: BarChart3 },
                         ]

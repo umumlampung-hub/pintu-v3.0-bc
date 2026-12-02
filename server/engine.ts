@@ -1727,10 +1727,16 @@ export class PintuEngine {
         }
         const twRaw = Number(payload.triwulan);
         const triwulan = (twRaw >= 1 && twRaw <= 4 ? twRaw : 1) as 1 | 2 | 3 | 4;
-        const item = {
+        const blnRaw = Number(payload.bulan);
+        const bulan = blnRaw >= 1 && blnRaw <= 12 ? Math.round(blnRaw) : undefined;
+        const revKeRaw = Number(payload.revisiKe);
+        const revisiKe = Number.isFinite(revKeRaw) && revKeRaw > 0 ? Math.round(revKeRaw) : undefined;
+        const kategoriRevisi = payload.kategoriRevisi ? String(payload.kategoriRevisi).trim() : undefined;
+        const item: RevisiBelanja = {
           revisiId: `REV-${Date.now()}`,
           tahun: Number(payload.tahun || new Date().getFullYear()),
           triwulan,
+          ...(bulan ? { bulan } : {}),
           tanggalRevisi: String(payload.tanggalRevisi || new Date().toISOString().slice(0, 10)),
           unitId: String(payload.unitId || 'UNIT-UMUM'),
           jenisBelanja,
@@ -1738,6 +1744,8 @@ export class PintuEngine {
           uraian: payload.uraian ? String(payload.uraian).trim() : undefined,
           jenisRevisi: jenisRevisi as 'Penambahan' | 'Pengurangan',
           nominalRevisi,
+          ...(revisiKe ? { revisiKe } : {}),
+          ...(kategoriRevisi ? { kategoriRevisi } : {}),
           nomorDokumen: String(payload.nomorDokumen || '').trim(),
           keterangan: String(payload.keterangan || '').trim(),
           createdBy: user.userId,
@@ -1781,10 +1789,23 @@ export class PintuEngine {
             : ['Admin', 'Pelaksana Keuangan', 'Sekretaris Pimpinan Tingkat 2'],
         );
         const tahun = Number(payload.tahun || new Date().getFullYear());
+        const blnRaw = Number(payload.bulan);
+        const bulan = blnRaw >= 1 && blnRaw <= 12 ? Math.round(blnRaw) : undefined;
         const twRaw = Number(payload.triwulan);
-        const triwulan = (twRaw >= 1 && twRaw <= 4 ? twRaw : 1) as 1 | 2 | 3 | 4;
+        const triwulan = (
+          twRaw >= 1 && twRaw <= 4
+            ? twRaw
+            : bulan
+              ? Math.ceil(bulan / 3)
+              : 1
+        ) as 1 | 2 | 3 | 4;
         const tanggalRevisi = String(payload.tanggalRevisi || new Date().toISOString().slice(0, 10));
+        const tanggalDokumen = String(payload.tanggalDokumen || tanggalRevisi || '').trim();
         const nomorDokumen = String(payload.nomorDokumen || '').trim();
+        const sourceType = String(payload.sourceType || '').trim();
+        const revKeRaw = Number(payload.revisiKe);
+        const revisiKe = Number.isFinite(revKeRaw) && revKeRaw > 0 ? Math.round(revKeRaw) : undefined;
+        const kategoriRevisi = payload.kategoriRevisi ? String(payload.kategoriRevisi).trim() : undefined;
         const duplicateStrategy = payload.duplicateStrategy === 'append' ? 'append' : 'upsert';
         const rawItems = Array.isArray(payload.items) ? payload.items : [];
         if (rawItems.length === 0) {
@@ -1825,22 +1846,28 @@ export class PintuEngine {
             if (duplicateStrategy === 'upsert') {
               const rowAkunKey = extractCode(akunStr);
               const rowUraianKey = normKey(uraianStr);
-              matchedExisting = this.state.snapshot.rencanaBelanja.find(
-                (existing) =>
-                  Number(existing.tahun) === tahun &&
-                  Number(existing.triwulan) === triwulan &&
-                  existing.unitId === rowUnitId &&
-                  extractCode(existing.akunBelanja) === rowAkunKey &&
-                  normKey(existing.uraian) === rowUraianKey,
-              );
+              matchedExisting = this.state.snapshot.rencanaBelanja.find((existing) => {
+                if (Number(existing.tahun) !== tahun) return false;
+                if (existing.unitId !== rowUnitId) return false;
+                if (extractCode(existing.akunBelanja) !== rowAkunKey) return false;
+                if (normKey(existing.uraian) !== rowUraianKey) return false;
+                if (sourceType === 'fa-detail-16' && existing.rencanaId.startsWith('RNC-POK-')) {
+                  return true;
+                }
+                return Number(existing.triwulan) === triwulan;
+              });
             }
 
             if (matchedExisting) {
+              matchedExisting.triwulan = triwulan;
+              if (bulan) matchedExisting.bulan = bulan;
               matchedExisting.jenisBelanja = jenisBelanja;
               matchedExisting.akunBelanja = akunStr;
               matchedExisting.uraian = uraianStr;
               matchedExisting.pagu = paguVal;
               matchedExisting.targetRealisasi = targetVal;
+              if (tanggalDokumen) matchedExisting.tanggalDokumen = tanggalDokumen;
+              if (nomorDokumen) matchedExisting.nomorDokumen = nomorDokumen;
               matchedExisting.updatedAt = nowIso;
               updatedCount++;
             } else {
@@ -1848,12 +1875,15 @@ export class PintuEngine {
                 rencanaId: `RNC-POK-${ts}-${i}`,
                 tahun,
                 triwulan,
+                ...(bulan ? { bulan } : {}),
                 unitId: rowUnitId,
                 jenisBelanja,
                 akunBelanja: akunStr,
                 uraian: uraianStr,
                 pagu: paguVal,
                 targetRealisasi: targetVal,
+                ...(tanggalDokumen ? { tanggalDokumen } : {}),
+                ...(nomorDokumen ? { nomorDokumen } : {}),
                 updatedAt: nowIso,
               };
               createdItems.push(item);
@@ -1868,12 +1898,13 @@ export class PintuEngine {
           if (createdItems.length > 0) {
             this.state.snapshot.rencanaBelanja.unshift(...createdItems.reverse());
           }
+          const sourceLabel = sourceType === 'fa-detail-16' ? 'FA Detail 16 (Pagu Awal)' : 'POK Rencana';
           this.addAudit(
             user,
             'RencanaBelanja',
             'IMPORT_POK',
             `POK-RNC-${tahun}-TW${triwulan}`,
-            `Impor POK Rencana TA ${tahun} TW ${triwulan}: ${insertedCount} baru, ${updatedCount} diperbarui (Total Rp ${totalNominal})`,
+            `Impor ${sourceLabel} TA ${tahun} TW ${triwulan}${nomorDokumen ? ` (${nomorDokumen})` : ''}: ${insertedCount} baru, ${updatedCount} diperbarui (Total Rp ${totalNominal})`,
           );
           this.persist();
           return { importMode, insertedCount, updatedCount, totalNominal };
@@ -1898,6 +1929,12 @@ export class PintuEngine {
             row.jenisRevisi === 'Pengurangan' ? 'Pengurangan' : 'Penambahan';
           const rowUnitId = String(row.unitId || payload.defaultUnitId || 'UNIT-UMUM');
           const uraianStr = row.uraian ? String(row.uraian).trim() : '';
+          const rowRevKeRaw = Number(row.revisiKe);
+          const rowRevisiKe =
+            Number.isFinite(rowRevKeRaw) && rowRevKeRaw > 0 ? Math.round(rowRevKeRaw) : revisiKe;
+          const rowKategoriRevisi = row.kategoriRevisi
+            ? String(row.kategoriRevisi).trim()
+            : kategoriRevisi;
           const ketStr = String(
             row.keterangan || (uraianStr ? `Revisi POK: ${uraianStr}` : 'Impor Revisi POK'),
           ).trim();
@@ -1906,6 +1943,7 @@ export class PintuEngine {
             revisiId: `REV-POK-${ts}-${i}`,
             tahun,
             triwulan,
+            ...(bulan ? { bulan } : {}),
             tanggalRevisi,
             unitId: rowUnitId,
             jenisBelanja,
@@ -1913,6 +1951,8 @@ export class PintuEngine {
             uraian: uraianStr || undefined,
             jenisRevisi,
             nominalRevisi,
+            ...(rowRevisiKe ? { revisiKe: rowRevisiKe } : {}),
+            ...(rowKategoriRevisi ? { kategoriRevisi: rowKategoriRevisi } : {}),
             nomorDokumen: nomorDokumen || (row.nomorDokumen ? String(row.nomorDokumen).trim() : ''),
             keterangan: ketStr,
             createdBy: user.userId,
@@ -1929,12 +1969,13 @@ export class PintuEngine {
 
         this.state.snapshot.revisiBelanja.unshift(...createdRevisi.reverse());
         const sign = netNominal < 0 ? '-' : '+';
+        const revTag = `${revisiKe ? ` Rev ke-${revisiKe}` : ''}${kategoriRevisi ? ` (${kategoriRevisi})` : ''}${nomorDokumen ? ` · ${nomorDokumen}` : ''}`;
         this.addAudit(
           user,
           'RevisiBelanja',
           'IMPORT_POK',
           `POK-REV-${tahun}-TW${triwulan}`,
-          `Impor POK Revisi TA ${tahun} TW ${triwulan}: ${insertedCount} akun (Neto ${sign}Rp ${Math.abs(netNominal)})`,
+          `Impor Revisi Pagu TA ${tahun} TW ${triwulan}${revTag}: ${insertedCount} akun (Neto ${sign}Rp ${Math.abs(netNominal)})`,
         );
         this.persist();
         return { importMode, insertedCount, updatedCount: 0, netNominal };

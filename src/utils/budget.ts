@@ -215,48 +215,16 @@ export function computeJenisBelanjaTriwulanSummary(params: {
     (r) => Number(r.tahun) === tahun && matchesUnit(r.unitId),
   );
 
-  const extractAkunCode = (v?: string) => {
-    const m = String(v || '').match(/\b(5[123]\d{4})\b/);
-    return m ? m[1] : String(v || '').trim().toLowerCase();
-  };
-  const normUraian = (v?: string) =>
-    String(v || '')
-      .toLowerCase()
-      .replace(/\s+/g, ' ')
-      .trim();
-  const makeScopeKey = (r: RencanaBelanja) =>
-    `${r.unitId}::${resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja)}::${extractAkunCode(r.akunBelanja)}::${normUraian(r.uraian)}`;
-
-  const pokOrLegacyBaselineScopes = new Set<string>();
-  for (const r of rencanaYear) {
-    if (Number(r.triwulan) === 1 && (!r.bulan || r.rencanaId.startsWith('RNC-POK-'))) {
-      pokOrLegacyBaselineScopes.add(makeScopeKey(r));
-    }
-  }
-
-  const countedManualJanScopes = new Set<string>();
+  const { baselineItems: baselineRencana } = selectBaselineRencanaRows(rencanaYear);
   const paguAwalByJenis: Record<JenisBelanjaKode, number> = {
     '51': 0,
     '52': 0,
     '53': 0,
   };
 
-  for (const r of rencanaYear) {
-    if (Number(r.triwulan) !== 1) continue;
-    const isPokOrLegacy = !r.bulan || r.rencanaId.startsWith('RNC-POK-');
-    const scopeKey = makeScopeKey(r);
-    if (isPokOrLegacy) {
-      const kode = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
-      paguAwalByJenis[kode] += Number(r.pagu) || 0;
-    } else if (
-      Number(r.bulan) === 1 &&
-      !pokOrLegacyBaselineScopes.has(scopeKey) &&
-      !countedManualJanScopes.has(scopeKey)
-    ) {
-      countedManualJanScopes.add(scopeKey);
-      const kode = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
-      paguAwalByJenis[kode] += Number(r.pagu) || 0;
-    }
+  for (const r of baselineRencana) {
+    const kode = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
+    paguAwalByJenis[kode] += Number(r.pagu) || 0;
   }
 
   const revisiPerTwByJenis: Record<JenisBelanjaKode, Record<TriwulanNumber, number>> = {
@@ -407,7 +375,69 @@ function normalizeTextForMatch(val?: string): string {
     .trim();
 }
 
-function resolveRevisiBulan(rev: Pick<RevisiBelanja, 'tanggalRevisi' | 'triwulan'>): number {
+function makeBaselineScopeKey(r: RencanaBelanja): string {
+  return `${r.unitId}::${resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja)}::${extractAkunCodeForMatch(r.akunBelanja)}::${normalizeTextForMatch(r.uraian)}`;
+}
+
+/**
+ * Memilih baris baseline Pagu Awal dari daftar rencana belanja tahun berjalan:
+ * - Memprioritaskan baris POK/legacy (!bulan atau RNC-POK-*) pada triwulan paling awal per scope
+ *   sehingga POK yang diunggah pada TW I maupun TW II–IV tetap terbaca sebagai Pagu Awal tanpa duplikasi.
+ * - Jika suatu scope belum punya baseline POK/legacy, fallback ke rencana manual bulan Januari (TW I).
+ */
+function selectBaselineRencanaRows(rencanaList: RencanaBelanja[]): {
+  baselineItems: RencanaBelanja[];
+  hasPokForUnitJenis: Set<string>;
+} {
+  const byScope = new Map<string, RencanaBelanja[]>();
+  const hasPokForUnitJenis = new Set<string>();
+
+  for (const r of rencanaList) {
+    if (r.rencanaId.startsWith('RNC-POK-')) {
+      hasPokForUnitJenis.add(`${r.unitId}::${resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja)}`);
+    }
+    const key = makeBaselineScopeKey(r);
+    const list = byScope.get(key);
+    if (list) {
+      list.push(r);
+    } else {
+      byScope.set(key, [r]);
+    }
+  }
+
+  const baselineItems: RencanaBelanja[] = [];
+
+  for (const rows of byScope.values()) {
+    const pokOrLegacy = rows.filter((r) => !r.bulan || r.rencanaId.startsWith('RNC-POK-'));
+    if (pokOrLegacy.length > 0) {
+      let minTw = 4;
+      for (const r of pokOrLegacy) {
+        const tw = Number(r.triwulan);
+        const safeTw = tw >= 1 && tw <= 4 ? tw : 1;
+        if (safeTw < minTw) minTw = safeTw;
+      }
+      for (const r of pokOrLegacy) {
+        const tw = Number(r.triwulan);
+        const safeTw = tw >= 1 && tw <= 4 ? tw : 1;
+        if (safeTw === minTw) {
+          baselineItems.push(r);
+        }
+      }
+      continue;
+    }
+
+    const manualJan = rows.find((r) => Number(r.triwulan) === 1 && Number(r.bulan) === 1);
+    if (manualJan) {
+      baselineItems.push(manualJan);
+    }
+  }
+
+  return { baselineItems, hasPokForUnitJenis };
+}
+
+function resolveRevisiBulan(rev: Pick<RevisiBelanja, 'bulan' | 'tanggalRevisi' | 'triwulan'>): number {
+  const explicit = Number(rev.bulan);
+  if (explicit >= 1 && explicit <= 12) return Math.round(explicit);
   const iso = String(rev.tanggalRevisi || '');
   const m = iso.match(/^\d{4}-(\d{2})-\d{2}/);
   if (m) {
@@ -469,24 +499,14 @@ export function computeMonthlyEffectivePagu(params: {
     if (Number(r.tahun) !== Number(tahun)) return false;
     if (r.unitId !== unitId) return false;
     if (resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja) !== targetKode) return false;
-    return Number(r.triwulan) === 1 && (!r.bulan || r.rencanaId.startsWith('RNC-POK-') || Number(r.bulan) === 1);
+    return (
+      !r.bulan ||
+      r.rencanaId.startsWith('RNC-POK-') ||
+      (Number(r.triwulan) === 1 && Number(r.bulan) === 1)
+    );
   });
 
-  // Deduplicate manual Jan entry when POK/legacy baseline exists for same output+akun
-  const baselineItems: RencanaBelanja[] = [];
-  const seenBaseKeys = new Set<string>();
-  const pokOrLegacy = baseCandidates.filter((r) => !r.bulan || r.rencanaId.startsWith('RNC-POK-'));
-  const manualJan = baseCandidates.filter((r) => r.bulan === 1 && !r.rencanaId.startsWith('RNC-POK-'));
-  for (const r of [...pokOrLegacy, ...manualJan]) {
-    const key = `${extractAkunCodeForMatch(r.akunBelanja)}::${normalizeTextForMatch(r.uraian)}`;
-    if (!r.bulan || r.rencanaId.startsWith('RNC-POK-')) {
-      seenBaseKeys.add(key);
-      baselineItems.push(r);
-    } else if (!seenBaseKeys.has(key)) {
-      seenBaseKeys.add(key);
-      baselineItems.push(r);
-    }
-  }
+  const { baselineItems } = selectBaselineRencanaRows(baseCandidates);
 
   const matchedExact =
     targetAkunCode && targetUraianNorm
@@ -666,43 +686,12 @@ export function computeMonthlyBudgetReport(params: {
   const realisasiYear = realisasiBelanja.filter((r) => Number(r.tahun) === Number(tahun) && matchesUnit(r.unitId));
 
   // 1. Deduplicate baseline Pagu Awal
-  const makeScopeKey = (r: RencanaBelanja) =>
-    `${r.unitId}::${resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja)}::${extractAkunCodeForMatch(r.akunBelanja)}::${normalizeTextForMatch(r.uraian)}`;
-
-  const pokOrLegacyScopes = new Set<string>();
-  const hasPokForUnitJenis = new Set<string>();
-  for (const r of rencanaYear) {
-    const isPokOrLegacy = !r.bulan || r.rencanaId.startsWith('RNC-POK-');
-    if (Number(r.triwulan) === 1 && isPokOrLegacy) {
-      pokOrLegacyScopes.add(makeScopeKey(r));
-    }
-    if (r.rencanaId.startsWith('RNC-POK-')) {
-      hasPokForUnitJenis.add(`${r.unitId}::${resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja)}`);
-    }
-  }
-
-  const countedManualJanScopes = new Set<string>();
-  const baselineRencana: RencanaBelanja[] = [];
+  const { baselineItems: baselineRencana, hasPokForUnitJenis } = selectBaselineRencanaRows(rencanaYear);
   const paguAwalByJenis: Record<JenisBelanjaKode, number> = { '51': 0, '52': 0, '53': 0 };
 
-  for (const r of rencanaYear) {
-    if (Number(r.triwulan) !== 1) continue;
-    const isPokOrLegacy = !r.bulan || r.rencanaId.startsWith('RNC-POK-');
-    const scopeKey = makeScopeKey(r);
-    if (isPokOrLegacy) {
-      baselineRencana.push(r);
-      const kode = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
-      paguAwalByJenis[kode] += Number(r.pagu) || 0;
-    } else if (
-      Number(r.bulan) === 1 &&
-      !pokOrLegacyScopes.has(scopeKey) &&
-      !countedManualJanScopes.has(scopeKey)
-    ) {
-      countedManualJanScopes.add(scopeKey);
-      baselineRencana.push(r);
-      const kode = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
-      paguAwalByJenis[kode] += Number(r.pagu) || 0;
-    }
+  for (const r of baselineRencana) {
+    const kode = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
+    paguAwalByJenis[kode] += Number(r.pagu) || 0;
   }
 
   // 2. Aggregate revisi & realisasi per month (1..12) and jenis (51/52/53)

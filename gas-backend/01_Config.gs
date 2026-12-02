@@ -68,8 +68,8 @@ var SHEET_SCHEMAS = {
   DB_SUPPORT: {
     ATKMaster: ['atkId', 'kode', 'namaBarang', 'satuan', 'stokSaatIni', 'stokMinimal'],
     PermintaanATK: ['reqId', 'pemohonId', 'namaPemohon', 'unitId', 'tanggal', 'itemsJson', 'keperluan', 'status', 'approverId', 'catatanApprover', 'createdAt'],
-    RencanaBelanja: ['rencanaId', 'tahun', 'triwulan', 'bulan', 'unitId', 'akunBelanja', 'uraian', 'pagu', 'targetRealisasi', 'updatedAt', 'jenisBelanja'],
-    RevisiBelanja: ['revisiId', 'tahun', 'triwulan', 'tanggalRevisi', 'unitId', 'jenisBelanja', 'akunBelanja', 'uraian', 'jenisRevisi', 'nominalRevisi', 'nomorDokumen', 'keterangan', 'createdBy', 'createdAt'],
+    RencanaBelanja: ['rencanaId', 'tahun', 'triwulan', 'bulan', 'unitId', 'akunBelanja', 'uraian', 'pagu', 'targetRealisasi', 'updatedAt', 'jenisBelanja', 'tanggalDokumen', 'nomorDokumen'],
+    RevisiBelanja: ['revisiId', 'tahun', 'triwulan', 'tanggalRevisi', 'unitId', 'jenisBelanja', 'akunBelanja', 'uraian', 'jenisRevisi', 'nominalRevisi', 'nomorDokumen', 'keterangan', 'createdBy', 'createdAt', 'bulan', 'revisiKe', 'kategoriRevisi'],
     RealisasiBelanja: ['realisasiId', 'rencanaId', 'tahun', 'triwulan', 'bulan', 'unitId', 'nominalRealisasi', 'keterangan', 'createdBy', 'createdAt', 'jenisBelanja', 'akunBelanja']
   },
   DB_KEPEGAWAIAN: {

@@ -840,8 +840,16 @@ function doPost(e) {
             : ['Admin', 'Pelaksana Keuangan', 'Sekretaris Pimpinan Tingkat 2']
         );
         var pokTahun = Number(payload.tahun || new Date().getFullYear());
-        var pokTwRaw = Number(payload.triwulan || 1);
+        var pokBulanRaw = Number(payload.bulan);
+        var pokBulan = pokBulanRaw >= 1 && pokBulanRaw <= 12 ? Math.round(pokBulanRaw) : '';
+        var pokTwRaw = Number(payload.triwulan || (pokBulan ? Math.ceil(pokBulan / 3) : 1));
         var pokTw = pokTwRaw >= 1 && pokTwRaw <= 4 ? pokTwRaw : 1;
+        var pokSourceType = String(payload.sourceType || '').trim();
+        var pokTanggalDok = String(payload.tanggalDokumen || payload.tanggalRevisi || '').trim();
+        var pokNomorDok = String(payload.nomorDokumen || '').trim();
+        var pokRevKeRaw = Number(payload.revisiKe);
+        var pokRevKe = (!isNaN(pokRevKeRaw) && pokRevKeRaw > 0) ? Math.round(pokRevKeRaw) : '';
+        var pokKatRev = String(payload.kategoriRevisi || '').trim();
         var pokStrategy = payload.duplicateStrategy === 'append' ? 'append' : 'upsert';
         var pokItems = Array.isArray(payload.items) ? payload.items : [];
         if (pokItems.length === 0) return jsonResponse_(false, 'Tidak ada data POK untuk diimpor.');
@@ -875,34 +883,44 @@ function doPost(e) {
               var keyUraian = normStr(pUraian);
               for (var eri = 0; eri < existingRnc.length; eri++) {
                 var exR = existingRnc[eri];
-                if (Number(exR.tahun) === pokTahun && Number(exR.triwulan) === pokTw && exR.unitId === pUnit &&
-                    extractAkun(exR.akunBelanja) === keyAkun && normStr(exR.uraian) === keyUraian) {
+                var sameBase = Number(exR.tahun) === pokTahun && exR.unitId === pUnit &&
+                  extractAkun(exR.akunBelanja) === keyAkun && normStr(exR.uraian) === keyUraian;
+                var isFaMatch = pokSourceType === 'fa-detail-16' && String(exR.rencanaId || '').indexOf('RNC-POK-') === 0;
+                if (sameBase && (isFaMatch || Number(exR.triwulan) === pokTw)) {
                   matchedRnc = exR;
                   break;
                 }
               }
             }
             if (matchedRnc) {
-              updateRecordById_('DB_SUPPORT', 'RencanaBelanja', 'rencanaId', matchedRnc.rencanaId, {
+              var updPatch = {
+                triwulan: pokTw,
                 jenisBelanja: pJenis,
                 akunBelanja: pAkun,
                 uraian: pUraian,
                 pagu: pPagu,
                 targetRealisasi: pTarget,
                 updatedAt: pokNow
-              });
+              };
+              if (pokBulan) updPatch.bulan = pokBulan;
+              if (pokTanggalDok) updPatch.tanggalDokumen = pokTanggalDok;
+              if (pokNomorDok) updPatch.nomorDokumen = pokNomorDok;
+              updateRecordById_('DB_SUPPORT', 'RencanaBelanja', 'rencanaId', matchedRnc.rencanaId, updPatch);
               pokUpdatedCount++;
             } else {
               pokBatch.push({
                 rencanaId: 'RNC-POK-' + pokTs + '-' + pi,
                 tahun: pokTahun,
                 triwulan: pokTw,
+                bulan: pokBulan,
                 unitId: pUnit,
                 jenisBelanja: pJenis,
                 akunBelanja: pAkun,
                 uraian: pUraian,
                 pagu: pPagu,
                 targetRealisasi: pTarget,
+                tanggalDokumen: pokTanggalDok,
+                nomorDokumen: pokNomorDok,
                 updatedAt: pokNow
               });
             }
@@ -914,7 +932,7 @@ function doPost(e) {
           if (pokBatch.length > 0) {
             appendRecordsBatch_('DB_SUPPORT', 'RencanaBelanja', pokBatch);
           }
-          recordAudit_(actor.userId, actor.nama, 'RencanaBelanja', 'IMPORT_POK', 'POK-RNC-' + pokTahun + '-TW' + pokTw, 'Impor POK Rencana: ' + pokBatch.length + ' baru, ' + pokUpdatedCount + ' diperbarui');
+          recordAudit_(actor.userId, actor.nama, 'RencanaBelanja', 'IMPORT_POK', 'POK-RNC-' + pokTahun + '-TW' + pokTw, 'Impor Pagu/POK Rencana: ' + pokBatch.length + ' baru, ' + pokUpdatedCount + ' diperbarui');
           return jsonResponse_(true, { importMode: pokMode, insertedCount: pokBatch.length, updatedCount: pokUpdatedCount, totalNominal: pokTotalNominal });
         } else {
           for (var pri = 0; pri < pokItems.length; pri++) {
@@ -923,18 +941,24 @@ function doPost(e) {
             var rNom = Math.round(Number(rRow.nominalRevisi) || 0);
             if (!rAkun || rNom <= 0) continue;
             var rJenisRev = rRow.jenisRevisi === 'Pengurangan' ? 'Pengurangan' : 'Penambahan';
+            var rRevKeRaw = Number(rRow.revisiKe);
+            var rRevKe = (!isNaN(rRevKeRaw) && rRevKeRaw > 0) ? Math.round(rRevKeRaw) : pokRevKe;
+            var rKatRev = rRow.kategoriRevisi ? String(rRow.kategoriRevisi).trim() : pokKatRev;
             pokBatch.push({
               revisiId: 'REV-POK-' + pokTs + '-' + pri,
               tahun: pokTahun,
               triwulan: pokTw,
-              tanggalRevisi: payload.tanggalRevisi || pokNow.slice(0, 10),
+              bulan: pokBulan,
+              tanggalRevisi: payload.tanggalRevisi || pokTanggalDok || pokNow.slice(0, 10),
               unitId: String(rRow.unitId || payload.defaultUnitId || 'UNIT-UMUM'),
               jenisBelanja: String(rRow.jenisBelanja || (/^5[123]/.test(rAkun) ? rAkun.slice(0, 2) : '52')),
               akunBelanja: rAkun,
               uraian: rRow.uraian ? String(rRow.uraian).trim() : '',
               jenisRevisi: rJenisRev,
               nominalRevisi: rNom,
-              nomorDokumen: payload.nomorDokumen || (rRow.nomorDokumen ? String(rRow.nomorDokumen).trim() : ''),
+              revisiKe: rRevKe,
+              kategoriRevisi: rKatRev,
+              nomorDokumen: pokNomorDok || (rRow.nomorDokumen ? String(rRow.nomorDokumen).trim() : ''),
               keterangan: rRow.keterangan || 'Impor Revisi POK',
               createdBy: actor.userId,
               createdAt: pokNow

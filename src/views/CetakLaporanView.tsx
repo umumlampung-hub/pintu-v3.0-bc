@@ -7,6 +7,7 @@ import {
   computeMonthlyEffectivePagu,
   formatBulanNama,
   getAvailableBudgetYears,
+  resolveActiveBudgetSlice,
   resolveJenisBelanjaKode,
   TRIWULAN_ROMAN,
 } from '../utils/budget';
@@ -35,8 +36,14 @@ export const CetakLaporanView: React.FC = () => {
 
   const revisiList = useMemo(() => snapshot.revisiBelanja || [], [snapshot.revisiBelanja]);
   const availableBudgetYears = useMemo(
-    () => getAvailableBudgetYears(snapshot.rencanaBelanja, snapshot.realisasiBelanja, revisiList),
-    [snapshot.rencanaBelanja, snapshot.realisasiBelanja, revisiList],
+    () =>
+      getAvailableBudgetYears(
+        snapshot.rencanaBelanja,
+        snapshot.realisasiBelanja,
+        revisiList,
+        snapshot.paguDokumen,
+      ),
+    [snapshot.rencanaBelanja, snapshot.realisasiBelanja, revisiList, snapshot.paguDokumen],
   );
   const [selectedTahun, setSelectedTahun] = useState<number | null>(null);
   const [bulanFilter, setBulanFilter] = useState<'ALL' | number>('ALL');
@@ -94,7 +101,14 @@ export const CetakLaporanView: React.FC = () => {
       }));
     }
     if (reportType === 'rencana-belanja') {
-      const yearUnitFiltered = snapshot.rencanaBelanja.filter((r) => {
+      const activeSlice = resolveActiveBudgetSlice({
+        rencanaBelanja: snapshot.rencanaBelanja,
+        revisiBelanja: revisiList,
+        paguDokumen: snapshot.paguDokumen,
+        defaultPaguByYear: snapshot.config.defaultPaguByYear,
+        tahun: Number(activeBudgetYear),
+      });
+      const yearUnitFiltered = activeSlice.rencanaBelanja.filter((r) => {
         if (Number(r.tahun) !== Number(activeBudgetYear)) return false;
         if (unitFilter !== 'ALL' && r.unitId !== unitFilter) return false;
         if (bulanFilter !== 'ALL' && Number(r.bulan) !== bulanFilter) return false;
@@ -125,6 +139,8 @@ export const CetakLaporanView: React.FC = () => {
               rencanaBelanja: snapshot.rencanaBelanja,
               revisiBelanja: revisiList,
               realisasiBelanja: snapshot.realisasiBelanja,
+              paguDokumen: snapshot.paguDokumen,
+              defaultPaguByYear: snapshot.config.defaultPaguByYear,
               tahun: Number(r.tahun),
               bulan: Number(r.bulan),
               unitId: r.unitId,

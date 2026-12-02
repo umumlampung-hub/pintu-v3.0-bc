@@ -262,6 +262,7 @@ export interface RencanaBelanja {
   targetRealisasi: number;
   tanggalDokumen?: string; // YYYY-MM-DD
   nomorDokumen?: string; // Nomor SP DIPA
+  batchId?: string; // ID dokumen perekaman FA Detail 16 / POK
   updatedAt: string;
 }
 
@@ -297,8 +298,25 @@ export interface RevisiBelanja {
   revisiKe?: number;
   kategoriRevisi?: string; // e.g., Revisi DIPA, Revisi POK, Penambahan, Pengurangan, Pergeseran
   nomorDokumen?: string;
+  batchId?: string; // ID dokumen perekaman FA Detail 16 / POK
   keterangan: string;
   createdBy: string;
+  createdAt: string;
+}
+
+export interface PaguDokumenRecord {
+  dokumenId: string;
+  tahun: number;
+  bulan: number;
+  tanggal: string; // YYYY-MM-DD
+  nomorDokumen: string;
+  jenisData: 'Pagu Awal' | 'Revisi';
+  jenisRevisi?: string;
+  revisiKe?: number;
+  paguTotal: number;
+  netRevisi?: number;
+  jumlahAkun?: number;
+  createdBy?: string;
   createdAt: string;
 }
 
@@ -468,6 +486,7 @@ export interface AppConfiguration {
   pejabatPenandatanganNip: string;
   pejabatPenandatanganJabatan: string;
   waContacts: WaContactConfig[];
+  defaultPaguByYear?: Record<string, string>;
   versiAplikasi: string;
 }
 
@@ -487,6 +506,7 @@ export interface PintuDatabaseSnapshot {
   permintaanAtk: PermintaanATK[];
   rencanaBelanja: RencanaBelanja[];
   revisiBelanja?: RevisiBelanja[];
+  paguDokumen?: PaguDokumenRecord[];
   realisasiBelanja: RealisasiBelanja[];
   ketidakhadiran: Ketidakhadiran[];
   penunjukanPlh: PenunjukanPlh[];

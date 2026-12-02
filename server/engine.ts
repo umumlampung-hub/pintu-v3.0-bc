@@ -8,6 +8,7 @@ import type {
   ATKMasterItem,
   HunianRumdin,
   MenuId,
+  PaguDokumenRecord,
   PemeliharaanJenis,
   PemeliharaanKendaraanBbm,
   PegawaiRecord,
@@ -141,6 +142,12 @@ export class PintuEngine {
           }
           if (!Array.isArray(parsed.snapshot.revisiBelanja)) {
             parsed.snapshot.revisiBelanja = createKanwilSeedData().revisiBelanja || [];
+          }
+          if (!Array.isArray(parsed.snapshot.paguDokumen)) {
+            parsed.snapshot.paguDokumen = [];
+          }
+          if (!parsed.snapshot.config.defaultPaguByYear || typeof parsed.snapshot.config.defaultPaguByYear !== 'object') {
+            parsed.snapshot.config.defaultPaguByYear = {};
           }
           if (!Array.isArray(parsed.snapshot.dataPegawai)) {
             parsed.snapshot.dataPegawai = [];
@@ -363,6 +370,7 @@ export class PintuEngine {
           snap.permintaanAtk = [];
           snap.rencanaBelanja = [];
           snap.revisiBelanja = [];
+          snap.paguDokumen = [];
           snap.realisasiBelanja = [];
           snap.ketidakhadiran = [];
           snap.penunjukanPlh = [];
@@ -1780,6 +1788,60 @@ export class PintuEngine {
         return true;
       }
 
+      case 'deletePaguDokumen': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan']);
+        const dokumenId = String(payload.dokumenId || '').trim();
+        if (!dokumenId) throw new Error('ID dokumen pagu wajib diisi.');
+        const docs = this.state.snapshot.paguDokumen || [];
+        const docIdx = docs.findIndex((d) => d.dokumenId === dokumenId);
+        if (docIdx === -1) throw new Error('Dokumen riwayat pagu tidak ditemukan.');
+        const [removedDoc] = docs.splice(docIdx, 1);
+        this.state.snapshot.paguDokumen = docs;
+        this.state.snapshot.rencanaBelanja = this.state.snapshot.rencanaBelanja.filter(
+          (r) => r.batchId !== dokumenId,
+        );
+        this.state.snapshot.revisiBelanja = (this.state.snapshot.revisiBelanja || []).filter(
+          (r) => r.batchId !== dokumenId,
+        );
+        const defMap = { ...(this.state.snapshot.config.defaultPaguByYear || {}) };
+        if (defMap[String(removedDoc.tahun)] === dokumenId) {
+          delete defMap[String(removedDoc.tahun)];
+          this.state.snapshot.config.defaultPaguByYear = defMap;
+        }
+        this.addAudit(
+          user,
+          'PaguDokumen',
+          'DELETE',
+          dokumenId,
+          `Hapus dokumen ${removedDoc.jenisData} TA ${removedDoc.tahun} (${removedDoc.nomorDokumen || '-'})`,
+        );
+        this.persist();
+        return { dokumenId, defaultPaguByYear: defMap };
+      }
+
+      case 'setDefaultPagu': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan']);
+        const tahun = Number(payload.tahun);
+        const dokumenId = String(payload.dokumenId || '').trim();
+        if (!tahun || tahun < 2000 || !dokumenId) {
+          throw new Error('Tahun dan dokumen pagu default wajib dipilih.');
+        }
+        const nextMap = {
+          ...(this.state.snapshot.config.defaultPaguByYear || {}),
+          [String(tahun)]: dokumenId,
+        };
+        this.state.snapshot.config.defaultPaguByYear = nextMap;
+        this.addAudit(
+          user,
+          'Config',
+          'SET_DEFAULT_PAGU',
+          dokumenId,
+          `Tetapkan pagu default TA ${tahun}: ${String(payload.label || dokumenId)}`,
+        );
+        this.persist();
+        return { tahun, dokumenId, defaultPaguByYear: nextMap };
+      }
+
       case 'importPokBelanja': {
         const importMode = payload.importMode === 'revisi' ? 'revisi' : 'rencana';
         const user = this.requireRoles(
@@ -1814,6 +1876,10 @@ export class PintuEngine {
 
         const nowIso = new Date().toISOString();
         const ts = Date.now();
+        const dokumenId = `PAGU-DOC-${ts}`;
+        if (!Array.isArray(this.state.snapshot.paguDokumen)) {
+          this.state.snapshot.paguDokumen = [];
+        }
         let insertedCount = 0;
         let updatedCount = 0;
         let totalNominal = 0;
@@ -1843,7 +1909,7 @@ export class PintuEngine {
             const targetVal = Math.round(Number(row.targetRealisasi) || paguVal);
 
             let matchedExisting: RencanaBelanja | undefined;
-            if (duplicateStrategy === 'upsert') {
+            if (duplicateStrategy === 'upsert' && sourceType !== 'fa-detail-16') {
               const rowAkunKey = extractCode(akunStr);
               const rowUraianKey = normKey(uraianStr);
               matchedExisting = this.state.snapshot.rencanaBelanja.find((existing) => {
@@ -1851,9 +1917,6 @@ export class PintuEngine {
                 if (existing.unitId !== rowUnitId) return false;
                 if (extractCode(existing.akunBelanja) !== rowAkunKey) return false;
                 if (normKey(existing.uraian) !== rowUraianKey) return false;
-                if (sourceType === 'fa-detail-16' && existing.rencanaId.startsWith('RNC-POK-')) {
-                  return true;
-                }
                 return Number(existing.triwulan) === triwulan;
               });
             }
@@ -1884,6 +1947,7 @@ export class PintuEngine {
                 targetRealisasi: targetVal,
                 ...(tanggalDokumen ? { tanggalDokumen } : {}),
                 ...(nomorDokumen ? { nomorDokumen } : {}),
+                batchId: sourceType === 'fa-detail-16' ? dokumenId : undefined,
                 updatedAt: nowIso,
               };
               createdItems.push(item);
@@ -1898,6 +1962,23 @@ export class PintuEngine {
           if (createdItems.length > 0) {
             this.state.snapshot.rencanaBelanja.unshift(...createdItems.reverse());
           }
+          let createdDoc: PaguDokumenRecord | undefined;
+          if (sourceType === 'fa-detail-16') {
+            createdDoc = {
+              dokumenId,
+              tahun,
+              bulan: bulan || (triwulan - 1) * 3 + 1,
+              tanggal: tanggalDokumen || nowIso.slice(0, 10),
+              nomorDokumen: nomorDokumen || '-',
+              jenisData: 'Pagu Awal',
+              jenisRevisi: '-',
+              paguTotal: Math.round(Number(payload.paguTotalDokumen) || totalNominal),
+              jumlahAkun: insertedCount + updatedCount,
+              createdBy: user.userId,
+              createdAt: nowIso,
+            };
+            this.state.snapshot.paguDokumen.unshift(createdDoc);
+          }
           const sourceLabel = sourceType === 'fa-detail-16' ? 'FA Detail 16 (Pagu Awal)' : 'POK Rencana';
           this.addAudit(
             user,
@@ -1907,7 +1988,14 @@ export class PintuEngine {
             `Impor ${sourceLabel} TA ${tahun} TW ${triwulan}${nomorDokumen ? ` (${nomorDokumen})` : ''}: ${insertedCount} baru, ${updatedCount} diperbarui (Total Rp ${totalNominal})`,
           );
           this.persist();
-          return { importMode, insertedCount, updatedCount, totalNominal };
+          return {
+            importMode,
+            insertedCount,
+            updatedCount,
+            totalNominal,
+            dokumen: createdDoc,
+            createdRencana: createdItems,
+          };
         }
 
         // importMode === 'revisi'
@@ -1954,6 +2042,7 @@ export class PintuEngine {
             ...(rowRevisiKe ? { revisiKe: rowRevisiKe } : {}),
             ...(rowKategoriRevisi ? { kategoriRevisi: rowKategoriRevisi } : {}),
             nomorDokumen: nomorDokumen || (row.nomorDokumen ? String(row.nomorDokumen).trim() : ''),
+            batchId: dokumenId,
             keterangan: ketStr,
             createdBy: user.userId,
             createdAt: nowIso,
@@ -1963,11 +2052,31 @@ export class PintuEngine {
           netNominal += jenisRevisi === 'Pengurangan' ? -nominalRevisi : nominalRevisi;
         }
 
-        if (insertedCount === 0) {
+        if (insertedCount === 0 && sourceType !== 'fa-detail-16') {
           throw new Error('Tidak ada baris POK revisi yang valid untuk disimpan.');
         }
 
-        this.state.snapshot.revisiBelanja.unshift(...createdRevisi.reverse());
+        if (createdRevisi.length > 0) {
+          this.state.snapshot.revisiBelanja.unshift(...createdRevisi.reverse());
+        }
+        const paguTotalDokumen = Math.round(Number(payload.paguTotalDokumen) || 0);
+        const createdDoc: PaguDokumenRecord = {
+          dokumenId,
+          tahun,
+          bulan: bulan || (triwulan - 1) * 3 + 1,
+          tanggal: tanggalDokumen || tanggalRevisi || nowIso.slice(0, 10),
+          nomorDokumen: nomorDokumen || '-',
+          jenisData: 'Revisi',
+          jenisRevisi: kategoriRevisi || (netNominal < 0 ? 'Pengurangan' : 'Penambahan'),
+          ...(revisiKe ? { revisiKe } : {}),
+          paguTotal: paguTotalDokumen,
+          netRevisi: netNominal,
+          jumlahAkun: insertedCount,
+          createdBy: user.userId,
+          createdAt: nowIso,
+        };
+        this.state.snapshot.paguDokumen.unshift(createdDoc);
+
         const sign = netNominal < 0 ? '-' : '+';
         const revTag = `${revisiKe ? ` Rev ke-${revisiKe}` : ''}${kategoriRevisi ? ` (${kategoriRevisi})` : ''}${nomorDokumen ? ` · ${nomorDokumen}` : ''}`;
         this.addAudit(
@@ -1978,7 +2087,14 @@ export class PintuEngine {
           `Impor Revisi Pagu TA ${tahun} TW ${triwulan}${revTag}: ${insertedCount} akun (Neto ${sign}Rp ${Math.abs(netNominal)})`,
         );
         this.persist();
-        return { importMode, insertedCount, updatedCount: 0, netNominal };
+        return {
+          importMode,
+          insertedCount,
+          updatedCount: 0,
+          netNominal,
+          dokumen: createdDoc,
+          createdRevisi,
+        };
       }
 
       case 'manageUser': {

@@ -107,22 +107,34 @@ export const DashboardView: React.FC = () => {
   }, [snapshot.penunjukanPlh, today]);
 
   const availableBudgetYears = useMemo(
-    () => getAvailableBudgetYears(snapshot.rencanaBelanja, snapshot.realisasiBelanja, snapshot.revisiBelanja),
-    [snapshot.rencanaBelanja, snapshot.realisasiBelanja, snapshot.revisiBelanja],
+    () =>
+      getAvailableBudgetYears(
+        snapshot.rencanaBelanja,
+        snapshot.realisasiBelanja,
+        snapshot.revisiBelanja,
+        snapshot.paguDokumen,
+      ),
+    [snapshot.rencanaBelanja, snapshot.realisasiBelanja, snapshot.revisiBelanja, snapshot.paguDokumen],
   );
 
   const activeJenisYear =
     selectedJenisYear && availableBudgetYears.includes(selectedJenisYear)
       ? selectedJenisYear
-      : availableBudgetYears[0];
+      : availableYearsOrFallback(availableBudgetYears);
 
-  // Analitik singkat Belanja (menggunakan Pagu Efektif = Pagu Awal TW I + Revisi s.d. periode)
+  function availableYearsOrFallback(years: number[]) {
+    return years[0] || new Date().getFullYear();
+  }
+
+  // Analitik singkat Belanja (menggunakan Pagu Efektif sesuai Default Pagu aktif)
   const belanjaSummary = useMemo(() => {
     const unit2List = snapshot.unitKerja.filter((u) => u.tingkatPimpinan === 2);
     const currentMonth = new Date().getMonth() + 1;
     const currentTw = Math.min(4, Math.max(1, Math.ceil(currentMonth / 3))) as 1 | 2 | 3 | 4;
     const currentSem = currentMonth <= 6 ? 1 : 2;
-    const targetTw = belanjaPeriod === 'Triwulan' ? currentTw : belanjaPeriod === 'Semester' ? (currentSem === 1 ? 2 : 4) : 4;
+    const targetTw = (
+      belanjaPeriod === 'Triwulan' ? currentTw : belanjaPeriod === 'Semester' ? (currentSem === 1 ? 2 : 4) : 4
+    ) as 1 | 2 | 3 | 4;
 
     const filterRealisasiByPeriod = (unitId?: string) =>
       snapshot.realisasiBelanja.filter((r) => {
@@ -136,28 +148,17 @@ export const DashboardView: React.FC = () => {
       });
 
     const getPaguEfektifUnit = (unitId?: string) => {
-      const paguAwal = snapshot.rencanaBelanja
-        .filter((r) => {
-          if (Number(r.tahun) !== activeJenisYear) return false;
-          if (Number(r.triwulan) !== 1) return false;
-          if (unitId && r.unitId !== unitId) return false;
-          if (!unitId && belanjaUnitFilter !== 'ALL' && r.unitId !== belanjaUnitFilter) return false;
-          return true;
-        })
-        .reduce((acc, r) => acc + (Number(r.pagu) || 0), 0);
-      const revNeto = (snapshot.revisiBelanja || [])
-        .filter((rev) => {
-          if (Number(rev.tahun) !== activeJenisYear) return false;
-          if (Number(rev.triwulan) > targetTw) return false;
-          if (unitId && rev.unitId !== unitId) return false;
-          if (!unitId && belanjaUnitFilter !== 'ALL' && rev.unitId !== belanjaUnitFilter) return false;
-          return true;
-        })
-        .reduce((acc, rev) => {
-          const val = Math.abs(Number(rev.nominalRevisi) || 0);
-          return acc + (rev.jenisRevisi === 'Pengurangan' ? -val : val);
-        }, 0);
-      return Math.max(0, paguAwal + revNeto);
+      const unitScope = unitId || (belanjaUnitFilter !== 'ALL' ? belanjaUnitFilter : 'ALL');
+      const summary = computeJenisBelanjaTriwulanSummary({
+        rencanaBelanja: snapshot.rencanaBelanja,
+        revisiBelanja: snapshot.revisiBelanja,
+        realisasiBelanja: snapshot.realisasiBelanja,
+        paguDokumen: snapshot.paguDokumen,
+        defaultPaguByYear: snapshot.config.defaultPaguByYear,
+        tahun: activeJenisYear,
+        unitId: unitScope,
+      });
+      return summary.totalByTw[targetTw].paguEfektif;
     };
 
     const totalPagu = getPaguEfektifUnit();
@@ -177,6 +178,8 @@ export const DashboardView: React.FC = () => {
     snapshot.rencanaBelanja,
     snapshot.revisiBelanja,
     snapshot.realisasiBelanja,
+    snapshot.paguDokumen,
+    snapshot.config.defaultPaguByYear,
     snapshot.unitKerja,
     belanjaPeriod,
     belanjaUnitFilter,
@@ -189,9 +192,18 @@ export const DashboardView: React.FC = () => {
         rencanaBelanja: snapshot.rencanaBelanja,
         revisiBelanja: snapshot.revisiBelanja,
         realisasiBelanja: snapshot.realisasiBelanja,
+        paguDokumen: snapshot.paguDokumen,
+        defaultPaguByYear: snapshot.config.defaultPaguByYear,
         tahun: activeJenisYear,
       }),
-    [snapshot.rencanaBelanja, snapshot.revisiBelanja, snapshot.realisasiBelanja, activeJenisYear],
+    [
+      snapshot.rencanaBelanja,
+      snapshot.revisiBelanja,
+      snapshot.realisasiBelanja,
+      snapshot.paguDokumen,
+      snapshot.config.defaultPaguByYear,
+      activeJenisYear,
+    ],
   );
 
   // Informasi Penggunaan Kendaraan

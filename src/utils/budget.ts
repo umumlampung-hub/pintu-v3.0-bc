@@ -1,4 +1,10 @@
-import type { JenisBelanjaKode, RealisasiBelanja, RencanaBelanja, RevisiBelanja } from '../types/pintu';
+import type {
+  JenisBelanjaKode,
+  PaguDokumenRecord,
+  RealisasiBelanja,
+  RencanaBelanja,
+  RevisiBelanja,
+} from '../types/pintu';
 
 export type TriwulanNumber = 1 | 2 | 3 | 4;
 
@@ -146,10 +152,256 @@ export function getSignedRevisiNominal(rev: Pick<RevisiBelanja, 'jenisRevisi' | 
   return rev.jenisRevisi === 'Pengurangan' ? -absVal : absVal;
 }
 
+export interface PaguDokumenDisplayItem extends PaguDokumenRecord {
+  isPersisted: boolean;
+  legacyKey?: string;
+}
+
+function makeLegacyAwalKey(r: Pick<RencanaBelanja, 'tahun' | 'nomorDokumen' | 'tanggalDokumen'>): string {
+  return `${Number(r.tahun) || 0}::${String(r.nomorDokumen || '').trim().toLowerCase()}::${String(r.tanggalDokumen || '').trim()}`;
+}
+
+function makeLegacyRevKey(
+  rev: Pick<RevisiBelanja, 'revisiId' | 'tahun' | 'revisiKe' | 'nomorDokumen' | 'tanggalRevisi' | 'kategoriRevisi' | 'jenisRevisi'>,
+): string {
+  const isPokRev = String(rev.revisiId || '').startsWith('REV-POK-');
+  const hasGroupMeta = Boolean(rev.revisiKe || rev.nomorDokumen || isPokRev);
+  if (!hasGroupMeta) {
+    return `SINGLE::${rev.revisiId}`;
+  }
+  return `${Number(rev.tahun) || 0}::${rev.revisiKe || ''}::${String(rev.nomorDokumen || '').trim().toLowerCase()}::${String(rev.tanggalRevisi || '').trim()}::${String(rev.kategoriRevisi || rev.jenisRevisi || '').trim().toLowerCase()}`;
+}
+
+function comparePaguDocsChronological(a: PaguDokumenDisplayItem, b: PaguDokumenDisplayItem): number {
+  const yrDiff = (Number(a.tahun) || 0) - (Number(b.tahun) || 0);
+  if (yrDiff !== 0) return yrDiff;
+  if (a.jenisData !== b.jenisData) {
+    return a.jenisData === 'Pagu Awal' ? -1 : 1;
+  }
+  if (a.jenisData === 'Revisi' && b.jenisData === 'Revisi') {
+    const revA = Number(a.revisiKe) || 0;
+    const revB = Number(b.revisiKe) || 0;
+    if (revA !== revB && (revA > 0 || revB > 0)) return revA - revB;
+  }
+  const tglDiff = String(a.tanggal || '').localeCompare(String(b.tanggal || ''));
+  if (tglDiff !== 0) return tglDiff;
+  return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+}
+
+export function buildPaguHistoryList(params: {
+  paguDokumen?: PaguDokumenRecord[];
+  rencanaBelanja?: RencanaBelanja[];
+  revisiBelanja?: RevisiBelanja[];
+}): PaguDokumenDisplayItem[] {
+  const { paguDokumen = [], rencanaBelanja = [], revisiBelanja = [] } = params;
+  const items: PaguDokumenDisplayItem[] = [];
+  const persistedIds = new Set<string>();
+
+  for (const doc of paguDokumen) {
+    if (!doc?.dokumenId) continue;
+    persistedIds.add(doc.dokumenId);
+    items.push({
+      ...doc,
+      tahun: Number(doc.tahun) || new Date().getFullYear(),
+      bulan: Number(doc.bulan) || 1,
+      paguTotal: Number(doc.paguTotal) || 0,
+      netRevisi: doc.netRevisi !== undefined ? Number(doc.netRevisi) : undefined,
+      revisiKe: doc.revisiKe !== undefined && Number(doc.revisiKe) > 0 ? Number(doc.revisiKe) : undefined,
+      isPersisted: true,
+    });
+  }
+
+  // Synthesize legacy RNC-POK-* Pagu Awal rows that are not covered by paguDokumen
+  const legacyAwalGroups = new Map<string, RencanaBelanja[]>();
+  for (const r of rencanaBelanja) {
+    if (!r.rencanaId.startsWith('RNC-POK-')) continue;
+    if (r.batchId && persistedIds.has(r.batchId)) continue;
+    const key = r.batchId ? `BATCH::${r.batchId}` : makeLegacyAwalKey(r);
+    const list = legacyAwalGroups.get(key);
+    if (list) list.push(r);
+    else legacyAwalGroups.set(key, [r]);
+  }
+
+  for (const [legacyKey, group] of legacyAwalGroups.entries()) {
+    const first = group[0];
+    const yr = Number(first.tahun) || new Date().getFullYear();
+    const bln = Number(first.bulan) || ((Number(first.triwulan) || 1) - 1) * 3 + 1;
+    const tgl = first.tanggalDokumen || String(first.updatedAt || '').slice(0, 10) || `${yr}-01-01`;
+    const totalPagu = group.reduce((sum, r) => sum + (Number(r.pagu) || 0), 0);
+    items.push({
+      dokumenId: first.batchId || `LEGACY-AWAL-${yr}-${items.length + 1}`,
+      tahun: yr,
+      bulan: bln,
+      tanggal: tgl,
+      nomorDokumen: first.nomorDokumen || 'DIPA / POK Awal',
+      jenisData: 'Pagu Awal',
+      jenisRevisi: '-',
+      revisiKe: undefined,
+      paguTotal: totalPagu,
+      jumlahAkun: group.length,
+      createdAt: first.updatedAt || `${tgl}T00:00:00.000Z`,
+      isPersisted: false,
+      legacyKey,
+    });
+  }
+
+  // Compute Pagu Awal baseline by year to estimate paguTotal for legacy revisions
+  const awalTotalByYear = new Map<number, number>();
+  for (const item of items) {
+    if (item.jenisData === 'Pagu Awal') {
+      awalTotalByYear.set(item.tahun, (awalTotalByYear.get(item.tahun) || 0) + item.paguTotal);
+    }
+  }
+
+  // Synthesize legacy RevisiBelanja groups not covered by paguDokumen
+  const legacyRevGroups = new Map<string, RevisiBelanja[]>();
+  for (const rev of revisiBelanja) {
+    if (rev.batchId && persistedIds.has(rev.batchId)) continue;
+    const key = rev.batchId ? `BATCH::${rev.batchId}` : makeLegacyRevKey(rev);
+    const list = legacyRevGroups.get(key);
+    if (list) list.push(rev);
+    else legacyRevGroups.set(key, [rev]);
+  }
+
+  const legacyRevItems: PaguDokumenDisplayItem[] = [];
+  for (const [legacyKey, group] of legacyRevGroups.entries()) {
+    const first = group[0];
+    const yr = Number(first.tahun) || new Date().getFullYear();
+    const bln = resolveRevisiBulan(first);
+    const netRevisi = group.reduce((sum, rev) => sum + getSignedRevisiNominal(rev), 0);
+    legacyRevItems.push({
+      dokumenId: first.batchId || `LEGACY-REV-${yr}-${legacyRevItems.length + 1}`,
+      tahun: yr,
+      bulan: bln,
+      tanggal: first.tanggalRevisi || `${yr}-01-01`,
+      nomorDokumen: first.nomorDokumen || '-',
+      jenisData: 'Revisi',
+      jenisRevisi: first.kategoriRevisi || first.jenisRevisi || 'Revisi',
+      revisiKe: first.revisiKe && Number(first.revisiKe) > 0 ? Number(first.revisiKe) : undefined,
+      paguTotal: 0,
+      netRevisi,
+      jumlahAkun: group.length,
+      createdBy: first.createdBy,
+      createdAt: first.createdAt || `${first.tanggalRevisi || yr + '-01-01'}T00:00:00.000Z`,
+      isPersisted: false,
+      legacyKey,
+    });
+  }
+
+  legacyRevItems.sort(comparePaguDocsChronological);
+  const runningYearNet = new Map<number, number>();
+  for (const item of legacyRevItems) {
+    const prevNet = runningYearNet.get(item.tahun) || 0;
+    const nextNet = prevNet + (item.netRevisi || 0);
+    runningYearNet.set(item.tahun, nextNet);
+    const baseAwal = awalTotalByYear.get(item.tahun) || 0;
+    item.paguTotal = Math.max(0, baseAwal + nextNet);
+    items.push(item);
+  }
+
+  // Return newest first for history table
+  return items.sort((a, b) => comparePaguDocsChronological(b, a));
+}
+
+export function resolveActiveBudgetSlice(params: {
+  rencanaBelanja: RencanaBelanja[];
+  revisiBelanja?: RevisiBelanja[];
+  paguDokumen?: PaguDokumenRecord[];
+  defaultPaguByYear?: Record<string, string>;
+  tahun: number;
+}): {
+  rencanaBelanja: RencanaBelanja[];
+  revisiBelanja: RevisiBelanja[];
+  activeDoc: PaguDokumenDisplayItem | null;
+} {
+  const {
+    rencanaBelanja,
+    revisiBelanja = [],
+    paguDokumen = [],
+    defaultPaguByYear,
+    tahun,
+  } = params;
+  const targetYear = Number(tahun);
+  const activeDocId = defaultPaguByYear?.[String(targetYear)];
+  if (!activeDocId) {
+    return { rencanaBelanja, revisiBelanja, activeDoc: null };
+  }
+
+  const yearDocs = buildPaguHistoryList({
+    paguDokumen,
+    rencanaBelanja,
+    revisiBelanja,
+  })
+    .filter((d) => Number(d.tahun) === targetYear)
+    .sort(comparePaguDocsChronological);
+
+  const targetIdx = yearDocs.findIndex((d) => d.dokumenId === activeDocId);
+  if (targetIdx === -1) {
+    return { rencanaBelanja, revisiBelanja, activeDoc: null };
+  }
+
+  const targetDoc = yearDocs[targetIdx];
+  let baseAwalIdx = -1;
+  for (let i = targetIdx; i >= 0; i--) {
+    if (yearDocs[i].jenisData === 'Pagu Awal') {
+      baseAwalIdx = i;
+      break;
+    }
+  }
+  if (baseAwalIdx === -1) {
+    baseAwalIdx = yearDocs.findIndex((d) => d.jenisData === 'Pagu Awal');
+  }
+  const baseAwalDoc = baseAwalIdx !== -1 ? yearDocs[baseAwalIdx] : null;
+
+  const filteredRencana = rencanaBelanja.filter((r) => {
+    if (Number(r.tahun) !== targetYear) return true;
+    if (!r.rencanaId.startsWith('RNC-POK-')) return true;
+    if (!baseAwalDoc) return false;
+    if (baseAwalDoc.isPersisted) {
+      return r.batchId === baseAwalDoc.dokumenId;
+    }
+    const key = r.batchId ? `BATCH::${r.batchId}` : makeLegacyAwalKey(r);
+    return key === baseAwalDoc.legacyKey;
+  });
+
+  let filteredRevisi: RevisiBelanja[];
+  if (targetDoc.jenisData === 'Pagu Awal') {
+    filteredRevisi = revisiBelanja.filter((rev) => Number(rev.tahun) !== targetYear);
+  } else {
+    const startIdx = baseAwalIdx !== -1 && baseAwalIdx < targetIdx ? baseAwalIdx + 1 : 0;
+    const activeRevDocs = yearDocs
+      .slice(startIdx, targetIdx + 1)
+      .filter((d) => d.jenisData === 'Revisi');
+    const allowedBatchIds = new Set(
+      activeRevDocs.filter((d) => d.isPersisted).map((d) => d.dokumenId),
+    );
+    const allowedLegacyKeys = new Set(
+      activeRevDocs.filter((d) => !d.isPersisted && d.legacyKey).map((d) => d.legacyKey as string),
+    );
+
+    filteredRevisi = revisiBelanja.filter((rev) => {
+      if (Number(rev.tahun) !== targetYear) return true;
+      if (rev.batchId && allowedBatchIds.has(rev.batchId)) return true;
+      if (!rev.batchId || !paguDokumen.some((d) => d.dokumenId === rev.batchId)) {
+        const key = rev.batchId ? `BATCH::${rev.batchId}` : makeLegacyRevKey(rev);
+        return allowedLegacyKeys.has(key);
+      }
+      return false;
+    });
+  }
+
+  return {
+    rencanaBelanja: filteredRencana,
+    revisiBelanja: filteredRevisi,
+    activeDoc: targetDoc,
+  };
+}
+
 export function getAvailableBudgetYears(
   rencanaBelanja: RencanaBelanja[],
   realisasiBelanja: RealisasiBelanja[],
   revisiBelanja: RevisiBelanja[] = [],
+  paguDokumen: PaguDokumenRecord[] = [],
 ): number[] {
   const years = new Set<number>();
   for (const r of rencanaBelanja) {
@@ -160,6 +412,9 @@ export function getAvailableBudgetYears(
   }
   for (const r of revisiBelanja) {
     if (r.tahun) years.add(Number(r.tahun));
+  }
+  for (const d of paguDokumen) {
+    if (d.tahun) years.add(Number(d.tahun));
   }
   if (years.size === 0) {
     years.add(new Date().getFullYear());
@@ -194,12 +449,29 @@ export function computeJenisBelanjaTriwulanSummary(params: {
   rencanaBelanja: RencanaBelanja[];
   realisasiBelanja: RealisasiBelanja[];
   revisiBelanja?: RevisiBelanja[];
+  paguDokumen?: PaguDokumenRecord[];
+  defaultPaguByYear?: Record<string, string>;
   tahun: number;
   unitId?: string;
 }): JenisBelanjaTriwulanSummary {
-  const { rencanaBelanja, realisasiBelanja, revisiBelanja = [], tahun, unitId } = params;
+  const {
+    rencanaBelanja: rawRencana,
+    realisasiBelanja,
+    revisiBelanja: rawRevisi = [],
+    paguDokumen,
+    defaultPaguByYear,
+    tahun,
+    unitId,
+  } = params;
+  const { rencanaBelanja, revisiBelanja } = resolveActiveBudgetSlice({
+    rencanaBelanja: rawRencana,
+    revisiBelanja: rawRevisi,
+    paguDokumen,
+    defaultPaguByYear,
+    tahun,
+  });
   const rencanaById = new Map<string, RencanaBelanja>();
-  for (const r of rencanaBelanja) {
+  for (const r of rawRencana) {
     rencanaById.set(r.rencanaId, r);
   }
 
@@ -466,6 +738,8 @@ export function computeMonthlyEffectivePagu(params: {
   rencanaBelanja: RencanaBelanja[];
   revisiBelanja?: RevisiBelanja[];
   realisasiBelanja: RealisasiBelanja[];
+  paguDokumen?: PaguDokumenRecord[];
+  defaultPaguByYear?: Record<string, string>;
   tahun: number;
   bulan: number;
   unitId: string;
@@ -474,9 +748,11 @@ export function computeMonthlyEffectivePagu(params: {
   uraian?: string;
 }): MonthlyEffectivePaguResult {
   const {
-    rencanaBelanja,
-    revisiBelanja = [],
+    rencanaBelanja: rawRencana,
+    revisiBelanja: rawRevisi = [],
     realisasiBelanja,
+    paguDokumen,
+    defaultPaguByYear,
     tahun,
     bulan,
     unitId,
@@ -485,13 +761,21 @@ export function computeMonthlyEffectivePagu(params: {
     uraian = '',
   } = params;
 
+  const { rencanaBelanja, revisiBelanja } = resolveActiveBudgetSlice({
+    rencanaBelanja: rawRencana,
+    revisiBelanja: rawRevisi,
+    paguDokumen,
+    defaultPaguByYear,
+    tahun,
+  });
+
   const targetBulan = Math.min(12, Math.max(1, Math.round(Number(bulan) || 1)));
   const targetKode = resolveJenisBelanjaKode(akunBelanja, jenisBelanja);
   const targetAkunCode = extractAkunCodeForMatch(akunBelanja);
   const targetUraianNorm = normalizeTextForMatch(uraian);
 
   const rencanaById = new Map<string, RencanaBelanja>();
-  for (const r of rencanaBelanja) {
+  for (const r of rawRencana) {
     rencanaById.set(r.rencanaId, r);
   }
 
@@ -668,16 +952,34 @@ export function computeMonthlyBudgetReport(params: {
   rencanaBelanja: RencanaBelanja[];
   realisasiBelanja: RealisasiBelanja[];
   revisiBelanja?: RevisiBelanja[];
+  paguDokumen?: PaguDokumenRecord[];
+  defaultPaguByYear?: Record<string, string>;
   tahun: number;
   bulan: number;
   unitId?: string;
 }): MonthlyBudgetReport {
-  const { rencanaBelanja, realisasiBelanja, revisiBelanja = [], tahun, bulan, unitId } = params;
+  const {
+    rencanaBelanja: rawRencana,
+    realisasiBelanja,
+    revisiBelanja: rawRevisi = [],
+    paguDokumen,
+    defaultPaguByYear,
+    tahun,
+    bulan,
+    unitId,
+  } = params;
+  const { rencanaBelanja, revisiBelanja } = resolveActiveBudgetSlice({
+    rencanaBelanja: rawRencana,
+    revisiBelanja: rawRevisi,
+    paguDokumen,
+    defaultPaguByYear,
+    tahun,
+  });
   const targetBulan = Math.min(12, Math.max(1, Math.round(Number(bulan) || 1)));
   const matchesUnit = (itemUnitId?: string) => !unitId || unitId === 'ALL' || itemUnitId === unitId;
 
   const rencanaById = new Map<string, RencanaBelanja>();
-  for (const r of rencanaBelanja) {
+  for (const r of rawRencana) {
     rencanaById.set(r.rencanaId, r);
   }
 

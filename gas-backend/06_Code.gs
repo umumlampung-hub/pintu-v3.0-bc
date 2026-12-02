@@ -832,6 +832,76 @@ function doPost(e) {
         recordAudit_(actor.userId, actor.nama, 'RevisiBelanja', 'DELETE', String(payload.revisiId || ''), 'Hapus revisi belanja');
         return jsonResponse_(true, true);
 
+      case 'deletePaguDokumen':
+        requireRoles(['Admin', 'Pelaksana Keuangan']);
+        var delDocId = String(payload.dokumenId || '').trim();
+        if (!delDocId) return jsonResponse_(false, 'ID dokumen pagu wajib diisi.');
+        var allPaguDocs = readTable_('DB_SUPPORT', 'PaguDokumen');
+        var targetPaguDoc = null;
+        for (var pdi = 0; pdi < allPaguDocs.length; pdi++) {
+          if (String(allPaguDocs[pdi].dokumenId) === delDocId) {
+            targetPaguDoc = allPaguDocs[pdi];
+            break;
+          }
+        }
+        if (!targetPaguDoc) return jsonResponse_(false, 'Dokumen riwayat pagu tidak ditemukan.');
+        deleteRecordById_('DB_SUPPORT', 'PaguDokumen', 'dokumenId', delDocId);
+        var rncToClean = readTable_('DB_SUPPORT', 'RencanaBelanja');
+        for (var rci = 0; rci < rncToClean.length; rci++) {
+          if (String(rncToClean[rci].batchId || '') === delDocId) {
+            deleteRecordById_('DB_SUPPORT', 'RencanaBelanja', 'rencanaId', String(rncToClean[rci].rencanaId));
+          }
+        }
+        var revToClean = readTable_('DB_SUPPORT', 'RevisiBelanja');
+        for (var vci = 0; vci < revToClean.length; vci++) {
+          if (String(revToClean[vci].batchId || '') === delDocId) {
+            deleteRecordById_('DB_SUPPORT', 'RevisiBelanja', 'revisiId', String(revToClean[vci].revisiId));
+          }
+        }
+        var delCfgRows = readTable_('DB_CORE', 'Config');
+        var delDefMap = {};
+        var hasDefKey = false;
+        delCfgRows.forEach(function (r) {
+          if (r.key === 'defaultPaguByYearJson') {
+            hasDefKey = true;
+            try { delDefMap = JSON.parse(r.value || '{}') || {}; } catch (e) { delDefMap = {}; }
+          }
+        });
+        if (delDefMap[String(targetPaguDoc.tahun)] === delDocId) {
+          delete delDefMap[String(targetPaguDoc.tahun)];
+          if (hasDefKey) {
+            updateRecordById_('DB_CORE', 'Config', 'key', 'defaultPaguByYearJson', { value: JSON.stringify(delDefMap) });
+          }
+        }
+        recordAudit_(actor.userId, actor.nama, 'PaguDokumen', 'DELETE', delDocId, 'Hapus dokumen ' + targetPaguDoc.jenisData + ' TA ' + targetPaguDoc.tahun);
+        return jsonResponse_(true, { dokumenId: delDocId, defaultPaguByYear: delDefMap });
+
+      case 'setDefaultPagu':
+        requireRoles(['Admin', 'Pelaksana Keuangan']);
+        var defTahun = Number(payload.tahun);
+        var defDokId = String(payload.dokumenId || '').trim();
+        if (!defTahun || defTahun < 2000 || !defDokId) {
+          return jsonResponse_(false, 'Tahun dan dokumen pagu default wajib dipilih.');
+        }
+        var cfgTableRows = readTable_('DB_CORE', 'Config');
+        var existingDefMap = {};
+        var defRowExists = false;
+        cfgTableRows.forEach(function (r) {
+          if (r.key === 'defaultPaguByYearJson') {
+            defRowExists = true;
+            try { existingDefMap = JSON.parse(r.value || '{}') || {}; } catch (e) { existingDefMap = {}; }
+          }
+        });
+        existingDefMap[String(defTahun)] = defDokId;
+        var nextDefJson = JSON.stringify(existingDefMap);
+        if (defRowExists) {
+          updateRecordById_('DB_CORE', 'Config', 'key', 'defaultPaguByYearJson', { value: nextDefJson });
+        } else {
+          appendRecord_('DB_CORE', 'Config', { key: 'defaultPaguByYearJson', value: nextDefJson });
+        }
+        recordAudit_(actor.userId, actor.nama, 'Config', 'SET_DEFAULT_PAGU', defDokId, 'Tetapkan pagu default TA ' + defTahun + ': ' + String(payload.label || defDokId));
+        return jsonResponse_(true, { tahun: defTahun, dokumenId: defDokId, defaultPaguByYear: existingDefMap });
+
       case 'importPokBelanja':
         var pokMode = payload.importMode === 'revisi' ? 'revisi' : 'rencana';
         requireRoles(
@@ -855,6 +925,7 @@ function doPost(e) {
         if (pokItems.length === 0) return jsonResponse_(false, 'Tidak ada data POK untuk diimpor.');
         var pokNow = new Date().toISOString();
         var pokTs = Date.now();
+        var pokDocId = 'PAGU-DOC-' + pokTs;
         var pokBatch = [];
         var pokUpdatedCount = 0;
         var pokTotalNominal = 0;
@@ -878,15 +949,14 @@ function doPost(e) {
             var pTarget = Math.round(Number(pRow.targetRealisasi) || pPagu);
 
             var matchedRnc = null;
-            if (pokStrategy === 'upsert') {
+            if (pokStrategy === 'upsert' && pokSourceType !== 'fa-detail-16') {
               var keyAkun = extractAkun(pAkun);
               var keyUraian = normStr(pUraian);
               for (var eri = 0; eri < existingRnc.length; eri++) {
                 var exR = existingRnc[eri];
                 var sameBase = Number(exR.tahun) === pokTahun && exR.unitId === pUnit &&
                   extractAkun(exR.akunBelanja) === keyAkun && normStr(exR.uraian) === keyUraian;
-                var isFaMatch = pokSourceType === 'fa-detail-16' && String(exR.rencanaId || '').indexOf('RNC-POK-') === 0;
-                if (sameBase && (isFaMatch || Number(exR.triwulan) === pokTw)) {
+                if (sameBase && Number(exR.triwulan) === pokTw) {
                   matchedRnc = exR;
                   break;
                 }
@@ -921,6 +991,7 @@ function doPost(e) {
                 targetRealisasi: pTarget,
                 tanggalDokumen: pokTanggalDok,
                 nomorDokumen: pokNomorDok,
+                batchId: pokSourceType === 'fa-detail-16' ? pokDocId : '',
                 updatedAt: pokNow
               });
             }
@@ -932,8 +1003,27 @@ function doPost(e) {
           if (pokBatch.length > 0) {
             appendRecordsBatch_('DB_SUPPORT', 'RencanaBelanja', pokBatch);
           }
+          var createdAwalDoc = null;
+          if (pokSourceType === 'fa-detail-16') {
+            createdAwalDoc = {
+              dokumenId: pokDocId,
+              tahun: pokTahun,
+              bulan: pokBulan || ((pokTw - 1) * 3 + 1),
+              tanggal: pokTanggalDok || pokNow.slice(0, 10),
+              nomorDokumen: pokNomorDok || '-',
+              jenisData: 'Pagu Awal',
+              jenisRevisi: '-',
+              revisiKe: '',
+              paguTotal: Math.round(Number(payload.paguTotalDokumen) || pokTotalNominal),
+              netRevisi: '',
+              jumlahAkun: pokBatch.length + pokUpdatedCount,
+              createdBy: actor.userId,
+              createdAt: pokNow
+            };
+            appendRecord_('DB_SUPPORT', 'PaguDokumen', createdAwalDoc);
+          }
           recordAudit_(actor.userId, actor.nama, 'RencanaBelanja', 'IMPORT_POK', 'POK-RNC-' + pokTahun + '-TW' + pokTw, 'Impor Pagu/POK Rencana: ' + pokBatch.length + ' baru, ' + pokUpdatedCount + ' diperbarui');
-          return jsonResponse_(true, { importMode: pokMode, insertedCount: pokBatch.length, updatedCount: pokUpdatedCount, totalNominal: pokTotalNominal });
+          return jsonResponse_(true, { importMode: pokMode, insertedCount: pokBatch.length, updatedCount: pokUpdatedCount, totalNominal: pokTotalNominal, dokumen: createdAwalDoc, createdRencana: pokBatch });
         } else {
           for (var pri = 0; pri < pokItems.length; pri++) {
             var rRow = pokItems[pri] || {};
@@ -959,16 +1049,37 @@ function doPost(e) {
               revisiKe: rRevKe,
               kategoriRevisi: rKatRev,
               nomorDokumen: pokNomorDok || (rRow.nomorDokumen ? String(rRow.nomorDokumen).trim() : ''),
+              batchId: pokDocId,
               keterangan: rRow.keterangan || 'Impor Revisi POK',
               createdBy: actor.userId,
               createdAt: pokNow
             });
             pokNetNominal += (rJenisRev === 'Pengurangan' ? -rNom : rNom);
           }
-          if (pokBatch.length === 0) return jsonResponse_(false, 'Tidak ada baris POK revisi yang valid untuk disimpan.');
-          appendRecordsBatch_('DB_SUPPORT', 'RevisiBelanja', pokBatch);
+          if (pokBatch.length === 0 && pokSourceType !== 'fa-detail-16') {
+            return jsonResponse_(false, 'Tidak ada baris POK revisi yang valid untuk disimpan.');
+          }
+          if (pokBatch.length > 0) {
+            appendRecordsBatch_('DB_SUPPORT', 'RevisiBelanja', pokBatch);
+          }
+          var createdRevDoc = {
+            dokumenId: pokDocId,
+            tahun: pokTahun,
+            bulan: pokBulan || ((pokTw - 1) * 3 + 1),
+            tanggal: pokTanggalDok || payload.tanggalRevisi || pokNow.slice(0, 10),
+            nomorDokumen: pokNomorDok || '-',
+            jenisData: 'Revisi',
+            jenisRevisi: pokKatRev || (pokNetNominal < 0 ? 'Pengurangan' : 'Penambahan'),
+            revisiKe: pokRevKe || '',
+            paguTotal: Math.round(Number(payload.paguTotalDokumen) || 0),
+            netRevisi: pokNetNominal,
+            jumlahAkun: pokBatch.length,
+            createdBy: actor.userId,
+            createdAt: pokNow
+          };
+          appendRecord_('DB_SUPPORT', 'PaguDokumen', createdRevDoc);
           recordAudit_(actor.userId, actor.nama, 'RevisiBelanja', 'IMPORT_POK', 'POK-REV-' + pokTahun + '-TW' + pokTw, 'Impor ' + pokBatch.length + ' baris POK Revisi');
-          return jsonResponse_(true, { importMode: pokMode, insertedCount: pokBatch.length, updatedCount: 0, netNominal: pokNetNominal });
+          return jsonResponse_(true, { importMode: pokMode, insertedCount: pokBatch.length, updatedCount: 0, netNominal: pokNetNominal, dokumen: createdRevDoc, createdRevisi: pokBatch });
         }
 
       case 'manageUser':

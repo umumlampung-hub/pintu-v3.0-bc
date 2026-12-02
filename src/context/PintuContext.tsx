@@ -168,6 +168,10 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
       ...seed.config,
       ...rawConfig,
       waContacts: Array.isArray(rawConfig.waContacts) ? rawConfig.waContacts : [],
+      defaultPaguByYear:
+        rawConfig.defaultPaguByYear && typeof rawConfig.defaultPaguByYear === 'object'
+          ? rawConfig.defaultPaguByYear
+          : {},
     },
     unitKerja: Array.isArray(data.unitKerja) && data.unitKerja.length > 0 ? data.unitKerja : seed.unitKerja,
     kategoriKegiatan: arr(data.kategoriKegiatan),
@@ -190,6 +194,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     permintaanAtk: arr(data.permintaanAtk),
     rencanaBelanja: arr(data.rencanaBelanja),
     revisiBelanja: arr(data.revisiBelanja),
+    paguDokumen: arr(data.paguDokumen),
     realisasiBelanja: arr(data.realisasiBelanja),
     ketidakhadiran: arr(data.ketidakhadiran),
     penunjukanPlh: arr(data.penunjukanPlh),
@@ -507,6 +512,83 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           return {
             ...prev,
             revisiBelanja: existing.filter((r) => r.revisiId !== revisiId),
+            lastSyncedAt: nowIso,
+          };
+        }
+        case 'importPokBelanja': {
+          const resObj =
+            result && typeof result === 'object'
+              ? (result as {
+                  dokumen?: NonNullable<PintuDatabaseSnapshot['paguDokumen']>[number];
+                  createdRencana?: PintuDatabaseSnapshot['rencanaBelanja'];
+                  createdRevisi?: NonNullable<PintuDatabaseSnapshot['revisiBelanja']>;
+                })
+              : null;
+          if (!resObj) return prev;
+          const nextRencana =
+            Array.isArray(resObj.createdRencana) && resObj.createdRencana.length > 0
+              ? [...resObj.createdRencana.slice().reverse(), ...prev.rencanaBelanja]
+              : prev.rencanaBelanja;
+          const nextRevisi =
+            Array.isArray(resObj.createdRevisi) && resObj.createdRevisi.length > 0
+              ? [...resObj.createdRevisi.slice().reverse(), ...(prev.revisiBelanja || [])]
+              : prev.revisiBelanja || [];
+          const nextDocs = resObj.dokumen
+            ? [
+                resObj.dokumen,
+                ...(prev.paguDokumen || []).filter((d) => d.dokumenId !== resObj.dokumen?.dokumenId),
+              ]
+            : prev.paguDokumen || [];
+          return {
+            ...prev,
+            rencanaBelanja: nextRencana,
+            revisiBelanja: nextRevisi,
+            paguDokumen: nextDocs,
+            lastSyncedAt: nowIso,
+          };
+        }
+        case 'setDefaultPagu': {
+          const tahunKey = String(payload.tahun || '');
+          const dokumenId = String(payload.dokumenId || '');
+          const resObj =
+            result && typeof result === 'object'
+              ? (result as { defaultPaguByYear?: Record<string, string> })
+              : null;
+          const nextMap =
+            resObj?.defaultPaguByYear && typeof resObj.defaultPaguByYear === 'object'
+              ? resObj.defaultPaguByYear
+              : {
+                  ...(prev.config.defaultPaguByYear || {}),
+                  ...(tahunKey && dokumenId ? { [tahunKey]: dokumenId } : {}),
+                };
+          return {
+            ...prev,
+            config: {
+              ...prev.config,
+              defaultPaguByYear: nextMap,
+            },
+            lastSyncedAt: nowIso,
+          };
+        }
+        case 'deletePaguDokumen': {
+          const dokumenId = String(payload.dokumenId || '');
+          const resObj =
+            result && typeof result === 'object'
+              ? (result as { defaultPaguByYear?: Record<string, string> })
+              : null;
+          return {
+            ...prev,
+            paguDokumen: (prev.paguDokumen || []).filter((d) => d.dokumenId !== dokumenId),
+            rencanaBelanja: prev.rencanaBelanja.filter((r) => r.batchId !== dokumenId),
+            revisiBelanja: (prev.revisiBelanja || []).filter((r) => r.batchId !== dokumenId),
+            ...(resObj?.defaultPaguByYear
+              ? {
+                  config: {
+                    ...prev.config,
+                    defaultPaguByYear: resObj.defaultPaguByYear,
+                  },
+                }
+              : {}),
             lastSyncedAt: nowIso,
           };
         }

@@ -368,8 +368,22 @@ export const RumahDinasView: React.FC = () => {
                     )}
                   </div>
                 ) : (
-                  <span className="font-medium text-emerald-700 dark:text-emerald-400">
-                    {rd.statusKondisi === 'Renovasi' ? 'Dalam Renovasi' : 'Kosong / Tersedia'}
+                  <span
+                    className={`font-medium ${
+                      rd.statusKondisi === 'Rusak Berat'
+                        ? 'text-rose-700 dark:text-rose-400'
+                        : rd.statusKondisi === 'Rusak Ringan' || rd.statusKondisi === 'Renovasi'
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                    }`}
+                  >
+                    {rd.statusKondisi === 'Renovasi'
+                      ? 'Dalam Renovasi'
+                      : rd.statusKondisi === 'Rusak Berat'
+                        ? 'Rusak Berat'
+                        : rd.statusKondisi === 'Rusak Ringan'
+                          ? 'Rusak Ringan'
+                          : 'Kosong / Tersedia'}
                   </span>
                 )}
                 <StatusLabel status={occupant ? 'Aktif' : rd.statusKondisi} />

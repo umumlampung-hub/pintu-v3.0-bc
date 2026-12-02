@@ -375,7 +375,7 @@ export interface RumahDinas {
   namaRumah: string;
   alamat: string;
   tipe: string;
-  statusKondisi: 'Layak Huni' | 'Renovasi';
+  statusKondisi: 'Baik/Layak Huni' | 'Rusak Ringan' | 'Rusak Berat' | 'Layak Huni' | 'Renovasi';
 }
 
 export interface HunianRumdin {

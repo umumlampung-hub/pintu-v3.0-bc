@@ -1310,8 +1310,8 @@ export class PintuEngine {
         ]);
         const rumdin = this.state.snapshot.rumahDinas.find((r) => r.rumdinId === String(payload.rumdinId));
         if (!rumdin) throw new Error('Unit Rumah Dinas tidak ditemukan.');
-        if (rumdin.statusKondisi === 'Renovasi') {
-          throw new Error(`Rumah Dinas "${rumdin.namaRumah}" sedang dalam status Renovasi.`);
+        if (rumdin.statusKondisi === 'Renovasi' || rumdin.statusKondisi === 'Rusak Berat') {
+          throw new Error(`Rumah Dinas "${rumdin.namaRumah}" sedang dalam status ${rumdin.statusKondisi}.`);
         }
         const tanggalMasuk = String(payload.tanggalMasuk);
         const tanggalKeluar = String(payload.tanggalKeluar);

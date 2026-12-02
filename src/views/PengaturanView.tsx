@@ -149,7 +149,7 @@ export const PengaturanView: React.FC = () => {
   const [rumdinNama, setRumdinNama] = useState('');
   const [rumdinAlamat, setRumdinAlamat] = useState('');
   const [rumdinTipe, setRumdinTipe] = useState('Tipe C / 90 m²');
-  const [rumdinStatusKondisi, setRumdinStatusKondisi] = useState<RumahDinas['statusKondisi']>('Layak Huni');
+  const [rumdinStatusKondisi, setRumdinStatusKondisi] = useState<RumahDinas['statusKondisi']>('Baik/Layak Huni');
   const [rumdinSubmitting, setRumdinSubmitting] = useState(false);
 
   const [editingKat, setEditingKat] = useState<KategoriKegiatan | null>(null);
@@ -922,7 +922,7 @@ export const PengaturanView: React.FC = () => {
     setRumdinNama('');
     setRumdinAlamat('');
     setRumdinTipe('Tipe C / 90 m²');
-    setRumdinStatusKondisi('Layak Huni');
+    setRumdinStatusKondisi('Baik/Layak Huni');
   };
 
   const startEditRumdin = (r: RumahDinas) => {
@@ -931,7 +931,13 @@ export const PengaturanView: React.FC = () => {
     setRumdinNama(r.namaRumah || '');
     setRumdinAlamat(r.alamat || '');
     setRumdinTipe(r.tipe || 'Tipe C / 90 m²');
-    setRumdinStatusKondisi(r.statusKondisi || 'Layak Huni');
+    const normalizedKondisi: RumahDinas['statusKondisi'] =
+      r.statusKondisi === 'Layak Huni'
+        ? 'Baik/Layak Huni'
+        : r.statusKondisi === 'Renovasi'
+          ? 'Rusak Ringan'
+          : r.statusKondisi || 'Baik/Layak Huni';
+    setRumdinStatusKondisi(normalizedKondisi);
   };
 
   const handleSubmitRumdin = async (e: React.FormEvent) => {
@@ -3188,9 +3194,11 @@ export const PengaturanView: React.FC = () => {
             <div className="space-y-2 text-xs">
               {snapshot.rumahDinas.map((r) => {
                 const statusTone =
-                  r.statusKondisi === 'Layak Huni'
+                  r.statusKondisi === 'Baik/Layak Huni' || r.statusKondisi === 'Layak Huni'
                     ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                    : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300';
+                    : r.statusKondisi === 'Rusak Berat'
+                      ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300';
                 const isBeingEdited = editingRumdin?.rumdinId === r.rumdinId;
                 return (
                   <div
@@ -3312,8 +3320,9 @@ export const PengaturanView: React.FC = () => {
                   onChange={(e) => setRumdinStatusKondisi(e.target.value as RumahDinas['statusKondisi'])}
                   className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                 >
-                  <option value="Layak Huni">Layak Huni</option>
-                  <option value="Renovasi">Renovasi</option>
+                  <option value="Baik/Layak Huni">Baik/Layak Huni</option>
+                  <option value="Rusak Ringan">Rusak Ringan</option>
+                  <option value="Rusak Berat">Rusak Berat</option>
                 </select>
               </div>
               <div className="sm:col-span-12">

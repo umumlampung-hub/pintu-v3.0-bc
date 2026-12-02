@@ -435,8 +435,8 @@ function doPost(e) {
           if (String(rumdinUnits[rui].rumdinId) === String(payload.rumdinId)) { rumdinUnit = rumdinUnits[rui]; break; }
         }
         if (!rumdinUnit) throw new Error('Unit Rumah Dinas tidak ditemukan.');
-        if (rumdinUnit.statusKondisi === 'Renovasi') {
-          throw new Error('Rumah Dinas "' + rumdinUnit.namaRumah + '" sedang dalam status Renovasi.');
+        if (rumdinUnit.statusKondisi === 'Renovasi' || rumdinUnit.statusKondisi === 'Rusak Berat') {
+          throw new Error('Rumah Dinas "' + rumdinUnit.namaRumah + '" sedang dalam status ' + rumdinUnit.statusKondisi + '.');
         }
         var tglMasuk = String(payload.tanggalMasuk || '');
         var tglKeluar = String(payload.tanggalKeluar || '');

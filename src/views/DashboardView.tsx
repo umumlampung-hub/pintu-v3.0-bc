@@ -237,7 +237,8 @@ export const DashboardView: React.FC = () => {
   // Showcase Rumah Dinas
   const rumdinStats = useMemo(() => {
     const activeOccupants = snapshot.hunianRumdin.filter((h) => h.status === 'Aktif');
-    const totalLayak = snapshot.rumahDinas.filter((r) => r.statusKondisi === 'Layak Huni').length || 1;
+    const totalLayak =
+      snapshot.rumahDinas.filter((r) => r.statusKondisi === 'Baik/Layak Huni' || r.statusKondisi === 'Layak Huni').length || 1;
     const occupancyPct = Math.min(100, Math.round((activeOccupants.length / totalLayak) * 100));
     return { activeOccupants, totalUnits: snapshot.rumahDinas.length, occupancyPct };
   }, [snapshot.hunianRumdin, snapshot.rumahDinas]);

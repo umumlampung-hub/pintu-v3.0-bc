@@ -33,6 +33,7 @@ import {
   formatJenisBelanjaLabel,
   getAvailableBudgetYears,
   isFaDetailRencanaRecord,
+  isFaDetailRevisiRecord,
   JENIS_BELANJA_META,
   resolveActiveBudgetSlice,
   resolveJenisBelanjaKode,
@@ -587,8 +588,23 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       });
     }
 
+    for (const rev of revisiList) {
+      if (!isFaDetailRevisiRecord(rev, paguDokumenList)) continue;
+      items.push({
+        id: rev.revisiId,
+        tahun: rev.tahun,
+        triwulan: rev.triwulan,
+        bulan: rev.bulan,
+        unitId: rev.unitId,
+        jenisBelanja: resolveJenisBelanjaKode(rev.akunBelanja, rev.jenisBelanja),
+        akunBelanja: rev.akunBelanja,
+        uraian: rev.uraian || rev.akunBelanja,
+        sourceTag: `Revisi POK${rev.revisiKe ? ` Ke-${rev.revisiKe}` : ''} ${rev.tahun}`,
+      });
+    }
+
     return items;
-  }, [snapshot.rencanaBelanja, paguBelanjaList, paguDokumenList]);
+  }, [snapshot.rencanaBelanja, paguBelanjaList, revisiList, paguDokumenList]);
 
   const handleSelectReferensiRencana = (nextRencanaId: string) => {
     setRencanaId(nextRencanaId);
@@ -1541,7 +1557,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       daftarPaguResult.items.length > 0 && filteredDaftarPagu.length === 0
         ? 'Tidak ada akun pagu yang cocok dengan filter unit kerja atau kata kunci pencarian.'
         : activeDoc && (Number(activeDoc.jumlahAkun) > 0 || Number(activeDoc.paguTotal) > 0)
-          ? `Dokumen ${activeDoc.jenisData}${activeDoc.revisiKe ? ` Ke-${activeDoc.revisiKe}` : ''} (${activeDoc.nomorDokumen || '-'}) tercatat senilai ${formatRupiah(activeDoc.paguTotal)}, namun rincian per akunnya tidak ditemukan di tabel database PaguBelanja. Pastikan backend/Google Apps Script terbaru sudah diterapkan lalu unggah ulang PDF FA Detail 16 jika diperlukan.`
+          ? `Dokumen ${activeDoc.jenisData}${activeDoc.revisiKe ? ` Ke-${activeDoc.revisiKe}` : ''} (${activeDoc.nomorDokumen || '-'}) tercatat senilai ${formatRupiah(activeDoc.paguTotal)}, namun rincian per akunnya tidak ditemukan di tabel database PaguBelanja / RevisiBelanja. Pastikan backend/Google Apps Script terbaru sudah diterapkan lalu unggah ulang PDF FA Detail 16 jika diperlukan.`
           : `Belum ada data pagu belanja untuk TA ${activeBudgetYear}. Unggah PDF FA Detail 16 (Pagu Awal) untuk mengisi daftar pagu otomatis.`;
 
     return (

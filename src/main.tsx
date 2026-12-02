@@ -1,4 +1,5 @@
 import {createRoot} from 'react-dom/client';
+import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
@@ -6,6 +7,17 @@ declare global {
   interface Window {
     __PINTU_BOOTED__?: boolean;
   }
+}
+
+if (import.meta.env.PROD) {
+  registerSW({
+    immediate: true,
+    onRegisteredSW(_swUrl, registration) {
+      if (registration) {
+        registration.update().catch(() => {});
+      }
+    },
+  });
 }
 
 window.addEventListener('vite:preloadError', () => {

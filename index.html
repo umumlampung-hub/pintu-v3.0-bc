@@ -10,6 +10,10 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#092653" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="PINTU" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
     <link rel="icon" href="/favicon.ico" />
@@ -21,13 +25,15 @@
     <div id="root"></div>
     <script>
       (function () {
-        var recoveredKey = 'pintu_sw_recovery_v1';
+        var recoveredKey = 'pintu_sw_recovery_v2';
+        var reloading = false;
         function clearSwAndReload() {
-          if (window.__PINTU_BOOTED__) return;
+          if (reloading) return;
           try {
             if (sessionStorage.getItem(recoveredKey)) return;
             sessionStorage.setItem(recoveredKey, '1');
           } catch (e) {}
+          reloading = true;
           var tasks = [];
           if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
             tasks.push(
@@ -47,16 +53,49 @@
             window.location.reload();
           });
         }
+        function isAppStylesheetHealthy() {
+          try {
+            var cssVal = getComputedStyle(document.documentElement).getPropertyValue('--pintu-navy');
+            if (cssVal && cssVal.trim().length > 0) return true;
+            var links = document.querySelectorAll('link[rel="stylesheet"][href*="/assets/"]');
+            if (links.length === 0) return true;
+            for (var i = 0; i < links.length; i++) {
+              if (!links[i].sheet) return false;
+            }
+            return Boolean(cssVal && cssVal.trim().length > 0);
+          } catch (e) {
+            return true;
+          }
+        }
         window.addEventListener(
           'error',
           function (ev) {
-            if (!window.__PINTU_BOOTED__ && ev && ev.target && ev.target.tagName === 'SCRIPT') {
+            var target = ev && ev.target;
+            if (!target) return;
+            if (target.tagName === 'LINK' && target.rel === 'stylesheet') {
+              clearSwAndReload();
+              return;
+            }
+            if (!window.__PINTU_BOOTED__ && target.tagName === 'SCRIPT') {
               clearSwAndReload();
             }
           },
           true
         );
+        window.addEventListener('load', function () {
+          if (!isAppStylesheetHealthy()) {
+            clearSwAndReload();
+            return;
+          }
+          if (window.__PINTU_BOOTED__) {
+            try { sessionStorage.removeItem(recoveredKey); } catch (e) {}
+          }
+        });
         window.setTimeout(function () {
+          if (!isAppStylesheetHealthy()) {
+            clearSwAndReload();
+            return;
+          }
           if (window.__PINTU_BOOTED__) return;
           if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
             clearSwAndReload();

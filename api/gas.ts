@@ -254,9 +254,46 @@ export default async function handler(req: VercelReq, res: VercelRes) {
           action === 'bootstrap' &&
           parsed.ok &&
           parsed.data &&
+          token &&
+          parsed.data.sessionValid === undefined
+        ) {
+          try {
+            const probeRes = await fetch(activeGasUrl, {
+              method: 'POST',
+              redirect: 'follow',
+              signal: AbortSignal.timeout(10000),
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({
+                action: 'getUserRoles',
+                payload: {},
+                token,
+                apiSecret: process.env.GAS_API_SECRET || '',
+              }),
+            });
+            const probeParsed = JSON.parse(await probeRes.text()) as { ok?: boolean; error?: string };
+            const probeErr = String(probeParsed.error || '');
+            const tokenRejected =
+              probeParsed.ok === false &&
+              (probeErr.includes('Sesi tidak valid') ||
+                probeErr.includes('kedaluwarsa') ||
+                probeErr.includes('Unauthorized'));
+            if (probeParsed.ok || (!tokenRejected && probeErr.includes('Aksi tidak dikenali'))) {
+              parsed.data.legacySessionValid = true;
+              parsed.data.outdatedGasDeployment = true;
+            } else {
+              parsed.data.sessionValid = false;
+            }
+          } catch {
+            // Leave sessionValid undefined on transient probe failure
+          }
+        }
+        if (
+          action === 'bootstrap' &&
+          parsed.ok &&
+          parsed.data &&
           parsed.data.dataPegawai === undefined
         ) {
-          const isPublic = !parsed.data.sessionValid;
+          const isPublic = !parsed.data.sessionValid && !parsed.data.legacySessionValid;
           parsed.data.dataPegawai = isPublic ? [] : engine.getDataPegawai();
         }
         if (

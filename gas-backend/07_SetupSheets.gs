@@ -35,19 +35,11 @@ function setupAllDatabases() {
     var sheetNames = Object.keys(sheetsMap);
     sheetNames.forEach(function (sheetName, idx) {
       var sheet = ss.getSheetByName(sheetName);
-      if (!sheet) {
-        if (idx === 0 && ss.getSheets().length === 1 && ss.getSheets()[0].getName() === 'Sheet1') {
-          sheet = ss.getSheets()[0];
-          sheet.setName(sheetName);
-        } else {
-          sheet = ss.insertSheet(sheetName);
-        }
+      if (!sheet && idx === 0 && ss.getSheets().length === 1 && ss.getSheets()[0].getName() === 'Sheet1') {
+        sheet = ss.getSheets()[0];
+        sheet.setName(sheetName);
       }
-      if (sheet.getLastRow() === 0) {
-        sheet.appendRow(sheetsMap[sheetName]);
-        sheet.getRange(1, 1, 1, sheetsMap[sheetName].length).setFontWeight('bold').setBackground('#092653').setFontColor('#FFFFFF');
-        sheet.setFrozenRows(1);
-      }
+      getSheet_(dbKey, sheetName);
     });
   });
 

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { jsPDF } from 'jspdf';
-import { Download, FileText, Printer } from 'lucide-react';
+import { ChevronDown, Download, FileText, Printer } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
 import {
   BULAN_NAMES,
@@ -465,7 +465,7 @@ export const CetakLaporanView: React.FC = () => {
       {isLandscape && (
         <style media="print">{`@page { size: A4 landscape; margin: 10mm; }`}</style>
       )}
-      <div className="no-print flex flex-col gap-4 rounded-xl border border-[#E5EAF1] bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+      <div className="no-print flex min-w-0 flex-col gap-4 overflow-hidden rounded-xl border border-[#E5EAF1] bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
         <div className="min-w-0 flex-1">
           <h1 className="font-display text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
             Cetak Laporan Resmi (PDF)
@@ -480,110 +480,124 @@ export const CetakLaporanView: React.FC = () => {
           <button
             type="button"
             onClick={handleExportPdf}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-3 py-2.5 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary sm:w-auto sm:px-4"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-3 py-2 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-[38px] sm:w-auto sm:px-4"
           >
             <Download className="h-4 w-4 shrink-0 text-pintu-accent" />
-            <span>Ekspor PDF{isLandscape ? ' (Landscape)' : ''}</span>
+            <span className="truncate">Ekspor PDF{isLandscape ? ' (Landscape)' : ''}</span>
           </button>
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-pintu-primary px-3 py-2.5 text-xs font-semibold whitespace-nowrap text-pintu-ink hover:bg-slate-50 sm:w-auto sm:px-4 dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-slate-800/40"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-pintu-primary px-3 py-2 text-xs font-semibold whitespace-nowrap text-pintu-ink hover:bg-slate-50 sm:min-h-[38px] sm:w-auto sm:px-4 dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-slate-800/40"
           >
             <Printer className="h-4 w-4 shrink-0" />
-            <span>Cetak Browser</span>
+            <span className="truncate">Cetak Browser</span>
           </button>
         </div>
       </div>
 
       {/* Filter Laporan */}
-      <div className="no-print rounded-xl border border-[#E5EAF1] bg-white p-4 text-xs text-slate-700 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200">
+      <div className="no-print w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-[#E5EAF1] bg-white p-4 text-xs text-slate-700 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#E5EAF1] pb-2.5 dark:border-[#1E3557]">
-          <div className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
+          <div className="flex min-w-0 items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
             <FileText className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
-            <span>Parameter &amp; Filter Laporan</span>
+            <span className="truncate">Parameter &amp; Filter Laporan</span>
           </div>
-          <span className="font-mono-tabular rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-[#091830] dark:text-slate-300">
+          <span className="font-mono-tabular shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-[#091830] dark:text-slate-300">
             {rows.length} data · {pages.length} halaman
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-end">
-          <label className="block min-w-0 md:col-span-5">
-            <span className="mb-1 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-              Jenis Laporan
-            </span>
-            <select
-              value={reportType}
-              onChange={(e) => setReportType(e.target.value as ReportType)}
-              className="w-full min-w-0 max-w-full truncate rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            >
-              <option value="agenda">Laporan Agenda Pimpinan</option>
-              <option value="peminjaman">Laporan Peminjaman Kendaraan &amp; Peralatan</option>
-              <option value="atk">Laporan Permintaan ATK</option>
-              <option value="rencana-belanja">Laporan Rencana Belanja</option>
-              <option value="belanja">Laporan Realisasi Belanja</option>
-            </select>
-          </label>
+        <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-12 md:items-end">
+          <div className="w-full min-w-0 max-w-full overflow-hidden md:col-span-5">
+            <label className="block w-full min-w-0 max-w-full">
+              <span className="mb-1 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                Jenis Laporan
+              </span>
+              <div className="relative w-full min-w-0 max-w-full overflow-hidden">
+                <select
+                  value={reportType}
+                  onChange={(e) => setReportType(e.target.value as ReportType)}
+                  className="min-h-[44px] w-full min-w-0 max-w-full appearance-none truncate rounded-lg border border-[#E5EAF1] bg-white py-2 pr-9 pl-3 text-xs font-medium text-slate-900 focus:border-pintu-primary focus:outline-none sm:min-h-[38px] dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                >
+                  <option value="agenda">Laporan Agenda Pimpinan</option>
+                  <option value="peminjaman">Laporan Peminjaman Kendaraan &amp; Peralatan</option>
+                  <option value="atk">Laporan Permintaan ATK</option>
+                  <option value="rencana-belanja">Laporan Rencana Belanja</option>
+                  <option value="belanja">Laporan Realisasi Belanja</option>
+                </select>
+                <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              </div>
+            </label>
+          </div>
 
           {reportType === 'rencana-belanja' ? (
-            <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-3 md:col-span-7">
-              <label className="block min-w-0">
+            <div className="grid w-full min-w-0 max-w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2.5 sm:grid-cols-3 md:col-span-7">
+              <label className="block min-w-0 max-w-full overflow-hidden">
                 <span className="mb-1 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
                   Tahun
                 </span>
-                <select
-                  value={activeBudgetYear}
-                  onChange={(e) => setSelectedTahun(Number(e.target.value))}
-                  className="font-mono-tabular w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-                >
-                  {availableBudgetYears.map((yr) => (
-                    <option key={yr} value={yr}>
-                      {yr}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative w-full min-w-0 max-w-full overflow-hidden">
+                  <select
+                    value={activeBudgetYear}
+                    onChange={(e) => setSelectedTahun(Number(e.target.value))}
+                    className="font-mono-tabular min-h-[44px] w-full min-w-0 max-w-full appearance-none truncate rounded-lg border border-[#E5EAF1] bg-white py-2 pr-8 pl-2.5 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none sm:min-h-[38px] dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  >
+                    {availableBudgetYears.map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                </div>
               </label>
 
-              <label className="block min-w-0">
+              <label className="block min-w-0 max-w-full overflow-hidden">
                 <span className="mb-1 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
                   Bulan
                 </span>
-                <select
-                  value={bulanFilter}
-                  onChange={(e) => setBulanFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
-                  className="w-full min-w-0 max-w-full truncate rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-                >
-                  <option value="ALL">Semua Bulan</option>
-                  {BULAN_NAMES.map((nama, idx) => (
-                    <option key={nama} value={idx + 1}>
-                      {nama}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative w-full min-w-0 max-w-full overflow-hidden">
+                  <select
+                    value={bulanFilter}
+                    onChange={(e) => setBulanFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+                    className="min-h-[44px] w-full min-w-0 max-w-full appearance-none truncate rounded-lg border border-[#E5EAF1] bg-white py-2 pr-8 pl-2.5 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none sm:min-h-[38px] dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  >
+                    <option value="ALL">Semua Bulan</option>
+                    {BULAN_NAMES.map((nama, idx) => (
+                      <option key={nama} value={idx + 1}>
+                        {nama}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                </div>
               </label>
 
-              <label className="col-span-2 block min-w-0 sm:col-span-1">
+              <label className="col-span-2 block min-w-0 max-w-full overflow-hidden sm:col-span-1">
                 <span className="mb-1 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
                   Unit Kerja
                 </span>
-                <select
-                  value={unitFilter}
-                  onChange={(e) => setUnitFilter(e.target.value)}
-                  className="w-full min-w-0 max-w-full truncate rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-                >
-                  <option value="ALL">Semua Unit Kerja</option>
-                  {unit2List.map((u) => (
-                    <option key={u.unitId} value={u.unitId}>
-                      {u.namaUnit}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative w-full min-w-0 max-w-full overflow-hidden">
+                  <select
+                    value={unitFilter}
+                    onChange={(e) => setUnitFilter(e.target.value)}
+                    className="min-h-[44px] w-full min-w-0 max-w-full appearance-none truncate rounded-lg border border-[#E5EAF1] bg-white py-2 pr-8 pl-2.5 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none sm:min-h-[38px] dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  >
+                    <option value="ALL">Semua Unit Kerja</option>
+                    {unit2List.map((u) => (
+                      <option key={u.unitId} value={u.unitId}>
+                        {u.namaUnit}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                </div>
               </label>
             </div>
           ) : (
-            <div className="grid min-w-0 grid-cols-2 gap-2.5 md:col-span-7">
-              <label className="block min-w-0">
+            <div className="grid w-full min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2.5 sm:grid-cols-2 md:col-span-7">
+              <label className="block min-w-0 max-w-full overflow-hidden">
                 <span className="mb-1 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
                   Dari Tanggal
                 </span>
@@ -591,10 +605,10 @@ export const CetakLaporanView: React.FC = () => {
                   type="date"
                   value={dateStart}
                   onChange={(e) => setDateStart(e.target.value)}
-                  className="font-mono-tabular w-full min-w-0 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  className="font-mono-tabular min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none sm:min-h-[38px] dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                 />
               </label>
-              <label className="block min-w-0">
+              <label className="block min-w-0 max-w-full overflow-hidden">
                 <span className="mb-1 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
                   Sampai Tanggal
                 </span>
@@ -602,7 +616,7 @@ export const CetakLaporanView: React.FC = () => {
                   type="date"
                   value={dateEnd}
                   onChange={(e) => setDateEnd(e.target.value)}
-                  className="font-mono-tabular w-full min-w-0 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  className="font-mono-tabular min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none sm:min-h-[38px] dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                 />
               </label>
             </div>
@@ -611,11 +625,11 @@ export const CetakLaporanView: React.FC = () => {
       </div>
 
       {/* Pratinjau Dokumen Resmi */}
-      <div className="space-y-6">
+      <div className="min-w-0 space-y-6">
         {pages.map((chunk, pageIdx) => (
           <div
             key={pageIdx}
-            className={`mx-auto w-full min-w-0 rounded-xl border border-[#E5EAF1] bg-white p-4 text-slate-900 shadow-sm sm:p-8 print:border-0 print:p-0 print:shadow-none print-page-break ${
+            className={`mx-auto w-full min-w-0 overflow-hidden rounded-xl border border-[#E5EAF1] bg-white p-4 text-slate-900 shadow-sm sm:p-8 print:border-0 print:p-0 print:shadow-none print-page-break ${
               isLandscape ? 'max-w-[1120px]' : 'max-w-[900px]'
             }`}
           >

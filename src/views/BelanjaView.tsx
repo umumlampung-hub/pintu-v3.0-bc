@@ -328,10 +328,14 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
         });
       }
 
-      // 1b. Fallback legacy POK Pagu pada RencanaBelanja
+      // 1b. Fallback legacy POK Pagu pada RencanaBelanja (hanya jika tahun tersebut belum memiliki PaguBelanja FA Detail)
       for (const r of activeBudgetSliceForForm.rencanaBelanja) {
         const rowTahun = Number(r.tahun) || tahun;
         if (filterByYear && rowTahun !== Number(tahun)) continue;
+        const hasAuthoritativePaguForRowYear = activeBudgetSliceForForm.paguBelanja.some(
+          (p) => Number(p.tahun) === rowTahun,
+        );
+        if (hasAuthoritativePaguForRowYear) continue;
         const isPok = r.rencanaId.startsWith('RNC-POK-') || isFaDetailRencanaRecord(r, paguDokumenList);
         if (!isPok && r.bulan) continue;
         addItem({
@@ -1147,15 +1151,43 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
         existingPagu: activeSliceForUpload.paguBelanja,
         existingRevisi: activeSliceForUpload.revisiBelanja,
       });
+      let finalResult = result;
       if (overrides?.syncDetectedMeta) {
         if (result.detectedTahun) setFaTahun(result.detectedTahun);
         if (result.detectedBulan) setFaBulan(result.detectedBulan);
-        if (result.detectedNomorSpDipa && !faNomorSpDipa.trim()) {
+        if (result.detectedNomorSpDipa) {
           setFaNomorSpDipa(result.detectedNomorSpDipa);
         }
+        if (
+          targetMode === 'revisi' &&
+          result.detectedTahun &&
+          result.detectedTahun !== targetTahun
+        ) {
+          const detectedSlice = resolveActiveBudgetSlice({
+            rencanaBelanja: snapshot.rencanaBelanja,
+            paguBelanja: paguBelanjaList,
+            revisiBelanja: revisiList,
+            paguDokumen: paguDokumenList,
+            defaultPaguByYear,
+            tahun: result.detectedTahun,
+          });
+          finalResult = await parseFaDetail16Pdf(buf, {
+            fileName: fName,
+            importMode: targetMode,
+            revisiInterpretMode: 'compare-pagu',
+            preserveAllPositiveAccounts: true,
+            defaultUnitId: overrides?.defaultUnitId ?? faDefaultUnitId,
+            defaultTargetPct: 100,
+            tahun: result.detectedTahun,
+            unitKerja: snapshot.unitKerja,
+            existingRencana: detectedSlice.rencanaBelanja,
+            existingPagu: detectedSlice.paguBelanja,
+            existingRevisi: detectedSlice.revisiBelanja,
+          });
+        }
       }
-      setFaParseResult(result);
-      setFaRows(result.rows);
+      setFaParseResult(finalResult);
+      setFaRows(finalResult.rows);
       setFaParseError('');
     } catch (err) {
       setFaParseResult(null);
@@ -1366,6 +1398,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
         );
       }
       handleResetFaForm();
+      setFaNomorSpDipa('');
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal menyimpan data FA Detail 16.');
     } finally {

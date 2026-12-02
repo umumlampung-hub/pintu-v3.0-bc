@@ -383,7 +383,14 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [currentUser, activeMenu]);
 
+  const tokenRef = React.useRef<string | null>(token);
+  const currentUserRef = React.useRef<UserAccount | null>(currentUser);
+  tokenRef.current = token;
+  currentUserRef.current = currentUser;
+
   const bootstrapInFlightRef = React.useRef<Promise<void> | null>(null);
+  const bootstrapInFlightTokenRef = React.useRef<string | null | undefined>(undefined);
+  const warnedOutdatedGasRef = React.useRef<boolean>(false);
   const bgSyncTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const persistOfflineCache = useCallback((_data: PintuDatabaseSnapshot) => {
@@ -996,24 +1003,45 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const refreshData = useCallback(
     async (silent = false) => {
-      if (bootstrapInFlightRef.current) {
+      const reqToken = token;
+      if (bootstrapInFlightRef.current && bootstrapInFlightTokenRef.current === reqToken) {
         return bootstrapInFlightRef.current;
       }
       if (!silent) setIsSyncing(true);
 
       const run = (async () => {
         try {
-          const rawData = await callPintuApi<PintuDatabaseSnapshot>('bootstrap', {}, token);
-          const rawHasPaguField = Boolean(
-            rawData && typeof rawData === 'object' && 'paguBelanja' in rawData,
-          );
+          const rawData = await callPintuApi<PintuDatabaseSnapshot>('bootstrap', {}, reqToken);
+          if (tokenRef.current !== reqToken) {
+            return;
+          }
+          const rawObj =
+            rawData && typeof rawData === 'object' ? (rawData as unknown as Record<string, unknown>) : {};
+          const rawHasPaguField = Boolean('paguBelanja' in rawObj);
+          const isLegacySessionValid = rawObj.legacySessionValid === true;
+          const isOutdatedGas = rawObj.outdatedGasDeployment === true;
           const data = normalizeSnapshot(rawData);
-          let resolvedUser = currentUser;
+          let resolvedUser = currentUserRef.current;
           if (data.sessionValid === true && data.sessionUser) {
-            setCurrentUser(data.sessionUser);
+            const nextSerialized = JSON.stringify(data.sessionUser);
+            const prevSerialized = resolvedUser ? JSON.stringify(resolvedUser) : '';
+            if (nextSerialized !== prevSerialized) {
+              currentUserRef.current = data.sessionUser;
+              setCurrentUser(data.sessionUser);
+            }
             resolvedUser = data.sessionUser;
+          } else if (isLegacySessionValid && reqToken && resolvedUser) {
+            if (isOutdatedGas && !warnedOutdatedGasRef.current) {
+              warnedOutdatedGasRef.current = true;
+              notify(
+                'info',
+                'Deployment Google Apps Script masih versi lama. Salin ulang skrip .gs dan buat New deployment agar sinkronisasi sesi penuh aktif.',
+              );
+            }
           } else {
-            if (token || currentUser) {
+            if (reqToken || resolvedUser) {
+              tokenRef.current = null;
+              currentUserRef.current = null;
               setToken(null);
               setCurrentUser(null);
               setActiveMenuState('dashboard');
@@ -1023,10 +1051,11 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             resolvedUser = null;
           }
           const finalSnapshot = isSekelikGuest(resolvedUser) ? sanitizeSnapshotForSekelik(data) : data;
+          const hasValidSession = data.sessionValid === true || isLegacySessionValid;
           setSnapshot((prev) => {
             if (
               !rawHasPaguField &&
-              data.sessionValid === true &&
+              hasValidSession &&
               !isSekelikGuest(resolvedUser) &&
               (prev.paguBelanja || []).length > 0
             ) {
@@ -1051,20 +1080,24 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             // ignore quota/storage errors
           }
         } catch (err) {
-          if (!silent) {
+          if (!silent && tokenRef.current === reqToken) {
             notify('error', err instanceof Error ? err.message : 'Gagal menyinkronkan data.');
           }
         } finally {
           setIsLoading(false);
           setIsSyncing(false);
-          bootstrapInFlightRef.current = null;
+          if (bootstrapInFlightTokenRef.current === reqToken) {
+            bootstrapInFlightRef.current = null;
+            bootstrapInFlightTokenRef.current = undefined;
+          }
         }
       })();
 
       bootstrapInFlightRef.current = run;
+      bootstrapInFlightTokenRef.current = reqToken;
       return run;
     },
-    [token, currentUser, notify],
+    [token, notify],
   );
 
   const scheduleBackgroundRefresh = useCallback(
@@ -1161,6 +1194,8 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           msg.includes('Sesi tidak valid') ||
           msg.includes('kedaluwarsa')
         ) {
+          tokenRef.current = null;
+          currentUserRef.current = null;
           setToken(null);
           setCurrentUser(null);
           setAuthModalMode('login');
@@ -1185,6 +1220,8 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!normalizedUser) {
         throw new Error('Data akun pengguna tidak valid.');
       }
+      tokenRef.current = res.token;
+      currentUserRef.current = normalizedUser;
       setToken(res.token);
       setCurrentUser(normalizedUser);
       setAuthModalMode(null);
@@ -1203,6 +1240,8 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!normalizedUser) {
         throw new Error('Data akun Admin tidak valid.');
       }
+      tokenRef.current = res.token;
+      currentUserRef.current = normalizedUser;
       setToken(res.token);
       setCurrentUser(normalizedUser);
       setAuthModalMode(null);
@@ -1225,6 +1264,8 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!normalizedUser) {
         throw new Error('Data peran pengguna tidak valid.');
       }
+      tokenRef.current = res.token;
+      currentUserRef.current = normalizedUser;
       setToken(res.token);
       setCurrentUser(normalizedUser);
       setActiveMenuState((prevMenu) => (canAccessMenu(normalizedUser, prevMenu) ? prevMenu : 'dashboard'));
@@ -1235,6 +1276,8 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const logoutUser = useCallback(() => {
     const activeTok = token;
+    tokenRef.current = null;
+    currentUserRef.current = null;
     setToken(null);
     setCurrentUser(null);
     setSnapshot((prev) => sanitizeSnapshotForSekelik(prev));

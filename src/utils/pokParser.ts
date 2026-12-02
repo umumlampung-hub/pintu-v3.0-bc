@@ -479,6 +479,8 @@ function lookupExistingPaguForAccount(params: {
       triwulan: Number(p.triwulan) || 1,
       pagu: Number(p.pagu) || 0,
     }));
+  } else if (allYearPagu.length > 0) {
+    return null;
   } else if (pokBaselineMatches.length > 0) {
     usingPokBaseline = true;
     candidates = pokBaselineMatches.map((r) => ({

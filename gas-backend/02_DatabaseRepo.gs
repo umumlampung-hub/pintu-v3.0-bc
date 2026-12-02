@@ -30,11 +30,15 @@ function getSheet_(dbKey, sheetName) {
   if (!sheet) {
     if (schemaCols) {
       sheet = ss.insertSheet(sheetName);
-      sheet.appendRow(schemaCols);
-      sheet.getRange(1, 1, 1, schemaCols.length).setFontWeight('bold').setBackground('#092653').setFontColor('#FFFFFF');
+      sheet.getRange(1, 1, 1, schemaCols.length)
+        .setValues([schemaCols])
+        .setFontWeight('bold')
+        .setBackground('#092653')
+        .setFontColor('#FFFFFF');
       sheet.setFrozenRows(1);
+      SpreadsheetApp.flush();
     } else {
-      throw new Error('Sheet "' + sheetName + '" tidak ditemukan pada ' + dbKey);
+      throw new Error('Sheet "' + sheetName + '" tidak ditemukan pada ' + dbKey + '. Pastikan file 01_Config.gs di Apps Script sudah diperbarui dan di-deploy versi baru.');
     }
   } else if (schemaCols) {
     var curLastCol = sheet.getLastColumn();
@@ -45,6 +49,7 @@ function getSheet_(dbKey, sheetName) {
         .setBackground('#092653')
         .setFontColor('#FFFFFF');
       sheet.setFrozenRows(1);
+      SpreadsheetApp.flush();
     } else {
       var curHeaders = sheet.getRange(1, 1, 1, curLastCol).getValues()[0].map(function (h) {
         return String(h || '').trim();
@@ -61,6 +66,7 @@ function getSheet_(dbKey, sheetName) {
           .setFontWeight('bold')
           .setBackground('#092653')
           .setFontColor('#FFFFFF');
+        SpreadsheetApp.flush();
       }
     }
   }

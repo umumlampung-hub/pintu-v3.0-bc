@@ -694,6 +694,7 @@ export function computeJenisBelanjaTriwulanSummary(params: {
   }
 
   const matchesUnit = (itemUnitId?: string) => !unitId || unitId === 'ALL' || itemUnitId === unitId;
+  const hasAuthoritativePaguForYear = paguBelanja.some((p) => Number(p.tahun) === Number(tahun));
 
   const paguYear = paguBelanja.filter(
     (p) => Number(p.tahun) === tahun && matchesUnit(p.unitId),
@@ -708,7 +709,9 @@ export function computeJenisBelanjaTriwulanSummary(params: {
     (r) => Number(r.tahun) === tahun && matchesUnit(r.unitId),
   );
 
-  const { baselineItems: legacyBaseline } = selectBaselineRencanaRows(rencanaYear, paguYear);
+  const { baselineItems: legacyBaseline } = hasAuthoritativePaguForYear
+    ? { baselineItems: [] as RencanaBelanja[] }
+    : selectBaselineRencanaRows(rencanaYear, paguYear);
   const paguAwalByJenis: Record<JenisBelanjaKode, number> = {
     '51': 0,
     '52': 0,
@@ -915,6 +918,10 @@ function selectBaselineRencanaRows(
 
   const baselineItems: RencanaBelanja[] = [];
 
+  if (paguBelanjaList.length > 0) {
+    return { baselineItems, hasPokForUnitJenis };
+  }
+
   for (const [scopeKey, rows] of byScope.entries()) {
     if (paguScopes.has(scopeKey)) {
       continue;
@@ -937,11 +944,9 @@ function selectBaselineRencanaRows(
       continue;
     }
 
-    if (paguBelanjaList.length === 0) {
-      const manualJan = rows.find((r) => Number(r.triwulan) === 1 && Number(r.bulan) === 1);
-      if (manualJan) {
-        baselineItems.push(manualJan);
-      }
+    const manualJan = rows.find((r) => Number(r.triwulan) === 1 && Number(r.bulan) === 1);
+    if (manualJan) {
+      baselineItems.push(manualJan);
     }
   }
 
@@ -1407,13 +1412,18 @@ export function computeMonthlyBudgetReport(params: {
     }
   }
 
+  const hasAuthoritativePaguForYear = paguBelanja.some((p) => Number(p.tahun) === Number(tahun));
   const paguYear = paguBelanja.filter((p) => Number(p.tahun) === Number(tahun) && matchesUnit(p.unitId));
   const rencanaYear = rencanaBelanja.filter((r) => Number(r.tahun) === Number(tahun) && matchesUnit(r.unitId));
   const revisiYear = revisiBelanja.filter((r) => Number(r.tahun) === Number(tahun) && matchesUnit(r.unitId));
   const realisasiYear = realisasiBelanja.filter((r) => Number(r.tahun) === Number(tahun) && matchesUnit(r.unitId));
 
   // 1. Deduplicate baseline Pagu Awal
-  const { baselineItems: legacyBaseline, hasPokForUnitJenis } = selectBaselineRencanaRows(rencanaYear, paguYear);
+  const { baselineItems: selectedLegacyBaseline, hasPokForUnitJenis } = selectBaselineRencanaRows(
+    rencanaYear,
+    paguYear,
+  );
+  const legacyBaseline = hasAuthoritativePaguForYear ? [] : selectedLegacyBaseline;
   const paguAwalByJenis: Record<JenisBelanjaKode, number> = { '51': 0, '52': 0, '53': 0 };
 
   for (const p of paguYear) {
@@ -1598,7 +1608,7 @@ export function computeMonthlyBudgetReport(params: {
     }
     // Seed carry-over compatibility: when a unit+jenis uses legacy quarterly seed (non-POK),
     // attach TW II-IV transactions/revisions to the unit+jenis TW I baseline so row sums reconcile 100%.
-    if (!hasPokForUnitJenis.has(`${uId}::${jenis}`)) {
+    if (!hasAuthoritativePaguForYear && !hasPokForUnitJenis.has(`${uId}::${jenis}`)) {
       for (const row of rowMap.values()) {
         if (row.unitId === uId && row.jenisBelanja === jenis) {
           return row;

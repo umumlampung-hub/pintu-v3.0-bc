@@ -6,7 +6,15 @@ import {
   Search,
   TrendingUp,
 } from 'lucide-react';
-import type { JenisBelanjaKode, UnitKerja } from '../types/pintu';
+import type {
+  JenisBelanjaKode,
+  PaguBelanjaItem,
+  PaguDokumenRecord,
+  RealisasiBelanja,
+  RencanaBelanja,
+  RevisiBelanja,
+  UnitKerja,
+} from '../types/pintu';
 import {
   BULAN_NAMES,
   formatBulanNama,
@@ -18,9 +26,15 @@ import {
 } from '../utils/budget';
 import { formatRupiah, formatRupiahCompact, paginateList } from '../utils/formatters';
 import { PaginationControls } from './CommonUI';
+import { RencanaVsRealisasiInfographic } from './RencanaVsRealisasiInfographic';
 
 interface MonthlyRealisasiSummaryProps {
   report: MonthlyBudgetReport;
+  rencanaBelanja: RencanaBelanja[];
+  realisasiBelanja: RealisasiBelanja[];
+  paguBelanja?: PaguBelanjaItem[];
+  revisiBelanja?: RevisiBelanja[];
+  paguDokumen?: PaguDokumenRecord[];
   tahun: number;
   availableYears: number[];
   onChangeTahun: (year: number) => void;
@@ -78,6 +92,11 @@ const RingGauge: React.FC<{
 
 export const MonthlyRealisasiSummary: React.FC<MonthlyRealisasiSummaryProps> = ({
   report,
+  rencanaBelanja,
+  realisasiBelanja,
+  paguBelanja,
+  revisiBelanja,
+  paguDokumen,
   tahun,
   availableYears,
   onChangeTahun,
@@ -791,6 +810,36 @@ export const MonthlyRealisasiSummary: React.FC<MonthlyRealisasiSummaryProps> = (
           </div>
         </div>
       </section>
+
+      <RencanaVsRealisasiInfographic
+        rencanaBelanja={rencanaBelanja}
+        realisasiBelanja={realisasiBelanja}
+        paguBelanja={paguBelanja}
+        revisiBelanja={revisiBelanja}
+        paguDokumen={paguDokumen}
+        unitList={unitList}
+        tahun={tahun}
+        availableYears={availableYears}
+        onChangeTahun={(yr) => {
+          setDetailPage(1);
+          onChangeTahun(yr);
+        }}
+        bulan={bulan}
+        onChangeBulan={(bln) => {
+          setDetailPage(1);
+          onChangeBulan(bln);
+        }}
+        triwulan={triwulan}
+        onChangeTriwulan={(tw) => {
+          setDetailPage(1);
+          onChangeTriwulan(tw);
+        }}
+        unitFilter={unitFilter}
+        onChangeUnitFilter={(uid) => {
+          setDetailPage(1);
+          onChangeUnitFilter(uid);
+        }}
+      />
 
       {/* Tabel Rincian Sisa Pagu Efektif dan Realisasi */}
       <section className="rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">

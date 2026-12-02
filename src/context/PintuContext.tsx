@@ -636,7 +636,8 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             lastSyncedAt: nowIso,
           };
         }
-        case 'createRumdinRequest': {
+        case 'createRumdinRequest':
+        case 'recordRumdinHistory': {
           if (!result || typeof result !== 'object') return prev;
           const item = result as PintuDatabaseSnapshot['hunianRumdin'][number];
           return { ...prev, hunianRumdin: [item, ...prev.hunianRumdin], lastSyncedAt: nowIso };

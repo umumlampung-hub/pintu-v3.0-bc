@@ -478,6 +478,65 @@ function doPost(e) {
         }
         return jsonResponse_(true, processRumdinApproval_(actor, payload.hunianId, payload.decision, payload.catatan));
 
+      case 'recordRumdinHistory':
+        requireRoles(['Admin', 'Pelaksana TURT']);
+        var histUnits = readTable_('DB_RUMDIN', 'RumahDinas');
+        var histUnit = null;
+        for (var hui = 0; hui < histUnits.length; hui++) {
+          if (String(histUnits[hui].rumdinId) === String(payload.rumdinId)) { histUnit = histUnits[hui]; break; }
+        }
+        if (!histUnit) throw new Error('Unit Rumah Dinas tidak ditemukan.');
+        var sumberPenghuni = String(payload.sumberPenghuni || 'pegawai') === 'eksternal' ? 'eksternal' : 'pegawai';
+        var histNamaPenghuni = String(payload.namaPenghuni || '').trim();
+        if (!histNamaPenghuni) throw new Error('Nama penghuni rumah dinas wajib diisi.');
+        var histSipMulai = String(payload.sipBerlakuMulai || payload.tanggalMasuk || '').trim();
+        var histSipSampai = String(payload.sipBerlakuSampai || payload.tanggalKeluar || '').trim();
+        if (!histSipMulai || !histSipSampai || histSipSampai < histSipMulai) {
+          throw new Error('Masa berlaku SIP tidak valid (tanggal berakhir tidak boleh sebelum tanggal mulai).');
+        }
+        var histStatus = String(payload.status || 'Aktif') === 'Selesai' ? 'Selesai' : 'Aktif';
+        if (histStatus === 'Aktif') {
+          var histExisting = readTable_('DB_RUMDIN', 'HunianRumdin');
+          for (var hhi = 0; hhi < histExisting.length; hhi++) {
+            var heh = histExisting[hhi];
+            if (heh.rumdinId === histUnit.rumdinId && heh.status === 'Aktif') {
+              if (!(histSipSampai < heh.tanggalMasuk || histSipMulai > heh.tanggalKeluar)) {
+                throw new Error('Rumah Dinas "' + histUnit.namaRumah + '" masih aktif ditempati oleh ' + heh.namaPenghuni + ' pada periode tersebut.');
+              }
+            }
+          }
+        }
+        var rawSipDoc = payload.docBase64Sip || payload.docDataUrlSip || '';
+        var sipDocId = rawSipDoc ? savePrivateDriveFile_(rawSipDoc, payload.namaDokumenSip || ('sip_' + Date.now() + '.pdf'), 'DokumenSIP') : '';
+        var histNomorSip = String(payload.nomorSip || '').trim();
+        var histRecord = {
+          hunianId: 'HUN-' + Date.now(),
+          rumdinId: histUnit.rumdinId,
+          namaRumah: histUnit.namaRumah,
+          penghuniId: String(payload.penghuniId || (sumberPenghuni === 'eksternal' ? 'EXT-' + Date.now() : '')),
+          namaPenghuni: histNamaPenghuni,
+          nipPenghuni: String(payload.nipPenghuni || '-').trim() || '-',
+          unitId: String(payload.unitId || (sumberPenghuni === 'eksternal' ? 'EKSTERNAL' : 'UNIT-UMUM')),
+          tanggalMasuk: histSipMulai,
+          tanggalKeluar: histSipSampai,
+          keperluan: String(payload.keperluan || '').trim() || ('Penghunian Rumah Dinas' + (histNomorSip ? ' (SIP ' + histNomorSip + ')' : '')),
+          status: histStatus,
+          approverId: actor.userId,
+          catatanApprover: 'Direkam oleh ' + actor.nama,
+          sumberPenghuni: sumberPenghuni,
+          instansiPenghuni: String(payload.instansiPenghuni || '').trim(),
+          nomorSip: histNomorSip,
+          sipBerlakuMulai: histSipMulai,
+          sipBerlakuSampai: histSipSampai,
+          namaDokumenSip: String(payload.namaDokumenSip || '').trim(),
+          docDriveIdSip: sipDocId,
+          dicatatOleh: actor.nama,
+          createdAt: new Date().toISOString()
+        };
+        appendRecord_('DB_RUMDIN', 'HunianRumdin', histRecord);
+        recordAudit_(actor.userId, actor.nama, 'HunianRumdin', 'CREATE', histRecord.hunianId, 'Rekam Riwayat Hunian ' + histUnit.namaRumah + ' (' + histNamaPenghuni + ')');
+        return jsonResponse_(true, histRecord);
+
       case 'createKetidakhadiran':
         requireRoles(['Admin', 'Pelaksana SDM']);
         var rawAbsDoc = payload.docBase64 || payload.docDataUrl || '';

@@ -1,20 +1,62 @@
-import React, { useState } from 'react';
-import { CheckCircle2, Home, Plus } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Building2,
+  CheckCircle2,
+  ClipboardPlus,
+  Download,
+  Eye,
+  FileText,
+  Home,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  UserCheck,
+  Users,
+} from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { usePintu } from '../context/PintuContext';
+import { callPintuApi } from '../services/pintuApi';
+import type { HunianRumdin } from '../types/pintu';
 import { addDaysIso, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
 import { canApproveTransactions, hasRole } from '../utils/rbac';
 
+const MAX_SIP_FILE_BYTES = 4 * 1024 * 1024;
+
 export const RumahDinasView: React.FC = () => {
-  const { snapshot, currentUser, performAction, notify } = usePintu();
+  const { snapshot, currentUser, token, performAction, notify } = usePintu();
   const today = getTodayWib();
 
   const [page, setPage] = useState(1);
+
+  // Form Permohonan Penghunian (Pegawai)
   const [formOpen, setFormOpen] = useState(false);
   const [rumdinId, setRumdinId] = useState(snapshot.rumahDinas[3]?.rumdinId || snapshot.rumahDinas[0]?.rumdinId || '');
   const [tanggalMasuk, setTanggalMasuk] = useState(today);
   const [tanggalKeluar, setTanggalKeluar] = useState(addDaysIso(today, 365));
   const [keperluan, setKeperluan] = useState('');
+
+  // Form Rekam Riwayat Penghunian Rumah Dinas (Khusus Pelaksana TURT & Admin)
+  const [historyFormOpen, setHistoryFormOpen] = useState(false);
+  const [histRumdinId, setHistRumdinId] = useState(snapshot.rumahDinas[0]?.rumdinId || '');
+  const [histStatus, setHistStatus] = useState<'Aktif' | 'Selesai'>('Aktif');
+  const [histSumberPenghuni, setHistSumberPenghuni] = useState<'pegawai' | 'eksternal'>('pegawai');
+  const [histPegawaiSearch, setHistPegawaiSearch] = useState('');
+  const [histPegawaiId, setHistPegawaiId] = useState(snapshot.dataPegawai?.[0]?.pegawaiId || '');
+  const [histNamaEksternal, setHistNamaEksternal] = useState('');
+  const [histNipEksternal, setHistNipEksternal] = useState('');
+  const [histInstansiEksternal, setHistInstansiEksternal] = useState('');
+  const [histNomorSip, setHistNomorSip] = useState('');
+  const [histSipMulai, setHistSipMulai] = useState(today);
+  const [histSipSampai, setHistSipSampai] = useState(addDaysIso(today, 365));
+  const [histKeterangan, setHistKeterangan] = useState('');
+  const [histNamaDokumenSip, setHistNamaDokumenSip] = useState('');
+  const [histDocDataUrlSip, setHistDocDataUrlSip] = useState('');
+
+  // Preview / Unduh Dokumen SIP
+  const [sipPreview, setSipPreview] = useState<{ fileName: string; dataUrl: string; title: string } | null>(null);
+  const [loadingSipId, setLoadingSipId] = useState<string | null>(null);
+
   const [submitting, setSubmitting] = useState(false);
 
   const canApprove = canApproveTransactions(currentUser);
@@ -29,7 +71,70 @@ export const RumahDinasView: React.FC = () => {
     'Sekretaris Pimpinan Tingkat 2',
   );
 
+  const sortedPegawai = useMemo(() => {
+    return [...(snapshot.dataPegawai || [])].sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+  }, [snapshot.dataPegawai]);
+
+  const filteredPegawai = useMemo(() => {
+    const q = histPegawaiSearch.trim().toLowerCase();
+    if (!q) return sortedPegawai;
+    return sortedPegawai.filter(
+      (p) =>
+        p.nama.toLowerCase().includes(q) ||
+        p.nip.toLowerCase().includes(q) ||
+        (p.jabatan || '').toLowerCase().includes(q) ||
+        (p.unitKerja || '').toLowerCase().includes(q),
+    );
+  }, [sortedPegawai, histPegawaiSearch]);
+
+  useEffect(() => {
+    if (!histRumdinId && snapshot.rumahDinas.length > 0) {
+      setHistRumdinId(snapshot.rumahDinas[0].rumdinId);
+    }
+  }, [snapshot.rumahDinas, histRumdinId]);
+
+  useEffect(() => {
+    if (filteredPegawai.length === 0) {
+      setHistPegawaiId('');
+      return;
+    }
+    if (!filteredPegawai.some((p) => p.pegawaiId === histPegawaiId)) {
+      setHistPegawaiId(filteredPegawai[0].pegawaiId);
+    }
+  }, [filteredPegawai, histPegawaiId]);
+
   const paged = paginateList(snapshot.hunianRumdin, page, 10);
+
+  const openHistoryModal = (presetRumdinId?: string) => {
+    if (!canTurt) return;
+    setHistRumdinId(presetRumdinId || snapshot.rumahDinas[0]?.rumdinId || '');
+    setHistStatus('Aktif');
+    setHistSumberPenghuni(sortedPegawai.length > 0 ? 'pegawai' : 'eksternal');
+    setHistPegawaiSearch('');
+    setHistPegawaiId(sortedPegawai[0]?.pegawaiId || '');
+    setHistNamaEksternal('');
+    setHistNipEksternal('');
+    setHistInstansiEksternal('');
+    setHistNomorSip('');
+    setHistSipMulai(today);
+    setHistSipSampai(addDaysIso(today, 365));
+    setHistKeterangan('');
+    setHistNamaDokumenSip('');
+    setHistDocDataUrlSip('');
+    setHistoryFormOpen(true);
+  };
+
+  const handleSipFileChange = (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > MAX_SIP_FILE_BYTES) {
+      notify('error', 'Ukuran dokumen SIP maksimal 4 MB.');
+      return;
+    }
+    setHistNamaDokumenSip(file.name);
+    const reader = new FileReader();
+    reader.onload = () => setHistDocDataUrlSip(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,6 +159,81 @@ export const RumahDinasView: React.FC = () => {
     }
   };
 
+  const handleSubmitHistory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canTurt) return;
+    const rd = snapshot.rumahDinas.find((r) => r.rumdinId === histRumdinId);
+    if (!rd) {
+      notify('error', 'Pilih unit rumah dinas terlebih dahulu.');
+      return;
+    }
+
+    let payloadPenghuni: {
+      penghuniId: string;
+      namaPenghuni: string;
+      nipPenghuni: string;
+      unitId: string;
+      instansiPenghuni?: string;
+    };
+
+    if (histSumberPenghuni === 'pegawai') {
+      const pgw = sortedPegawai.find((p) => p.pegawaiId === histPegawaiId);
+      if (!pgw) {
+        notify('error', 'Pilih nama penghuni dari Database Pegawai atau beralih ke mode Pihak Eksternal.');
+        return;
+      }
+      payloadPenghuni = {
+        penghuniId: pgw.pegawaiId,
+        namaPenghuni: pgw.nama,
+        nipPenghuni: pgw.nip || '-',
+        unitId: pgw.unitId || pgw.unitKerja || 'UNIT-UMUM',
+      };
+    } else {
+      const namaEks = histNamaEksternal.trim();
+      if (!namaEks) {
+        notify('error', 'Masukkan nama lengkap penghuni pihak eksternal.');
+        return;
+      }
+      payloadPenghuni = {
+        penghuniId: `EXT-${Date.now()}`,
+        namaPenghuni: namaEks,
+        nipPenghuni: histNipEksternal.trim() || '-',
+        unitId: 'EKSTERNAL',
+        instansiPenghuni: histInstansiEksternal.trim(),
+      };
+    }
+
+    if (!histSipMulai || !histSipSampai || histSipSampai < histSipMulai) {
+      notify('error', 'Masa berlaku SIP tidak valid. Tanggal berakhir harus sama atau setelah tanggal mulai.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await performAction('recordRumdinHistory', {
+        rumdinId: rd.rumdinId,
+        status: histStatus,
+        sumberPenghuni: histSumberPenghuni,
+        ...payloadPenghuni,
+        nomorSip: histNomorSip.trim(),
+        sipBerlakuMulai: histSipMulai,
+        sipBerlakuSampai: histSipSampai,
+        tanggalMasuk: histSipMulai,
+        tanggalKeluar: histSipSampai,
+        keperluan: histKeterangan.trim(),
+        namaDokumenSip: histNamaDokumenSip,
+        docDataUrlSip: histDocDataUrlSip,
+      });
+      notify('success', `Riwayat penghunian ${rd.namaRumah} (${payloadPenghuni.namaPenghuni}) berhasil direkam.`);
+      setHistoryFormOpen(false);
+      setPage(1);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal merekam riwayat penghunian rumah dinas.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleDecision = async (hunianId: string, decision: 'Aktif' | 'Ditolak' | 'Selesai') => {
     try {
       await performAction('approveRumdin', { hunianId, decision });
@@ -63,26 +243,92 @@ export const RumahDinasView: React.FC = () => {
     }
   };
 
+  const handleOpenSipDocument = async (h: HunianRumdin) => {
+    const fallbackName = h.namaDokumenSip || `Dokumen_SIP_${h.hunianId}.pdf`;
+    if (h.docDataUrlSip) {
+      setSipPreview({
+        fileName: fallbackName,
+        dataUrl: h.docDataUrlSip,
+        title: `${h.namaRumah} · ${h.namaPenghuni}`,
+      });
+      return;
+    }
+
+    const fileId = h.docDriveIdSip || h.hunianId;
+    if (!token) {
+      notify('error', 'Sesi login diperlukan untuk membuka dokumen SIP.');
+      return;
+    }
+
+    setLoadingSipId(h.hunianId);
+    try {
+      const res = await callPintuApi<{ fileName?: string; dataUrl?: string }>(
+        'getPrivateFile',
+        { fileId },
+        token,
+      );
+      if (res?.dataUrl) {
+        setSipPreview({
+          fileName: res.fileName || fallbackName,
+          dataUrl: res.dataUrl,
+          title: `${h.namaRumah} · ${h.namaPenghuni}`,
+        });
+      } else {
+        notify('error', 'Dokumen SIP tidak ditemukan.');
+      }
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal memuat dokumen SIP.');
+    } finally {
+      setLoadingSipId(null);
+    }
+  };
+
+  const triggerDownloadDataUrl = (dataUrl: string, fileName: string) => {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = fileName;
+    a.click();
+  };
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-4 rounded-xl border border-[#E5EAF1] bg-white p-5 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+      {/* Header */}
+      <div className="flex flex-col gap-4 rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between dark:border-[#1E3557] dark:bg-[#0C1E3A]">
         <div className="min-w-0 flex-1">
           <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-            Permohonan & Penghunian Rumah Dinas
+            Permohonan &amp; Penghunian Rumah Dinas
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Validasi anti-bentrok hunian aktif per unit rumah dinas Kementerian Keuangan
           </p>
         </div>
-        {canRequest && (
-          <button
-            type="button"
-            onClick={() => setFormOpen(true)}
-            className="inline-flex shrink-0 items-center gap-2 self-start rounded-lg bg-pintu-primary px-4 py-2.5 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary sm:self-auto"
-          >
-            <Plus className="h-4 w-4 shrink-0 text-pintu-accent" />
-            Ajukan Penghunian Rumdin
-          </button>
+        {(canTurt || canRequest) && (
+          <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
+            {canTurt && (
+              <button
+                type="button"
+                onClick={() => openHistoryModal()}
+                className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-pintu-primary px-4 py-2.5 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-0 sm:w-auto"
+              >
+                <ClipboardPlus className="h-4 w-4 shrink-0 text-pintu-accent" />
+                Rekam Riwayat Penghunian
+              </button>
+            )}
+            {canRequest && (
+              <button
+                type="button"
+                onClick={() => setFormOpen(true)}
+                className={`inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold whitespace-nowrap sm:min-h-0 sm:w-auto ${
+                  canTurt
+                    ? 'border border-pintu-primary bg-white text-pintu-ink hover:bg-slate-50 dark:border-pintu-accent dark:bg-[#091830] dark:text-pintu-accent-dark dark:hover:bg-slate-800'
+                    : 'bg-pintu-primary text-pintu-on-primary hover:bg-pintu-secondary'
+                }`}
+              >
+                <Plus className={`h-4 w-4 shrink-0 ${canTurt ? '' : 'text-pintu-accent'}`} />
+                Ajukan Penghunian Rumdin
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -90,25 +336,37 @@ export const RumahDinasView: React.FC = () => {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {snapshot.rumahDinas.map((rd) => {
           const occupant = snapshot.hunianRumdin.find((h) => h.rumdinId === rd.rumdinId && h.status === 'Aktif');
+          const sipEnd = occupant?.sipBerlakuSampai || occupant?.tanggalKeluar;
           return (
             <div
               key={rd.rumdinId}
-              className="rounded-xl border border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]"
+              className="flex flex-col justify-between rounded-xl border border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="font-mono-tabular text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">{rd.kodeRumah}</p>
-                  <p className="font-display text-sm font-semibold text-slate-900 dark:text-white">{rd.namaRumah}</p>
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono-tabular text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                      {rd.kodeRumah}
+                    </p>
+                    <p className="font-display text-sm font-semibold text-slate-900 dark:text-white">{rd.namaRumah}</p>
+                  </div>
+                  <Home className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
                 </div>
-                <Home className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{rd.alamat}</p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{rd.tipe}</p>
               </div>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{rd.alamat}</p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{rd.tipe}</p>
-              <div className="mt-3 flex items-center justify-between border-t border-[#E5EAF1] pt-3 text-xs dark:border-[#1E3557]">
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E5EAF1] pt-3 text-xs dark:border-[#1E3557]">
                 {occupant ? (
-                  <span className="truncate font-medium text-slate-800 dark:text-slate-200">
-                    Penghuni: {occupant.namaPenghuni}
-                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-slate-800 dark:text-slate-200">
+                      Penghuni: {occupant.namaPenghuni}
+                    </p>
+                    {(occupant.nomorSip || occupant.sipBerlakuSampai) && sipEnd && (
+                      <p className="font-mono-tabular truncate text-[11px] text-slate-500 dark:text-slate-400">
+                        SIP s.d. {formatTanggalIndo(sipEnd)}
+                      </p>
+                    )}
+                  </div>
                 ) : (
                   <span className="font-medium text-emerald-700 dark:text-emerald-400">
                     {rd.statusKondisi === 'Renovasi' ? 'Dalam Renovasi' : 'Kosong / Tersedia'}
@@ -123,9 +381,21 @@ export const RumahDinasView: React.FC = () => {
 
       {/* Tabel Permohonan & Riwayat Hunian */}
       <div className="min-w-0 rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-        <h2 className="mb-4 font-display text-base font-semibold text-slate-900 dark:text-white">
-          Daftar Permohonan &amp; Riwayat Penghunian
-        </h2>
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+            Daftar Permohonan &amp; Riwayat Penghunian
+          </h2>
+          {canTurt && (
+            <button
+              type="button"
+              onClick={() => openHistoryModal()}
+              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-pintu-primary bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-pintu-ink hover:bg-slate-100 sm:min-h-0 sm:w-auto dark:border-pintu-accent dark:bg-[#091830] dark:text-pintu-accent-dark dark:hover:bg-slate-800"
+            >
+              <ClipboardPlus className="h-3.5 w-3.5 shrink-0" />
+              Rekam Riwayat (SIP)
+            </button>
+          )}
+        </div>
 
         {/* Mobile PWA Card List */}
         <div className="space-y-3 md:hidden">
@@ -137,6 +407,9 @@ export const RumahDinasView: React.FC = () => {
             paged.rows.map((h) => {
               const showWaitActions = h.status === 'Menunggu' && canApprove;
               const showActiveActions = h.status === 'Aktif' && (canApprove || canTurt);
+              const hasSipDoc = Boolean(h.docDataUrlSip || h.docDriveIdSip);
+              const sipStart = h.sipBerlakuMulai || h.tanggalMasuk;
+              const sipEnd = h.sipBerlakuSampai || h.tanggalKeluar;
               return (
                 <div
                   key={h.hunianId}
@@ -147,6 +420,7 @@ export const RumahDinasView: React.FC = () => {
                       <p className="text-sm font-semibold break-words text-slate-900 dark:text-white">{h.namaRumah}</p>
                       <p className="font-mono-tabular mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                         {h.hunianId}
+                        {h.nomorSip ? ` · SIP ${h.nomorSip}` : ''}
                       </p>
                     </div>
                     <div className="shrink-0">
@@ -156,28 +430,53 @@ export const RumahDinasView: React.FC = () => {
 
                   <div className="mt-2.5 space-y-1.5 border-t border-[#E5EAF1] pt-2.5 text-xs dark:border-[#1E3557]">
                     <div className="flex items-start justify-between gap-2">
-                      <span className="shrink-0 text-slate-500 dark:text-slate-400">Pemohon</span>
+                      <span className="shrink-0 text-slate-500 dark:text-slate-400">Penghuni</span>
                       <div className="min-w-0 text-right">
                         <p className="font-medium text-slate-900 dark:text-white">{h.namaPenghuni}</p>
                         <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
-                          NIP {h.nipPenghuni}
+                          {h.sumberPenghuni === 'eksternal'
+                            ? `Pihak Eksternal${h.instansiPenghuni ? ` · ${h.instansiPenghuni}` : ''}${h.nipPenghuni && h.nipPenghuni !== '-' ? ` · ID ${h.nipPenghuni}` : ''}`
+                            : `NIP ${h.nipPenghuni}`}
                         </p>
                       </div>
                     </div>
                     <div className="flex items-start justify-between gap-2">
-                      <span className="shrink-0 text-slate-500 dark:text-slate-400">Periode</span>
+                      <span className="shrink-0 text-slate-500 dark:text-slate-400">
+                        {h.sipBerlakuMulai || h.nomorSip ? 'Masa SIP' : 'Periode'}
+                      </span>
                       <span className="font-mono-tabular text-right text-slate-700 dark:text-slate-200">
-                        {formatTanggalIndo(h.tanggalMasuk)} – {formatTanggalIndo(h.tanggalKeluar)}
+                        {formatTanggalIndo(sipStart)} – {formatTanggalIndo(sipEnd)}
                       </span>
                     </div>
                     <div className="flex items-start justify-between gap-2">
-                      <span className="shrink-0 text-slate-500 dark:text-slate-400">Keperluan</span>
+                      <span className="shrink-0 text-slate-500 dark:text-slate-400">Keterangan</span>
                       <span className="text-right break-words text-slate-700 dark:text-slate-200">{h.keperluan}</span>
                     </div>
+                    {h.namaDokumenSip && !hasSipDoc && (
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="shrink-0 text-slate-500 dark:text-slate-400">Dokumen SIP</span>
+                        <span className="text-right break-words text-slate-600 dark:text-slate-300">
+                          {h.namaDokumenSip}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
-                  {(showWaitActions || showActiveActions) && (
+                  {(hasSipDoc || showWaitActions || showActiveActions) && (
                     <div className="mt-3 flex flex-col gap-2 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
+                      {hasSipDoc && (
+                        <button
+                          type="button"
+                          disabled={loadingSipId === h.hunianId}
+                          onClick={() => handleOpenSipDocument(h)}
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs font-semibold text-pintu-ink hover:bg-slate-50 disabled:opacity-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-pintu-accent-dark dark:hover:bg-slate-800"
+                        >
+                          <Eye className="h-3.5 w-3.5 shrink-0" />
+                          {loadingSipId === h.hunianId
+                            ? 'Memuat Dokumen SIP...'
+                            : `Lihat Dokumen SIP${h.namaDokumenSip ? ` (${h.namaDokumenSip})` : ''}`}
+                        </button>
+                      )}
                       {showWaitActions && (
                         <div className="grid grid-cols-2 gap-2">
                           <button
@@ -219,11 +518,11 @@ export const RumahDinasView: React.FC = () => {
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-[#E5EAF1] text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
-                <th className="py-2.5 pr-4 font-medium">ID</th>
+                <th className="py-2.5 pr-4 font-medium">ID &amp; SIP</th>
                 <th className="py-2.5 pr-4 font-medium">Unit Rumah Dinas</th>
-                <th className="py-2.5 pr-4 font-medium">Pegawai / Pemohon</th>
-                <th className="py-2.5 pr-4 font-medium">Periode Huni</th>
-                <th className="py-2.5 pr-4 font-medium">Keperluan</th>
+                <th className="py-2.5 pr-4 font-medium">Penghuni / Pemohon</th>
+                <th className="py-2.5 pr-4 font-medium">Masa Berlaku / Huni</th>
+                <th className="py-2.5 pr-4 font-medium">Keterangan &amp; Dokumen</th>
                 <th className="py-2.5 pr-4 font-medium">Status</th>
                 <th className="py-2.5 font-medium">Aksi</th>
               </tr>
@@ -236,59 +535,88 @@ export const RumahDinasView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                paged.rows.map((h) => (
-                  <tr key={h.hunianId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                    <td className="font-mono-tabular py-3 pr-4 font-semibold text-slate-900 dark:text-white">
-                      {h.hunianId}
-                    </td>
-                    <td className="py-3 pr-4 font-medium text-slate-900 dark:text-white">{h.namaRumah}</td>
-                    <td className="py-3 pr-4 text-slate-800 dark:text-slate-200">
-                      <p>{h.namaPenghuni}</p>
-                      <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
-                        NIP {h.nipPenghuni}
-                      </p>
-                    </td>
-                    <td className="font-mono-tabular whitespace-nowrap py-3 pr-4 text-slate-700 dark:text-slate-300">
-                      {formatTanggalIndo(h.tanggalMasuk)} – {formatTanggalIndo(h.tanggalKeluar)}
-                    </td>
-                    <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">{h.keperluan}</td>
-                    <td className="py-3 pr-4">
-                      <StatusLabel status={h.status} />
-                    </td>
-                    <td className="py-3">
-                      <div className="flex flex-wrap gap-1.5">
-                        {h.status === 'Menunggu' && canApprove && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleDecision(h.hunianId, 'Aktif')}
-                              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
-                            >
-                              <CheckCircle2 className="h-3 w-3" />
-                              Setujui Hunian
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDecision(h.hunianId, 'Ditolak')}
-                              className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
-                            >
-                              Tolak
-                            </button>
-                          </>
+                paged.rows.map((h) => {
+                  const hasSipDoc = Boolean(h.docDataUrlSip || h.docDriveIdSip);
+                  const sipStart = h.sipBerlakuMulai || h.tanggalMasuk;
+                  const sipEnd = h.sipBerlakuSampai || h.tanggalKeluar;
+                  return (
+                    <tr key={h.hunianId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-3 pr-4">
+                        <p className="font-mono-tabular font-semibold text-slate-900 dark:text-white">{h.hunianId}</p>
+                        {h.nomorSip && (
+                          <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                            SIP {h.nomorSip}
+                          </p>
                         )}
-                        {h.status === 'Aktif' && (canApprove || canTurt) && (
+                      </td>
+                      <td className="py-3 pr-4 font-medium text-slate-900 dark:text-white">{h.namaRumah}</td>
+                      <td className="py-3 pr-4 text-slate-800 dark:text-slate-200">
+                        <p className="font-medium">{h.namaPenghuni}</p>
+                        <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                          {h.sumberPenghuni === 'eksternal'
+                            ? `Eksternal${h.instansiPenghuni ? ` · ${h.instansiPenghuni}` : ''}${h.nipPenghuni && h.nipPenghuni !== '-' ? ` · ${h.nipPenghuni}` : ''}`
+                            : `NIP ${h.nipPenghuni}`}
+                        </p>
+                      </td>
+                      <td className="font-mono-tabular whitespace-nowrap py-3 pr-4 text-slate-700 dark:text-slate-300">
+                        {formatTanggalIndo(sipStart)} – {formatTanggalIndo(sipEnd)}
+                      </td>
+                      <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">
+                        <p>{h.keperluan}</p>
+                        {hasSipDoc ? (
                           <button
                             type="button"
-                            onClick={() => handleDecision(h.hunianId, 'Selesai')}
-                            className="rounded-md border border-pintu-primary px-2.5 py-1 text-[11px] font-medium text-pintu-ink hover:bg-slate-50 dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-slate-800/40"
+                            disabled={loadingSipId === h.hunianId}
+                            onClick={() => handleOpenSipDocument(h)}
+                            className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-pintu-ink hover:underline disabled:opacity-50 dark:text-pintu-accent-dark"
                           >
-                            Serah Terima Keluar
+                            <FileText className="h-3 w-3" />
+                            {loadingSipId === h.hunianId ? 'Memuat...' : h.namaDokumenSip || 'Lihat Dokumen SIP'}
                           </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                        ) : h.namaDokumenSip ? (
+                          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            SIP: {h.namaDokumenSip}
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <StatusLabel status={h.status} />
+                      </td>
+                      <td className="py-3">
+                        <div className="flex flex-wrap gap-1.5">
+                          {h.status === 'Menunggu' && canApprove && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleDecision(h.hunianId, 'Aktif')}
+                                className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                              >
+                                <CheckCircle2 className="h-3 w-3" />
+                                Setujui Hunian
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDecision(h.hunianId, 'Ditolak')}
+                                className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                              >
+                                Tolak
+                              </button>
+                            </>
+                          )}
+                          {h.status === 'Aktif' && (canApprove || canTurt) && (
+                            <button
+                              type="button"
+                              onClick={() => handleDecision(h.hunianId, 'Selesai')}
+                              className="rounded-md border border-pintu-primary px-2.5 py-1 text-[11px] font-medium text-pintu-ink hover:bg-slate-50 dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-slate-800/40"
+                            >
+                              Serah Terima Keluar
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -301,6 +629,7 @@ export const RumahDinasView: React.FC = () => {
         />
       </div>
 
+      {/* Modal Ajukan Permohonan Penghunian */}
       <ModalShell
         open={formOpen}
         onClose={() => setFormOpen(false)}
@@ -369,19 +698,372 @@ export const RumahDinasView: React.FC = () => {
             <button
               type="button"
               onClick={() => setFormOpen(false)}
-              className="rounded-lg border border-[#E5EAF1] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+              className="min-h-[44px] rounded-lg border border-[#E5EAF1] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-0 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-lg bg-pintu-primary px-5 py-2 text-sm font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50"
+              className="min-h-[44px] rounded-lg bg-pintu-primary px-5 py-2 text-sm font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-0"
             >
               {submitting ? 'Mengirim...' : 'Kirim Permohonan'}
             </button>
           </div>
         </form>
+      </ModalShell>
+
+      {/* Modal Rekam Riwayat Penghunian Rumah Dinas (Khusus Pelaksana TURT & Admin) */}
+      <ModalShell
+        open={historyFormOpen && canTurt}
+        onClose={() => setHistoryFormOpen(false)}
+        title="Rekam Riwayat Penghunian Rumah Dinas"
+        subtitle="Pencatatan rumah dinas yang sudah dihuni beserta masa berlaku & dokumen SIP (TURT / Admin)"
+        maxWidthClass="max-w-xl"
+      >
+        <form onSubmit={handleSubmitHistory} className="space-y-4">
+          {/* 1. Data Rumah Dinas (dari Pengaturan) */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Unit Rumah Dinas (Master Pengaturan) *
+              </label>
+              <select
+                required
+                value={histRumdinId}
+                onChange={(e) => setHistRumdinId(e.target.value)}
+                disabled={snapshot.rumahDinas.length === 0}
+                className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 disabled:opacity-60 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              >
+                {snapshot.rumahDinas.length === 0 ? (
+                  <option value="">-- Belum ada data rumah dinas di Pengaturan --</option>
+                ) : (
+                  snapshot.rumahDinas.map((rd) => (
+                    <option key={rd.rumdinId} value={rd.rumdinId}>
+                      {rd.kodeRumah} — {rd.namaRumah} ({rd.statusKondisi})
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Status Penghunian
+              </label>
+              <select
+                value={histStatus}
+                onChange={(e) => setHistStatus(e.target.value as 'Aktif' | 'Selesai')}
+                className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              >
+                <option value="Aktif">Sedang Dihuni (Aktif)</option>
+                <option value="Selesai">Riwayat Selesai</option>
+              </select>
+            </div>
+          </div>
+
+          {/* 2. Nama Penghuni: Database Pegawai atau Manual Eksternal */}
+          <div className="space-y-3 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
+            <div>
+              <span className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Sumber Data Penghuni *
+              </span>
+              <div className="grid grid-cols-1 gap-1.5 rounded-lg bg-[#E5EAF1]/70 p-1 sm:grid-cols-2 dark:bg-[#0C1E3A]">
+                <button
+                  type="button"
+                  onClick={() => setHistSumberPenghuni('pegawai')}
+                  className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition sm:min-h-[38px] ${
+                    histSumberPenghuni === 'pegawai'
+                      ? 'bg-pintu-primary text-pintu-on-primary shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                  }`}
+                >
+                  <Users className="h-3.5 w-3.5 shrink-0" />
+                  Database Pegawai
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHistSumberPenghuni('eksternal')}
+                  className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition sm:min-h-[38px] ${
+                    histSumberPenghuni === 'eksternal'
+                      ? 'bg-pintu-primary text-pintu-on-primary shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                  }`}
+                >
+                  <Building2 className="h-3.5 w-3.5 shrink-0" />
+                  Pihak Eksternal (Manual)
+                </button>
+              </div>
+            </div>
+
+            {histSumberPenghuni === 'pegawai' ? (
+              <div className="space-y-2">
+                {sortedPegawai.length === 0 ? (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+                    Database Pegawai masih kosong. Gunakan tombol{' '}
+                    <button
+                      type="button"
+                      onClick={() => setHistSumberPenghuni('eksternal')}
+                      className="font-semibold underline"
+                    >
+                      Pihak Eksternal (Manual)
+                    </button>{' '}
+                    atau unggah data pegawai terlebih dahulu di menu Ketidakhadiran &amp; Plh.
+                  </div>
+                ) : (
+                  <>
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={histPegawaiSearch}
+                        onChange={(e) => setHistPegawaiSearch(e.target.value)}
+                        placeholder="Cari nama, NIP, atau jabatan pegawai..."
+                        className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white py-2 pr-3 pl-8 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
+                        <UserCheck className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
+                        Pilih Nama Penghuni (Database Pegawai) *
+                      </label>
+                      <select
+                        required
+                        value={histPegawaiId}
+                        onChange={(e) => setHistPegawaiId(e.target.value)}
+                        disabled={filteredPegawai.length === 0}
+                        className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 disabled:opacity-60 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                      >
+                        {filteredPegawai.length === 0 ? (
+                          <option value="">-- Tidak ada pegawai cocok dengan pencarian --</option>
+                        ) : (
+                          filteredPegawai.map((p) => (
+                            <option key={p.pegawaiId} value={p.pegawaiId}>
+                              {p.nama}
+                              {p.jabatan ? ` — ${p.jabatan}` : ''} (NIP {p.nip})
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Nama Lengkap Penghuni (Eksternal) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={histNamaEksternal}
+                    onChange={(e) => setHistNamaEksternal(e.target.value)}
+                    placeholder="Contoh: Drs. Ahmad Fauzi (Eks Pejabat / Pihak Eksternal)"
+                    className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      NIP / NIK / Nomor Identitas (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={histNipEksternal}
+                      onChange={(e) => setHistNipEksternal(e.target.value)}
+                      placeholder="Contoh: 19650817..."
+                      className="font-mono-tabular min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Instansi / Asal (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={histInstansiEksternal}
+                      onChange={(e) => setHistInstansiEksternal(e.target.value)}
+                      placeholder="Contoh: Kanwil DJKN / Pensiunan"
+                      className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 3. Masa Berlaku SIP */}
+          <div className="space-y-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Nomor SIP (Opsional)
+              </label>
+              <input
+                type="text"
+                value={histNomorSip}
+                onChange={(e) => setHistNomorSip(e.target.value)}
+                placeholder="Contoh: SIP-012/WPB.08/2025"
+                className="font-mono-tabular min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Masa Berlaku SIP Mulai *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={histSipMulai}
+                  onChange={(e) => {
+                    const nextStart = e.target.value;
+                    setHistSipMulai(nextStart);
+                    if (histSipSampai < nextStart) setHistSipSampai(nextStart);
+                  }}
+                  className="font-mono-tabular min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Masa Berlaku SIP Sampai *
+                </label>
+                <input
+                  type="date"
+                  required
+                  min={histSipMulai}
+                  value={histSipSampai}
+                  onChange={(e) => setHistSipSampai(e.target.value)}
+                  className="font-mono-tabular min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 4. Unggah Dokumen SIP */}
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Unggah Dokumen SIP (PDF, JPG, PNG · maks. 4 MB)
+            </label>
+            {histNamaDokumenSip ? (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs dark:border-emerald-800/60 dark:bg-emerald-950/30">
+                <div className="flex min-w-0 items-center gap-2">
+                  <FileText className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-slate-900 dark:text-white">{histNamaDokumenSip}</p>
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-300">Dokumen SIP siap disimpan</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHistNamaDokumenSip('');
+                    setHistDocDataUrlSip('');
+                  }}
+                  aria-label="Hapus dokumen SIP"
+                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:bg-[#091830] dark:text-rose-300"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Hapus
+                </button>
+              </div>
+            ) : (
+              <label className="flex min-h-[60px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] px-4 py-3 text-xs font-medium text-slate-700 transition hover:border-pintu-primary hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:border-pintu-accent">
+                <Upload className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                <span className="text-center">Pilih / Ketuk untuk Unggah Dokumen SIP</span>
+                <input
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png"
+                  onChange={(e) => handleSipFileChange(e.target.files?.[0])}
+                  className="sr-only"
+                />
+              </label>
+            )}
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Catatan / Keterangan Tambahan (Opsional)
+            </label>
+            <input
+              type="text"
+              value={histKeterangan}
+              onChange={(e) => setHistKeterangan(e.target.value)}
+              placeholder="Contoh: Penempatan rumah dinas sesuai SK SIP"
+              className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 border-t border-[#E5EAF1] pt-4 sm:flex sm:justify-end dark:border-[#1E3557]">
+            <button
+              type="button"
+              onClick={() => setHistoryFormOpen(false)}
+              className="min-h-[44px] rounded-lg border border-[#E5EAF1] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-0 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={
+                submitting ||
+                !histRumdinId ||
+                (histSumberPenghuni === 'pegawai' ? !histPegawaiId : !histNamaEksternal.trim())
+              }
+              className="min-h-[44px] rounded-lg bg-pintu-primary px-5 py-2 text-sm font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-0"
+            >
+              {submitting ? 'Menyimpan...' : 'Simpan Riwayat'}
+            </button>
+          </div>
+        </form>
+      </ModalShell>
+
+      {/* Modal Pratinjau & Unduh Dokumen SIP */}
+      <ModalShell
+        open={Boolean(sipPreview)}
+        onClose={() => setSipPreview(null)}
+        title="Dokumen Surat Izin Penghunian (SIP)"
+        subtitle={sipPreview?.title}
+        maxWidthClass="max-w-2xl"
+      >
+        {sipPreview && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 py-2.5 text-xs dark:border-[#1E3557] dark:bg-[#091830]">
+              <span className="min-w-0 truncate font-medium text-slate-800 dark:text-slate-100">
+                {sipPreview.fileName}
+              </span>
+              <button
+                type="button"
+                onClick={() => triggerDownloadDataUrl(sipPreview.dataUrl, sipPreview.fileName)}
+                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg bg-pintu-primary px-3.5 py-1.5 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-0"
+              >
+                <Download className="h-3.5 w-3.5 shrink-0" />
+                Unduh Dokumen
+              </button>
+            </div>
+
+            {sipPreview.dataUrl.startsWith('data:image/') ? (
+              <div className="overflow-hidden rounded-xl border border-[#E5EAF1] bg-slate-100 dark:border-[#1E3557] dark:bg-[#091830]">
+                <img
+                  src={sipPreview.dataUrl}
+                  alt={sipPreview.fileName}
+                  className="mx-auto max-h-[60vh] w-auto object-contain"
+                />
+              </div>
+            ) : sipPreview.dataUrl.startsWith('data:application/pdf') ? (
+              <iframe
+                src={sipPreview.dataUrl}
+                title={sipPreview.fileName}
+                className="h-[60vh] w-full rounded-xl border border-[#E5EAF1] dark:border-[#1E3557]"
+              />
+            ) : (
+              <p className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-6 text-center text-xs text-slate-600 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-300">
+                Pratinjau langsung tidak tersedia untuk format berkas ini. Silakan tekan tombol{' '}
+                <strong>Unduh Dokumen</strong> di atas.
+              </p>
+            )}
+          </div>
+        )}
       </ModalShell>
     </div>
   );

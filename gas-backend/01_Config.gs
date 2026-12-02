@@ -80,7 +80,7 @@ var SHEET_SCHEMAS = {
   },
   DB_RUMDIN: {
     RumahDinas: ['rumdinId', 'kodeRumah', 'namaRumah', 'alamat', 'tipe', 'statusKondisi'],
-    HunianRumdin: ['hunianId', 'rumdinId', 'namaRumah', 'penghuniId', 'namaPenghuni', 'nipPenghuni', 'unitId', 'tanggalMasuk', 'tanggalKeluar', 'keperluan', 'status', 'approverId', 'catatanApprover', 'createdAt']
+    HunianRumdin: ['hunianId', 'rumdinId', 'namaRumah', 'penghuniId', 'namaPenghuni', 'nipPenghuni', 'unitId', 'tanggalMasuk', 'tanggalKeluar', 'keperluan', 'status', 'approverId', 'catatanApprover', 'createdAt', 'sumberPenghuni', 'instansiPenghuni', 'nomorSip', 'sipBerlakuMulai', 'sipBerlakuSampai', 'namaDokumenSip', 'docDriveIdSip', 'dicatatOleh']
   },
   DB_AUDIT: {
     AuditLog: ['logId', 'timestamp', 'actorId', 'actorName', 'module', 'action', 'targetId', 'summary'],

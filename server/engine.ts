@@ -1397,6 +1397,75 @@ export class PintuEngine {
         return hunian;
       }
 
+      case 'recordRumdinHistory': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana TURT']);
+        const rumdin = this.state.snapshot.rumahDinas.find((r) => r.rumdinId === String(payload.rumdinId));
+        if (!rumdin) throw new Error('Unit Rumah Dinas tidak ditemukan.');
+
+        const sumberPenghuni = String(payload.sumberPenghuni || 'pegawai') === 'eksternal' ? 'eksternal' : 'pegawai';
+        const namaPenghuni = String(payload.namaPenghuni || '').trim();
+        if (!namaPenghuni) throw new Error('Nama penghuni rumah dinas wajib diisi.');
+
+        const sipBerlakuMulai = String(payload.sipBerlakuMulai || payload.tanggalMasuk || '').trim();
+        const sipBerlakuSampai = String(payload.sipBerlakuSampai || payload.tanggalKeluar || '').trim();
+        if (!sipBerlakuMulai || !sipBerlakuSampai || sipBerlakuSampai < sipBerlakuMulai) {
+          throw new Error('Masa berlaku SIP tidak valid (tanggal berakhir tidak boleh sebelum tanggal mulai).');
+        }
+
+        const status: HunianRumdin['status'] = String(payload.status || 'Aktif') === 'Selesai' ? 'Selesai' : 'Aktif';
+        if (status === 'Aktif') {
+          const clash = this.state.snapshot.hunianRumdin.find(
+            (h) =>
+              h.rumdinId === rumdin.rumdinId &&
+              h.status === 'Aktif' &&
+              !(sipBerlakuSampai < h.tanggalMasuk || sipBerlakuMulai > h.tanggalKeluar),
+          );
+          if (clash) {
+            throw new Error(
+              `Rumah Dinas "${rumdin.namaRumah}" masih aktif ditempati oleh ${clash.namaPenghuni} pada periode tersebut.`,
+            );
+          }
+        }
+
+        const nomorSip = String(payload.nomorSip || '').trim();
+        const hunian: HunianRumdin = {
+          hunianId: `HUN-${Date.now()}`,
+          rumdinId: rumdin.rumdinId,
+          namaRumah: rumdin.namaRumah,
+          penghuniId: String(payload.penghuniId || (sumberPenghuni === 'eksternal' ? `EXT-${Date.now()}` : '')),
+          namaPenghuni,
+          nipPenghuni: String(payload.nipPenghuni || '-').trim() || '-',
+          unitId: String(payload.unitId || (sumberPenghuni === 'eksternal' ? 'EKSTERNAL' : 'UNIT-UMUM')),
+          tanggalMasuk: sipBerlakuMulai,
+          tanggalKeluar: sipBerlakuSampai,
+          keperluan:
+            String(payload.keperluan || '').trim() ||
+            `Penghunian Rumah Dinas${nomorSip ? ` (SIP ${nomorSip})` : ''}`,
+          status,
+          approverId: user.userId,
+          catatanApprover: `Direkam oleh ${user.nama}`,
+          sumberPenghuni,
+          instansiPenghuni: payload.instansiPenghuni ? String(payload.instansiPenghuni).trim() : undefined,
+          nomorSip: nomorSip || undefined,
+          sipBerlakuMulai,
+          sipBerlakuSampai,
+          namaDokumenSip: payload.namaDokumenSip ? String(payload.namaDokumenSip).trim() : undefined,
+          docDataUrlSip: payload.docDataUrlSip ? String(payload.docDataUrlSip) : undefined,
+          dicatatOleh: user.nama,
+          createdAt: new Date().toISOString(),
+        };
+        this.state.snapshot.hunianRumdin.unshift(hunian);
+        this.addAudit(
+          user,
+          'HunianRumdin',
+          'CREATE',
+          hunian.hunianId,
+          `Rekam riwayat hunian ${rumdin.namaRumah} (${namaPenghuni})`,
+        );
+        this.persist();
+        return hunian;
+      }
+
       case 'createKetidakhadiran': {
         const user = this.requireRoles(actor, ['Admin', 'Pelaksana SDM']);
         const item = {
@@ -2169,6 +2238,10 @@ export class PintuEngine {
         const fromLmb = this.state.snapshot.pengajuanLembur.find((l) => l.lemburId === fileId && l.docDataUrl);
         if (fromLmb?.docDataUrl) {
           return { fileName: fromLmb.namaDokumen || `${fileId}.pdf`, mimeType: 'application/octet-stream', dataUrl: fromLmb.docDataUrl };
+        }
+        const fromHun = this.state.snapshot.hunianRumdin.find((h) => h.hunianId === fileId && h.docDataUrlSip);
+        if (fromHun?.docDataUrlSip) {
+          return { fileName: fromHun.namaDokumenSip || `SIP_${fileId}.pdf`, mimeType: 'application/octet-stream', dataUrl: fromHun.docDataUrlSip };
         }
         throw new Error('Berkas privat hanya tersedia saat terhubung ke Google Drive GAS.');
       }

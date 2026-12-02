@@ -392,6 +392,15 @@ export interface HunianRumdin {
   status: 'Menunggu' | 'Aktif' | 'Selesai' | 'Ditolak';
   approverId?: string;
   catatanApprover?: string;
+  sumberPenghuni?: 'pegawai' | 'eksternal';
+  instansiPenghuni?: string;
+  nomorSip?: string;
+  sipBerlakuMulai?: string;
+  sipBerlakuSampai?: string;
+  namaDokumenSip?: string;
+  docDataUrlSip?: string;
+  docDriveIdSip?: string;
+  dicatatOleh?: string;
   createdAt: string;
 }
 

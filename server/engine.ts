@@ -1699,6 +1699,84 @@ export class PintuEngine {
         return item;
       }
 
+      case 'updateRencanaBelanja': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan', 'Sekretaris Pimpinan Tingkat 2']);
+        const rencanaId = String(payload.rencanaId || '').trim();
+        if (!rencanaId) {
+          throw new Error('ID rencana belanja wajib diisi.');
+        }
+        const target = this.state.snapshot.rencanaBelanja.find((r) => r.rencanaId === rencanaId);
+        if (!target) {
+          throw new Error('Data rencana belanja tidak ditemukan.');
+        }
+        const nextUnitId = String(payload.unitId || target.unitId).trim();
+        const validUnit = this.state.snapshot.unitKerja.find((u) => u.unitId === nextUnitId);
+        if (!validUnit) {
+          throw new Error('Unit kerja tujuan tidak ditemukan.');
+        }
+        const akunStr = String(payload.akunBelanja ?? target.akunBelanja).trim();
+        const uraianStr = String(payload.uraian ?? target.uraian).trim();
+        if (!akunStr || !uraianStr) {
+          throw new Error('Akun belanja dan uraian kegiatan wajib diisi.');
+        }
+        const inferredJenis = /^5[123]/.test(akunStr) ? akunStr.slice(0, 2) : '52';
+        const jenisBelanja = String(payload.jenisBelanja || inferredJenis);
+        const rawBulan = payload.bulan !== undefined ? Number(payload.bulan) : Number(target.bulan);
+        const bulan = rawBulan >= 1 && rawBulan <= 12 ? Math.round(rawBulan) : undefined;
+        const derivedTw = bulan ? Math.ceil(bulan / 3) : Number(payload.triwulan || target.triwulan) || 1;
+        const triwulan = (derivedTw >= 1 && derivedTw <= 4 ? derivedTw : 1) as 1 | 2 | 3 | 4;
+
+        target.tahun = Number(payload.tahun || target.tahun);
+        target.triwulan = triwulan;
+        if (bulan) {
+          target.bulan = bulan;
+        } else {
+          delete target.bulan;
+        }
+        target.unitId = nextUnitId;
+        target.jenisBelanja = jenisBelanja;
+        target.akunBelanja = akunStr;
+        target.uraian = uraianStr;
+        target.pagu = Math.max(0, Number(payload.pagu ?? target.pagu) || 0);
+        target.targetRealisasi = Math.max(0, Number(payload.targetRealisasi ?? target.targetRealisasi) || 0);
+        target.updatedAt = new Date().toISOString();
+
+        for (const rls of this.state.snapshot.realisasiBelanja) {
+          if (rls.rencanaId === rencanaId) {
+            rls.unitId = nextUnitId;
+          }
+        }
+
+        this.addAudit(
+          user,
+          'RencanaBelanja',
+          'UPDATE',
+          rencanaId,
+          `Ubah rencana ${target.jenisBelanja} · ${target.akunBelanja} (${target.unitId}${bulan ? ` · Bln ${bulan}` : ''})`,
+        );
+        this.persist();
+        return target;
+      }
+
+      case 'deleteRencanaBelanja': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan', 'Sekretaris Pimpinan Tingkat 2']);
+        const rencanaId = String(payload.rencanaId || '').trim();
+        const idx = this.state.snapshot.rencanaBelanja.findIndex((r) => r.rencanaId === rencanaId);
+        if (idx === -1) {
+          throw new Error('Data rencana belanja tidak ditemukan.');
+        }
+        const [removed] = this.state.snapshot.rencanaBelanja.splice(idx, 1);
+        this.addAudit(
+          user,
+          'RencanaBelanja',
+          'DELETE',
+          rencanaId,
+          `Hapus rencana ${removed.akunBelanja} (${removed.uraian || '-'})`,
+        );
+        this.persist();
+        return true;
+      }
+
       case 'updateRencanaBelanjaUnit': {
         const user = this.requireRoles(actor, ['Pelaksana Keuangan']);
         const rencanaId = String(payload.rencanaId || '').trim();
@@ -1840,6 +1918,73 @@ export class PintuEngine {
         this.addAudit(user, 'RealisasiBelanja', 'CREATE', item.realisasiId, `Realisasi Rp ${item.nominalRealisasi}`);
         this.persist();
         return item;
+      }
+
+      case 'updateRealisasiBelanja': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan']);
+        const realisasiId = String(payload.realisasiId || '').trim();
+        if (!realisasiId) {
+          throw new Error('ID transaksi realisasi wajib diisi.');
+        }
+        const target = this.state.snapshot.realisasiBelanja.find((r) => r.realisasiId === realisasiId);
+        if (!target) {
+          throw new Error('Data transaksi realisasi belanja tidak ditemukan.');
+        }
+        const refId = String(payload.rencanaId ?? target.rencanaId ?? '');
+        const refRencana = this.state.snapshot.rencanaBelanja.find((r) => r.rencanaId === refId);
+        const refPagu = (this.state.snapshot.paguBelanja || []).find((p) => p.paguId === refId);
+        const refRevisi = (this.state.snapshot.revisiBelanja || []).find((rev) => rev.revisiId === refId);
+        const refSource = refRencana || refPagu || refRevisi;
+        const akunBelanja = String(payload.akunBelanja || refSource?.akunBelanja || target.akunBelanja || '');
+        const inferredJenis = /^5[123]/.test(akunBelanja) ? akunBelanja.slice(0, 2) : '52';
+        const jenisBelanja = String(payload.jenisBelanja || refSource?.jenisBelanja || target.jenisBelanja || inferredJenis);
+        const rawBulan = Number(payload.bulan ?? target.bulan);
+        const bulan = Math.min(12, Math.max(1, Math.round(rawBulan || 1)));
+        const rawTw = Number(payload.triwulan ?? target.triwulan ?? Math.ceil(bulan / 3));
+        const triwulan = (rawTw >= 1 && rawTw <= 4 ? rawTw : Math.ceil(bulan / 3)) as 1 | 2 | 3 | 4;
+        const nominalRealisasi = Math.round(Number(payload.nominalRealisasi ?? target.nominalRealisasi) || 0);
+        if (nominalRealisasi <= 0) {
+          throw new Error('Nominal realisasi harus lebih besar dari Rp 0.');
+        }
+
+        target.rencanaId = refId;
+        target.tahun = Number(payload.tahun || refSource?.tahun || target.tahun);
+        target.triwulan = triwulan;
+        target.bulan = bulan;
+        target.unitId = String(payload.unitId || refSource?.unitId || target.unitId);
+        target.jenisBelanja = jenisBelanja;
+        target.akunBelanja = akunBelanja;
+        target.nominalRealisasi = nominalRealisasi;
+        target.keterangan = String(payload.keterangan ?? target.keterangan ?? '').trim();
+
+        this.addAudit(
+          user,
+          'RealisasiBelanja',
+          'UPDATE',
+          realisasiId,
+          `Ubah realisasi Rp ${target.nominalRealisasi} (${target.akunBelanja || '-'})`,
+        );
+        this.persist();
+        return target;
+      }
+
+      case 'deleteRealisasiBelanja': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan']);
+        const realisasiId = String(payload.realisasiId || '').trim();
+        const idx = this.state.snapshot.realisasiBelanja.findIndex((r) => r.realisasiId === realisasiId);
+        if (idx === -1) {
+          throw new Error('Data transaksi realisasi belanja tidak ditemukan.');
+        }
+        const [removed] = this.state.snapshot.realisasiBelanja.splice(idx, 1);
+        this.addAudit(
+          user,
+          'RealisasiBelanja',
+          'DELETE',
+          realisasiId,
+          `Hapus realisasi Rp ${removed.nominalRealisasi} (${removed.akunBelanja || '-'})`,
+        );
+        this.persist();
+        return true;
       }
 
       case 'saveRevisiBelanja': {

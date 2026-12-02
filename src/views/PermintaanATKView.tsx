@@ -127,11 +127,101 @@ export const PermintaanATKView: React.FC = () => {
       </div>
 
       {/* Tabel Riwayat Permintaan */}
-      <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+      <div className="min-w-0 rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
         <h2 className="mb-4 font-display text-base font-semibold text-slate-900 dark:text-white">
           Daftar Permohonan ATK
         </h2>
-        <div className="overflow-x-auto">
+
+        {/* Mobile PWA Card List */}
+        <div className="space-y-3 md:hidden">
+          {paged.rows.length === 0 ? (
+            <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] px-4 py-8 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-400">
+              Belum ada data permohonan ATK.
+            </div>
+          ) : (
+            paged.rows.map((req) => {
+              const hasAction =
+                (req.status === 'Menunggu' && canApprove) || (req.status === 'Disetujui' && canTurtProcess);
+              return (
+                <div
+                  key={req.reqId}
+                  className="min-w-0 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]"
+                >
+                  <div className="flex min-w-0 items-start justify-between gap-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold break-words text-slate-900 dark:text-white">
+                        {req.namaPemohon}
+                      </p>
+                      <p className="font-mono-tabular mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        {req.reqId} · {formatTanggalIndo(req.tanggal)}
+                      </p>
+                    </div>
+                    <div className="shrink-0">
+                      <StatusLabel status={req.status} />
+                    </div>
+                  </div>
+
+                  <div className="mt-2.5 rounded-lg border border-[#E5EAF1] bg-white p-2.5 text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+                    <p className="mb-1.5 text-[10px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                      Rincian Item
+                    </p>
+                    <ul className="space-y-1">
+                      {req.items.map((it, idx) => (
+                        <li key={idx} className="flex items-center justify-between gap-2">
+                          <span className="min-w-0 break-words text-slate-700 dark:text-slate-200">{it.namaBarang}</span>
+                          <span className="font-mono-tabular shrink-0 font-semibold text-slate-900 dark:text-white">
+                            {it.jumlah} {it.satuan}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="mt-2.5 text-xs">
+                    <span className="text-slate-500 dark:text-slate-400">Keperluan: </span>
+                    <span className="break-words text-slate-800 dark:text-slate-200">{req.keperluan}</span>
+                  </div>
+
+                  {hasAction && (
+                    <div className="mt-3 flex flex-col gap-2 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
+                      {req.status === 'Menunggu' && canApprove && (
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <button
+                            type="button"
+                            onClick={() => handleApproval(req.reqId, 'Disetujui')}
+                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                            Setujui &amp; Potong Stok
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleApproval(req.reqId, 'Ditolak')}
+                            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                          >
+                            Tolak
+                          </button>
+                        </div>
+                      )}
+                      {req.status === 'Disetujui' && canTurtProcess && (
+                        <button
+                          type="button"
+                          onClick={() => handleApproval(req.reqId, 'Selesai')}
+                          className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-pintu-primary px-3 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
+                        >
+                          Serahkan (Selesai)
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden min-w-0 overflow-x-auto md:block">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-[#E5EAF1] text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
@@ -144,60 +234,68 @@ export const PermintaanATKView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
-              {paged.rows.map((req) => (
-                <tr key={req.reqId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                  <td className="py-3 pr-4">
-                    <p className="font-mono-tabular font-semibold text-slate-900 dark:text-white">{req.reqId}</p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">{formatTanggalIndo(req.tanggal)}</p>
-                  </td>
-                  <td className="py-3 pr-4 font-medium text-slate-900 dark:text-white">{req.namaPemohon}</td>
-                  <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">
-                    <ul className="space-y-0.5">
-                      {req.items.map((it, idx) => (
-                        <li key={idx} className="font-mono-tabular">
-                          {it.namaBarang}: <strong>{it.jumlah}</strong> {it.satuan}
-                        </li>
-                      ))}
-                    </ul>
-                  </td>
-                  <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">{req.keperluan}</td>
-                  <td className="py-3 pr-4">
-                    <StatusLabel status={req.status} />
-                  </td>
-                  <td className="py-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      {req.status === 'Menunggu' && canApprove && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleApproval(req.reqId, 'Disetujui')}
-                            className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
-                          >
-                            <CheckCircle2 className="h-3 w-3" />
-                            Setujui & Potong Stok
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleApproval(req.reqId, 'Ditolak')}
-                            className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
-                          >
-                            Tolak
-                          </button>
-                        </>
-                      )}
-                      {req.status === 'Disetujui' && canTurtProcess && (
-                        <button
-                          type="button"
-                          onClick={() => handleApproval(req.reqId, 'Selesai')}
-                          className="rounded-md bg-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
-                        >
-                          Serahkan (Selesai)
-                        </button>
-                      )}
-                    </div>
+              {paged.rows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                    Belum ada data permohonan ATK.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                paged.rows.map((req) => (
+                  <tr key={req.reqId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <td className="py-3 pr-4">
+                      <p className="font-mono-tabular font-semibold text-slate-900 dark:text-white">{req.reqId}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{formatTanggalIndo(req.tanggal)}</p>
+                    </td>
+                    <td className="py-3 pr-4 font-medium text-slate-900 dark:text-white">{req.namaPemohon}</td>
+                    <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">
+                      <ul className="space-y-0.5">
+                        {req.items.map((it, idx) => (
+                          <li key={idx} className="font-mono-tabular">
+                            {it.namaBarang}: <strong>{it.jumlah}</strong> {it.satuan}
+                          </li>
+                        ))}
+                      </ul>
+                    </td>
+                    <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">{req.keperluan}</td>
+                    <td className="py-3 pr-4">
+                      <StatusLabel status={req.status} />
+                    </td>
+                    <td className="py-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {req.status === 'Menunggu' && canApprove && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleApproval(req.reqId, 'Disetujui')}
+                              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              Setujui & Potong Stok
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleApproval(req.reqId, 'Ditolak')}
+                              className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                            >
+                              Tolak
+                            </button>
+                          </>
+                        )}
+                        {req.status === 'Disetujui' && canTurtProcess && (
+                          <button
+                            type="button"
+                            onClick={() => handleApproval(req.reqId, 'Selesai')}
+                            className="rounded-md bg-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
+                          >
+                            Serahkan (Selesai)
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

@@ -364,7 +364,7 @@ export const PeminjamanView: React.FC = () => {
       </div>
 
       {/* Sub-Tab Terpadu */}
-      <div className="flex flex-wrap gap-1.5 rounded-xl border border-[#E5EAF1] bg-white p-1.5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+      <div className="grid grid-cols-1 gap-1.5 rounded-xl border border-[#E5EAF1] bg-white p-1.5 sm:flex sm:flex-wrap dark:border-[#1E3557] dark:bg-[#0C1E3A]">
         {[
           { id: 'permohonan' as const, label: 'Daftar Permohonan & Approval' },
           { id: 'ketersediaan' as const, label: 'Status Ketersediaan Armada & Alat' },
@@ -376,7 +376,7 @@ export const PeminjamanView: React.FC = () => {
             key={t.id}
             type="button"
             onClick={() => setSubTab(t.id)}
-            className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${
+            className={`min-h-[42px] rounded-lg px-4 py-2 text-left text-xs font-semibold transition sm:min-h-0 sm:text-center ${
               activeSubTab === t.id
                 ? 'bg-pintu-primary text-pintu-on-primary'
                 : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
@@ -388,8 +388,117 @@ export const PeminjamanView: React.FC = () => {
       </div>
 
       {activeSubTab === 'permohonan' && (
-        <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-          <div className="overflow-x-auto">
+        <div className="min-w-0 rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+          {/* Mobile PWA Card List */}
+          <div className="space-y-3 md:hidden">
+            {paged.rows.length === 0 ? (
+              <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] px-4 py-8 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-400">
+                Belum ada data permohonan peminjaman kendaraan atau peralatan.
+              </div>
+            ) : (
+              paged.rows.map((ln) => {
+                const showProcess = canApprove || canManageTurt;
+                const showWa = Boolean(turtWaContact);
+                return (
+                  <div
+                    key={ln.pinjamId}
+                    className="min-w-0 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]"
+                  >
+                    <div className="flex min-w-0 items-start justify-between gap-2.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold break-words text-slate-900 dark:text-white">{ln.namaAset}</p>
+                        <p className="font-mono-tabular mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          {ln.pinjamId} · {ln.jenisAset}
+                        </p>
+                      </div>
+                      <div className="shrink-0">
+                        <StatusLabel status={ln.status} />
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 space-y-1.5 border-t border-[#E5EAF1] pt-2.5 text-xs dark:border-[#1E3557]">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="shrink-0 text-slate-500 dark:text-slate-400">Pemohon</span>
+                        <span className="text-right font-medium text-slate-900 dark:text-white">{ln.namaPemohon}</span>
+                      </div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="shrink-0 text-slate-500 dark:text-slate-400">Jadwal</span>
+                        <span className="font-mono-tabular text-right text-slate-700 dark:text-slate-200">
+                          {formatTanggalIndo(ln.tanggalMulai)}
+                          {ln.tanggalSelesai !== ln.tanggalMulai ? ` – ${formatTanggalIndo(ln.tanggalSelesai)}` : ''}
+                          <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                            {formatRentangJamWib(ln.jamMulai, ln.jamSelesai)}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="shrink-0 text-slate-500 dark:text-slate-400">Tujuan</span>
+                        <span className="text-right break-words text-slate-700 dark:text-slate-200">{ln.tujuan}</span>
+                      </div>
+                      {ln.namaDriver && (
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="shrink-0 text-slate-500 dark:text-slate-400">Driver</span>
+                          <span className="text-right font-medium text-slate-800 dark:text-slate-200">
+                            {ln.namaDriver}
+                          </span>
+                        </div>
+                      )}
+                      {ln.catatanApprover && (
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="shrink-0 text-slate-500 dark:text-slate-400">Catatan</span>
+                          <span className="text-right break-words text-slate-600 dark:text-slate-300">
+                            {ln.catatanApprover}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {(showProcess || showWa) && (
+                      <div
+                        className={`mt-3 grid gap-2 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557] ${
+                          showProcess && showWa ? 'grid-cols-2' : 'grid-cols-1'
+                        }`}
+                      >
+                        {showProcess && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setApprovalTarget(ln);
+                              setDriverId(ln.driverId || snapshot.drivers[0]?.driverId || '');
+                              setCatatanApprover(ln.catatanApprover || '');
+                              setKmAwal(ln.kmAwal || 0);
+                              setKmAkhir(ln.kmAkhir || 0);
+                              setBbmLiter(ln.bbmLiter || 0);
+                            }}
+                            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-pintu-primary px-3 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
+                          >
+                            Proses
+                          </button>
+                        )}
+                        {turtWaContact && (
+                          <a
+                            href={buildWhatsAppLink(
+                              turtWaContact.noWa,
+                              `[PINTU] Notifikasi Peminjaman ${ln.pinjamId}\nAset: ${ln.namaAset}\nPemohon: ${ln.namaPemohon}\nTanggal: ${ln.tanggalMulai} (${formatRentangJamWib(ln.jamMulai, ln.jamSelesai)})\nTujuan: ${ln.tujuan}\nStatus: ${ln.status}`,
+                            )}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-600 bg-white px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:bg-[#0C1E3A] dark:text-emerald-400"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                            WA TURT
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden min-w-0 overflow-x-auto md:block">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-[#E5EAF1] text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
@@ -403,64 +512,74 @@ export const PeminjamanView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
-                {paged.rows.map((ln) => (
-                  <tr key={ln.pinjamId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                    <td className="py-3 pr-4">
-                      <p className="font-mono-tabular font-semibold text-slate-900 dark:text-white">{ln.pinjamId}</p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{ln.jenisAset}</p>
-                    </td>
-                    <td className="py-3 pr-4 font-medium text-slate-900 dark:text-white">{ln.namaAset}</td>
-                    <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">{ln.namaPemohon}</td>
-                    <td className="font-mono-tabular whitespace-nowrap py-3 pr-4 text-slate-700 dark:text-slate-300">
-                      {formatTanggalIndo(ln.tanggalMulai)}
-                      {ln.tanggalSelesai !== ln.tanggalMulai ? ` – ${formatTanggalIndo(ln.tanggalSelesai)}` : ''}
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {formatRentangJamWib(ln.jamMulai, ln.jamSelesai)}
-                      </div>
-                    </td>
-                    <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">
-                      <p>{ln.tujuan}</p>
-                      {ln.namaDriver && <p className="text-[11px] text-slate-500 dark:text-slate-400">Driver: {ln.namaDriver}</p>}
-                    </td>
-                    <td className="py-3 pr-4">
-                      <StatusLabel status={ln.status} />
-                    </td>
-                    <td className="py-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {(canApprove || canManageTurt) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setApprovalTarget(ln);
-                              setDriverId(ln.driverId || snapshot.drivers[0]?.driverId || '');
-                              setCatatanApprover(ln.catatanApprover || '');
-                              setKmAwal(ln.kmAwal || 0);
-                              setKmAkhir(ln.kmAkhir || 0);
-                              setBbmLiter(ln.bbmLiter || 0);
-                            }}
-                            className="rounded-md bg-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
-                          >
-                            Proses
-                          </button>
-                        )}
-                        {turtWaContact && (
-                          <a
-                            href={buildWhatsAppLink(
-                              turtWaContact.noWa,
-                              `[PINTU] Notifikasi Peminjaman ${ln.pinjamId}\nAset: ${ln.namaAset}\nPemohon: ${ln.namaPemohon}\nTanggal: ${ln.tanggalMulai} (${formatRentangJamWib(ln.jamMulai, ln.jamSelesai)})\nTujuan: ${ln.tujuan}\nStatus: ${ln.status}`,
-                            )}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 rounded-md border border-emerald-600 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400"
-                          >
-                            <MessageCircle className="h-3 w-3" />
-                            WA TURT
-                          </a>
-                        )}
-                      </div>
+                {paged.rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                      Belum ada data permohonan peminjaman kendaraan atau peralatan.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  paged.rows.map((ln) => (
+                    <tr key={ln.pinjamId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-3 pr-4">
+                        <p className="font-mono-tabular font-semibold text-slate-900 dark:text-white">{ln.pinjamId}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">{ln.jenisAset}</p>
+                      </td>
+                      <td className="py-3 pr-4 font-medium text-slate-900 dark:text-white">{ln.namaAset}</td>
+                      <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">{ln.namaPemohon}</td>
+                      <td className="font-mono-tabular whitespace-nowrap py-3 pr-4 text-slate-700 dark:text-slate-300">
+                        {formatTanggalIndo(ln.tanggalMulai)}
+                        {ln.tanggalSelesai !== ln.tanggalMulai ? ` – ${formatTanggalIndo(ln.tanggalSelesai)}` : ''}
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {formatRentangJamWib(ln.jamMulai, ln.jamSelesai)}
+                        </div>
+                      </td>
+                      <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">
+                        <p>{ln.tujuan}</p>
+                        {ln.namaDriver && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">Driver: {ln.namaDriver}</p>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <StatusLabel status={ln.status} />
+                      </td>
+                      <td className="py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(canApprove || canManageTurt) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setApprovalTarget(ln);
+                                setDriverId(ln.driverId || snapshot.drivers[0]?.driverId || '');
+                                setCatatanApprover(ln.catatanApprover || '');
+                                setKmAwal(ln.kmAwal || 0);
+                                setKmAkhir(ln.kmAkhir || 0);
+                                setBbmLiter(ln.bbmLiter || 0);
+                              }}
+                              className="rounded-md bg-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
+                            >
+                              Proses
+                            </button>
+                          )}
+                          {turtWaContact && (
+                            <a
+                              href={buildWhatsAppLink(
+                                turtWaContact.noWa,
+                                `[PINTU] Notifikasi Peminjaman ${ln.pinjamId}\nAset: ${ln.namaAset}\nPemohon: ${ln.namaPemohon}\nTanggal: ${ln.tanggalMulai} (${formatRentangJamWib(ln.jamMulai, ln.jamSelesai)})\nTujuan: ${ln.tujuan}\nStatus: ${ln.status}`,
+                              )}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-md border border-emerald-600 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400"
+                            >
+                              <MessageCircle className="h-3 w-3" />
+                              WA TURT
+                            </a>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -738,19 +857,19 @@ export const PeminjamanView: React.FC = () => {
           </div>
 
           {/* Tabel Riwayat Pemeliharaan & Pengisian BBM */}
-          <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+          <div className="min-w-0 rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
             <div className="mb-4 flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557]">
               <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                 Riwayat Pemeliharaan &amp; Pengisian BBM
               </h3>
-              <div className="flex flex-wrap gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
                 <select
                   value={mntFilterKendaraan}
                   onChange={(e) => {
                     setMntFilterKendaraan(e.target.value);
                     setMntPage(1);
                   }}
-                  className="rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 sm:min-h-0 sm:w-auto dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                 >
                   <option value="ALL">Semua Armada</option>
                   {snapshot.kendaraan.map((k) => (
@@ -765,7 +884,7 @@ export const PeminjamanView: React.FC = () => {
                     setMntFilterJenis(e.target.value);
                     setMntPage(1);
                   }}
-                  className="rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 sm:min-h-0 sm:w-auto dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                 >
                   <option value="ALL">Semua Jenis Kegiatan</option>
                   {JENIS_PEMELIHARAAN_OPTIONS.map((j) => (
@@ -777,7 +896,96 @@ export const PeminjamanView: React.FC = () => {
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile PWA Card List */}
+            <div className="space-y-3 md:hidden">
+              {pagedMaintenance.rows.length === 0 ? (
+                <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] px-4 py-8 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-400">
+                  Belum ada catatan pemeliharaan kendaraan atau pengisian BBM sesuai filter.
+                </div>
+              ) : (
+                pagedMaintenance.rows.map((rec) => (
+                  <div
+                    key={rec.maintenanceId}
+                    className="min-w-0 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]"
+                  >
+                    <div className="flex min-w-0 items-start justify-between gap-2.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold break-words text-slate-900 dark:text-white">
+                          {rec.namaKendaraan}
+                        </p>
+                        <p className="font-mono-tabular mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          {formatTanggalIndo(rec.tanggal)} · {rec.maintenanceId}
+                        </p>
+                      </div>
+                      <div className="shrink-0">
+                        <StatusLabel status={rec.jenisKegiatan} />
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg border border-[#E5EAF1] bg-white p-2.5 text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+                      <div className="min-w-0">
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">Biaya</p>
+                        <p className="font-mono-tabular mt-0.5 truncate font-semibold text-slate-900 dark:text-white">
+                          {formatRupiah(Number(rec.biayaRp) || 0)}
+                        </p>
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">Odometer</p>
+                        <p className="font-mono-tabular mt-0.5 truncate font-medium text-slate-800 dark:text-slate-200">
+                          {Number(rec.odometerKm || 0).toLocaleString('id-ID')} km
+                        </p>
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                          {rec.literBbm ? 'Volume BBM' : 'Servis Next'}
+                        </p>
+                        <p className="font-mono-tabular mt-0.5 truncate font-medium text-slate-800 dark:text-slate-200">
+                          {rec.literBbm
+                            ? `${rec.literBbm} L${rec.jenisBbm ? ` · ${rec.jenisBbm}` : ''}`
+                            : rec.servisBerikutnyaKm
+                              ? `${Number(rec.servisBerikutnyaKm).toLocaleString('id-ID')} km`
+                              : '-'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 space-y-1 text-xs">
+                      <p className="text-slate-700 dark:text-slate-200">
+                        <span className="text-slate-500 dark:text-slate-400">SPBU / Bengkel: </span>
+                        <span className="font-medium break-words">{rec.bengkelAtauSpbu || '-'}</span>
+                      </p>
+                      {rec.keterangan && (
+                        <p className="break-words text-[11px] text-slate-600 dark:text-slate-300">{rec.keterangan}</p>
+                      )}
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
+                      <button
+                        type="button"
+                        onClick={() => openEditMaintenanceModal(rec)}
+                        aria-label={`Ubah catatan ${rec.maintenanceId}`}
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <Edit3 className="h-3.5 w-3.5 shrink-0" />
+                        Ubah
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMaintenance(rec)}
+                        aria-label={`Hapus catatan ${rec.maintenanceId}`}
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:bg-[#0C1E3A] dark:text-rose-300 dark:hover:bg-rose-950/50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                        Hapus
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden min-w-0 overflow-x-auto md:block">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-[#E5EAF1] text-slate-500 dark:border-[#1E3557] dark:text-slate-400">

@@ -5,6 +5,7 @@ import type {
   RealisasiBelanja,
   RencanaBelanja,
   RevisiBelanja,
+  UnitKerja,
 } from '../types/pintu';
 
 export type TriwulanNumber = 1 | 2 | 3 | 4;
@@ -1854,5 +1855,363 @@ export function computeMonthlyBudgetReport(params: {
       persenPenyerapan: totPersen,
       sisaPagu: totSisa,
     },
+  };
+}
+
+export type ComparisonPeriodMode = 'bulanan' | 'triwulan' | 'semester' | 'tahunan';
+export type SemesterNumber = 1 | 2;
+
+export interface RencanaVsRealisasiBucket {
+  key: string;
+  label: string;
+  shortLabel: string;
+  subLabel?: string;
+  rencana: number;
+  realisasi: number;
+  selisih: number;
+  capaianPersen: number;
+  monthNumber?: number;
+  unitId?: string;
+}
+
+export interface RencanaVsRealisasiJenisStat {
+  kode: JenisBelanjaKode;
+  nama: string;
+  rencana: number;
+  realisasi: number;
+  selisih: number;
+  capaianPersen: number;
+}
+
+export interface RencanaVsRealisasiUnitStat {
+  unitId: string;
+  kodeUnit: string;
+  namaUnit: string;
+  rencana: number;
+  realisasi: number;
+  selisih: number;
+  capaianPersen: number;
+}
+
+export interface RencanaVsRealisasiReport {
+  periodeMode: ComparisonPeriodMode;
+  periodeLabel: string;
+  chartTitle: string;
+  chartSubtitle: string;
+  summary: {
+    totalRencana: number;
+    totalRealisasi: number;
+    selisih: number;
+    capaianPersen: number;
+    rencanaCount: number;
+    realisasiCount: number;
+    statusLabel: string;
+  };
+  buckets: RencanaVsRealisasiBucket[];
+  byJenis: RencanaVsRealisasiJenisStat[];
+  byUnit: RencanaVsRealisasiUnitStat[];
+}
+
+function resolveRencanaBulan(r: Pick<RencanaBelanja, 'bulan' | 'triwulan'>): number {
+  const bln = Number(r.bulan);
+  if (bln >= 1 && bln <= 12) return Math.round(bln);
+  const tw = Number(r.triwulan);
+  if (tw >= 1 && tw <= 4) return (tw - 1) * 3 + 1;
+  return 1;
+}
+
+function computeCapaianPersen(rencana: number, realisasi: number): number {
+  if (rencana <= 0) return 0;
+  return Number(((realisasi / rencana) * 100).toFixed(1));
+}
+
+export function computeRencanaVsRealisasiReport(params: {
+  rencanaBelanja: RencanaBelanja[];
+  realisasiBelanja: RealisasiBelanja[];
+  paguBelanja?: PaguBelanjaItem[];
+  revisiBelanja?: RevisiBelanja[];
+  paguDokumen?: PaguDokumenRecord[];
+  unitKerja: UnitKerja[];
+  tahun: number;
+  periodeMode: ComparisonPeriodMode;
+  bulan: number;
+  triwulan: TriwulanNumber;
+  semester: SemesterNumber;
+  unitId?: string;
+}): RencanaVsRealisasiReport {
+  const {
+    rencanaBelanja,
+    realisasiBelanja,
+    paguBelanja = [],
+    revisiBelanja = [],
+    paguDokumen = [],
+    unitKerja,
+    tahun,
+    periodeMode,
+    bulan,
+    triwulan,
+    semester,
+    unitId,
+  } = params;
+
+  const safeBulan = Math.min(12, Math.max(1, Math.round(Number(bulan) || 1)));
+  const safeTw = (triwulan >= 1 && triwulan <= 4 ? triwulan : 1) as TriwulanNumber;
+  const safeSemester: SemesterNumber = semester === 2 ? 2 : 1;
+  const isAllUnits = !unitId || unitId === 'ALL';
+  const matchesUnit = (itemUnitId?: string) => isAllUnits || itemUnitId === unitId;
+
+  const refById = new Map<string, Pick<RencanaBelanja, 'akunBelanja' | 'jenisBelanja' | 'uraian'>>();
+  for (const r of rencanaBelanja) {
+    refById.set(r.rencanaId, r);
+  }
+  for (const p of paguBelanja) {
+    if (!refById.has(p.paguId)) {
+      refById.set(p.paguId, p);
+    }
+  }
+  for (const rev of revisiBelanja) {
+    if (rev.revisiId && !refById.has(rev.revisiId)) {
+      refById.set(rev.revisiId, {
+        akunBelanja: rev.akunBelanja,
+        jenisBelanja: rev.jenisBelanja,
+        uraian: rev.uraian || rev.akunBelanja || '',
+      });
+    }
+  }
+
+  let activeMonths: number[];
+  let periodeLabel: string;
+  if (periodeMode === 'bulanan') {
+    activeMonths = [safeBulan];
+    periodeLabel = `${BULAN_NAMES[safeBulan - 1]} ${tahun}`;
+  } else if (periodeMode === 'triwulan') {
+    const startM = (safeTw - 1) * 3 + 1;
+    activeMonths = [startM, startM + 1, startM + 2];
+    periodeLabel = `Triwulan ${TRIWULAN_ROMAN[safeTw]} (${BULAN_SHORT_NAMES[startM - 1]}–${BULAN_SHORT_NAMES[startM + 1]}) ${tahun}`;
+  } else if (periodeMode === 'semester') {
+    activeMonths = safeSemester === 1 ? [1, 2, 3, 4, 5, 6] : [7, 8, 9, 10, 11, 12];
+    periodeLabel =
+      safeSemester === 1 ? `Semester I (Jan–Jun) ${tahun}` : `Semester II (Jul–Des) ${tahun}`;
+  } else {
+    activeMonths = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    periodeLabel = `Tahunan (Jan–Des) ${tahun}`;
+  }
+
+  const monthSet = new Set(activeMonths);
+
+  const rencanaInPeriodAllUnits = rencanaBelanja.filter((r) => {
+    if (isFaDetailRencanaRecord(r, paguDokumen)) return false;
+    if (Number(r.tahun) !== Number(tahun)) return false;
+    return monthSet.has(resolveRencanaBulan(r));
+  });
+
+  const realisasiInPeriodAllUnits = realisasiBelanja.filter((r) => {
+    if (Number(r.tahun) !== Number(tahun)) return false;
+    return monthSet.has(resolveRealisasiBulan(r));
+  });
+
+  const rencanaFiltered = rencanaInPeriodAllUnits.filter((r) => matchesUnit(r.unitId));
+  const realisasiFiltered = realisasiInPeriodAllUnits.filter((r) => matchesUnit(r.unitId));
+
+  let totalRencana = 0;
+  let totalRealisasi = 0;
+
+  const jenisAcc: Record<JenisBelanjaKode, { rencana: number; realisasi: number }> = {
+    '51': { rencana: 0, realisasi: 0 },
+    '52': { rencana: 0, realisasi: 0 },
+    '53': { rencana: 0, realisasi: 0 },
+  };
+
+  const monthAcc = new Map<number, { rencana: number; realisasi: number }>();
+  for (const m of activeMonths) {
+    monthAcc.set(m, { rencana: 0, realisasi: 0 });
+  }
+
+  for (const r of rencanaFiltered) {
+    const val = Number(r.targetRealisasi) || 0;
+    const kode = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
+    const bln = resolveRencanaBulan(r);
+    totalRencana += val;
+    jenisAcc[kode].rencana += val;
+    const mEntry = monthAcc.get(bln);
+    if (mEntry) mEntry.rencana += val;
+  }
+
+  for (const r of realisasiFiltered) {
+    const val = Number(r.nominalRealisasi) || 0;
+    const linked = refById.get(r.rencanaId);
+    const kode = resolveJenisBelanjaKode(
+      r.akunBelanja || linked?.akunBelanja,
+      r.jenisBelanja || linked?.jenisBelanja,
+    );
+    const bln = resolveRealisasiBulan(r);
+    totalRealisasi += val;
+    jenisAcc[kode].realisasi += val;
+    const mEntry = monthAcc.get(bln);
+    if (mEntry) mEntry.realisasi += val;
+  }
+
+  const tingkat2Units = unitKerja.filter((u) => u.tingkatPimpinan === 2);
+  const baseUnitList = tingkat2Units.length > 0 ? tingkat2Units : unitKerja;
+  const unitAcc = new Map<
+    string,
+    { unitId: string; kodeUnit: string; namaUnit: string; rencana: number; realisasi: number }
+  >();
+  for (const u of baseUnitList) {
+    unitAcc.set(u.unitId, {
+      unitId: u.unitId,
+      kodeUnit: u.kodeUnit || u.unitId,
+      namaUnit: u.namaUnit || u.unitId,
+      rencana: 0,
+      realisasi: 0,
+    });
+  }
+
+  for (const r of rencanaInPeriodAllUnits) {
+    const val = Number(r.targetRealisasi) || 0;
+    const existing = unitAcc.get(r.unitId);
+    if (existing) {
+      existing.rencana += val;
+    } else {
+      unitAcc.set(r.unitId, {
+        unitId: r.unitId,
+        kodeUnit: r.unitId,
+        namaUnit: r.unitId,
+        rencana: val,
+        realisasi: 0,
+      });
+    }
+  }
+
+  for (const r of realisasiInPeriodAllUnits) {
+    const val = Number(r.nominalRealisasi) || 0;
+    const existing = unitAcc.get(r.unitId);
+    if (existing) {
+      existing.realisasi += val;
+    } else {
+      unitAcc.set(r.unitId, {
+        unitId: r.unitId,
+        kodeUnit: r.unitId,
+        namaUnit: r.unitId,
+        rencana: 0,
+        realisasi: val,
+      });
+    }
+  }
+
+  const byJenis: RencanaVsRealisasiJenisStat[] = JENIS_BELANJA_META.map((meta) => {
+    const entry = jenisAcc[meta.kode];
+    return {
+      kode: meta.kode,
+      nama: meta.nama,
+      rencana: entry.rencana,
+      realisasi: entry.realisasi,
+      selisih: entry.realisasi - entry.rencana,
+      capaianPersen: computeCapaianPersen(entry.rencana, entry.realisasi),
+    };
+  });
+
+  const byUnit: RencanaVsRealisasiUnitStat[] = Array.from(unitAcc.values())
+    .map((u) => ({
+      ...u,
+      selisih: u.realisasi - u.rencana,
+      capaianPersen: computeCapaianPersen(u.rencana, u.realisasi),
+    }))
+    .sort((a, b) => {
+      const aMax = Math.max(a.rencana, a.realisasi);
+      const bMax = Math.max(b.rencana, b.realisasi);
+      if (bMax !== aMax) return bMax - aMax;
+      return a.kodeUnit.localeCompare(b.kodeUnit);
+    });
+
+  let buckets: RencanaVsRealisasiBucket[];
+  let chartTitle: string;
+  let chartSubtitle: string;
+
+  if (periodeMode === 'bulanan') {
+    if (isAllUnits) {
+      buckets = byUnit.map((u) => ({
+        key: u.unitId,
+        label: u.namaUnit,
+        shortLabel: u.kodeUnit,
+        subLabel: u.namaUnit,
+        rencana: u.rencana,
+        realisasi: u.realisasi,
+        selisih: u.selisih,
+        capaianPersen: u.capaianPersen,
+        unitId: u.unitId,
+      }));
+      chartTitle = `Komparasi per Unit Kerja (${BULAN_NAMES[safeBulan - 1]} ${tahun})`;
+      chartSubtitle = 'Target rencana vs realisasi aktual pada setiap Unit Kerja Pimpinan Tingkat 2';
+    } else {
+      const unitObj = unitKerja.find((u) => u.unitId === unitId);
+      buckets = byJenis.map((j) => ({
+        key: j.kode,
+        label: `${j.kode} · ${j.nama}`,
+        shortLabel: `${j.kode} ${j.nama.replace('Belanja ', '')}`,
+        rencana: j.rencana,
+        realisasi: j.realisasi,
+        selisih: j.selisih,
+        capaianPersen: j.capaianPersen,
+      }));
+      chartTitle = `Komparasi per Jenis Belanja (${BULAN_NAMES[safeBulan - 1]} ${tahun})`;
+      chartSubtitle = `Target rencana vs realisasi pada ${unitObj?.namaUnit || unitId}`;
+    }
+  } else {
+    buckets = activeMonths.map((m) => {
+      const entry = monthAcc.get(m) || { rencana: 0, realisasi: 0 };
+      const tw = Math.ceil(m / 3) as TriwulanNumber;
+      return {
+        key: `M-${m}`,
+        label: `${BULAN_NAMES[m - 1]} ${tahun}`,
+        shortLabel: BULAN_SHORT_NAMES[m - 1],
+        subLabel: `TW ${TRIWULAN_ROMAN[tw]}`,
+        rencana: entry.rencana,
+        realisasi: entry.realisasi,
+        selisih: entry.realisasi - entry.rencana,
+        capaianPersen: computeCapaianPersen(entry.rencana, entry.realisasi),
+        monthNumber: m,
+      };
+    });
+    chartTitle =
+      periodeMode === 'triwulan'
+        ? `Komparasi Bulanan Triwulan ${TRIWULAN_ROMAN[safeTw]} (${tahun})`
+        : periodeMode === 'semester'
+          ? `Komparasi Bulanan Semester ${safeSemester === 1 ? 'I' : 'II'} (${tahun})`
+          : `Komparasi Bulanan Sepanjang Tahun ${tahun}`;
+    chartSubtitle =
+      'Perbandingan batang Target Rencana Belanja vs Realisasi Belanja aktual pada periode terpilih';
+  }
+
+  const selisih = totalRealisasi - totalRencana;
+  const capaianPersen = computeCapaianPersen(totalRencana, totalRealisasi);
+  let statusLabel: string;
+  if (totalRencana <= 0) {
+    statusLabel = totalRealisasi > 0 ? 'Realisasi Tanpa Target Rencana' : 'Belum Ada Target Rencana';
+  } else if (capaianPersen >= 100) {
+    statusLabel = capaianPersen > 105 ? 'Melampaui Rencana' : 'Sesuai Rencana';
+  } else if (capaianPersen >= 85) {
+    statusLabel = 'Mendekati Rencana';
+  } else {
+    statusLabel = 'Di Bawah Rencana';
+  }
+
+  return {
+    periodeMode,
+    periodeLabel,
+    chartTitle,
+    chartSubtitle,
+    summary: {
+      totalRencana,
+      totalRealisasi,
+      selisih,
+      capaianPersen,
+      rencanaCount: rencanaFiltered.length,
+      realisasiCount: realisasiFiltered.length,
+      statusLabel,
+    },
+    buckets,
+    byJenis,
+    byUnit,
   };
 }

@@ -29,7 +29,20 @@ import {
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { usePintu } from '../context/PintuContext';
 import { fetchGasScriptBundle, testGasEndpoint } from '../services/pintuApi';
-import type { Driver, PengaturanSubmenuId, ThemeMode, UnitKerja, UserAccount, UserRole } from '../types/pintu';
+import type {
+  ATKMasterItem,
+  Driver,
+  KategoriKegiatan,
+  Kendaraan,
+  PengaturanSubmenuId,
+  PeralatanElektronik,
+  Ruangan,
+  RumahDinas,
+  ThemeMode,
+  UnitKerja,
+  UserAccount,
+  UserRole,
+} from '../types/pintu';
 import {
   buildPeriodFilteredBackup,
   resolveBackupPeriod,
@@ -97,29 +110,70 @@ export const PengaturanView: React.FC = () => {
   const [auditSearch, setAuditSearch] = useState('');
   const [auditModuleFilter, setAuditModuleFilter] = useState('ALL');
 
-  // Master inputs
-  const [newCarNopol, setNewCarNopol] = useState('');
-  const [newCarMerk, setNewCarMerk] = useState('');
-  const [newAlatNama, setNewAlatNama] = useState('');
-  const [newAlatKat, setNewAlatKat] = useState<'Laptop' | 'Kamera' | 'Proyektor' | 'Audio'>('Laptop');
+  // Master inputs (R/U/H untuk Kendaraan, Peralatan, Driver, ATK, Rumah Dinas, Kategori, Ruangan)
+  const [editingCar, setEditingCar] = useState<Kendaraan | null>(null);
+  const [carKode, setCarKode] = useState('');
+  const [carNopol, setCarNopol] = useState('');
+  const [carMerk, setCarMerk] = useState('');
+  const [carKapasitas, setCarKapasitas] = useState(7);
+  const [carBbm, setCarBbm] = useState(13.5);
+  const [carStatus, setCarStatus] = useState<Kendaraan['status']>('Tersedia');
+  const [carSubmitting, setCarSubmitting] = useState(false);
+
+  const [editingAlat, setEditingAlat] = useState<PeralatanElektronik | null>(null);
+  const [alatKode, setAlatKode] = useState('');
+  const [alatNama, setAlatNama] = useState('');
+  const [alatKat, setAlatKat] = useState<PeralatanElektronik['kategori']>('Laptop');
+  const [alatKondisi, setAlatKondisi] = useState<PeralatanElektronik['kondisi']>('Baik');
+  const [alatStatus, setAlatStatus] = useState<PeralatanElektronik['status']>('Tersedia');
+  const [alatSubmitting, setAlatSubmitting] = useState(false);
+
   const [editingDriver, setEditingDriver] = useState<Driver | null>(null);
   const [deleteTargetDriver, setDeleteTargetDriver] = useState<Driver | null>(null);
   const [driverNama, setDriverNama] = useState('');
   const [driverNoWa, setDriverNoWa] = useState('');
   const [driverStatus, setDriverStatus] = useState<Driver['status']>('Siaga');
   const [driverSubmitting, setDriverSubmitting] = useState(false);
-  const [newAtkKode, setNewAtkKode] = useState('');
-  const [newAtkNama, setNewAtkNama] = useState('');
-  const [newAtkSatuan, setNewAtkSatuan] = useState('Rim');
-  const [newAtkStok, setNewAtkStok] = useState(20);
-  const [newRumdinKode, setNewRumdinKode] = useState('');
-  const [newRumdinNama, setNewRumdinNama] = useState('');
-  const [newRumdinAlamat, setNewRumdinAlamat] = useState('');
-  const [newKatNama, setNewKatNama] = useState('');
-  const [newKatWarna, setNewKatWarna] = useState('#092653');
-  const [newRoomNama, setNewRoomNama] = useState('');
-  const [newRoomKap, setNewRoomKap] = useState(20);
-  const [newRoomLokasi, setNewRoomLokasi] = useState('');
+
+  const [editingAtk, setEditingAtk] = useState<ATKMasterItem | null>(null);
+  const [atkKode, setAtkKode] = useState('');
+  const [atkNama, setAtkNama] = useState('');
+  const [atkSatuan, setAtkSatuan] = useState('Rim');
+  const [atkStok, setAtkStok] = useState(20);
+  const [atkStokMin, setAtkStokMin] = useState(5);
+  const [atkSubmitting, setAtkSubmitting] = useState(false);
+  const [busyAtkStockId, setBusyAtkStockId] = useState<string | null>(null);
+
+  const [editingRumdin, setEditingRumdin] = useState<RumahDinas | null>(null);
+  const [rumdinKode, setRumdinKode] = useState('');
+  const [rumdinNama, setRumdinNama] = useState('');
+  const [rumdinAlamat, setRumdinAlamat] = useState('');
+  const [rumdinTipe, setRumdinTipe] = useState('Tipe C / 90 m²');
+  const [rumdinStatusKondisi, setRumdinStatusKondisi] = useState<RumahDinas['statusKondisi']>('Layak Huni');
+  const [rumdinSubmitting, setRumdinSubmitting] = useState(false);
+
+  const [editingKat, setEditingKat] = useState<KategoriKegiatan | null>(null);
+  const [katNama, setKatNama] = useState('');
+  const [katWarna, setKatWarna] = useState('#092653');
+  const [katDeskripsi, setKatDeskripsi] = useState('');
+  const [katSubmitting, setKatSubmitting] = useState(false);
+
+  const [editingRoom, setEditingRoom] = useState<Ruangan | null>(null);
+  const [roomNama, setRoomNama] = useState('');
+  const [roomKap, setRoomKap] = useState(20);
+  const [roomLokasi, setRoomLokasi] = useState('');
+  const [roomVirtualDefault, setRoomVirtualDefault] = useState(false);
+  const [roomSubmitting, setRoomSubmitting] = useState(false);
+
+  const [deleteMasterTarget, setDeleteMasterTarget] = useState<{
+    collection: 'kendaraan' | 'peralatan' | 'atkMaster' | 'rumahDinas' | 'kategoriKegiatan' | 'ruangan';
+    idField: string;
+    idValue: string;
+    title: string;
+    subtitle: string;
+    label: string;
+  } | null>(null);
+  const [deletingMaster, setDeletingMaster] = useState(false);
 
   // WA & Penandatangan
   const [signerNama, setSignerNama] = useState(snapshot.config.pejabatPenandatanganNama);
@@ -567,21 +621,471 @@ export const PengaturanView: React.FC = () => {
     }
   };
 
-  const addMaster = async (collection: string, idField: string, record: Record<string, unknown>, label: string) => {
+  const resetCarForm = () => {
+    setEditingCar(null);
+    setCarKode('');
+    setCarNopol('');
+    setCarMerk('');
+    setCarKapasitas(7);
+    setCarBbm(13.5);
+    setCarStatus('Tersedia');
+  };
+
+  const startEditCar = (car: Kendaraan) => {
+    setEditingCar(car);
+    setCarKode(car.kode || '');
+    setCarNopol(car.nopol || '');
+    setCarMerk(car.merkJenis || '');
+    setCarKapasitas(Number(car.kapasitas) || 7);
+    setCarBbm(Number(car.konsumsiBbmKmPerLiter) || 13.5);
+    setCarStatus(car.status || 'Tersedia');
+  };
+
+  const handleSubmitCar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanNopol = carNopol.trim().toUpperCase();
+    const cleanMerk = carMerk.trim();
+    if (!cleanNopol) {
+      notify('error', 'Nomor polisi kendaraan wajib diisi.');
+      return;
+    }
+    if (!cleanMerk) {
+      notify('error', 'Merk & jenis kendaraan wajib diisi.');
+      return;
+    }
+    const cleanKap = Math.max(1, Number(carKapasitas) || 7);
+    const cleanBbm = Math.max(1, Number(carBbm) || 13.5);
+    const cleanKode = carKode.trim().toUpperCase() || `MOB-${snapshot.kendaraan.length + 1}`;
+    setCarSubmitting(true);
     try {
-      await performAction('saveMasterRecord', { collection, op: 'add', idField, record });
-      notify('success', `${label} berhasil ditambahkan.`);
+      if (editingCar) {
+        await performAction('saveMasterRecord', {
+          collection: 'kendaraan',
+          op: 'update',
+          idField: 'kendaraanId',
+          idValue: editingCar.kendaraanId,
+          record: {
+            kendaraanId: editingCar.kendaraanId,
+            kode: cleanKode,
+            nopol: cleanNopol,
+            merkJenis: cleanMerk,
+            kapasitas: cleanKap,
+            status: carStatus,
+            konsumsiBbmKmPerLiter: cleanBbm,
+          },
+        });
+        notify('success', `Data kendaraan ${cleanNopol} berhasil diperbarui.`);
+      } else {
+        await performAction('saveMasterRecord', {
+          collection: 'kendaraan',
+          op: 'add',
+          idField: 'kendaraanId',
+          record: {
+            kendaraanId: `KND-${Date.now()}`,
+            kode: cleanKode,
+            nopol: cleanNopol,
+            merkJenis: cleanMerk,
+            kapasitas: cleanKap,
+            status: carStatus,
+            konsumsiBbmKmPerLiter: cleanBbm,
+          },
+        });
+        notify('success', `Kendaraan ${cleanNopol} berhasil direkam.`);
+      }
+      resetCarForm();
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : `Gagal menambah ${label}.`);
+      notify('error', err instanceof Error ? err.message : 'Gagal menyimpan data kendaraan.');
+    } finally {
+      setCarSubmitting(false);
     }
   };
 
-  const deleteMaster = async (collection: string, idField: string, idValue: string, label: string) => {
+  const resetAlatForm = () => {
+    setEditingAlat(null);
+    setAlatKode('');
+    setAlatNama('');
+    setAlatKat('Laptop');
+    setAlatKondisi('Baik');
+    setAlatStatus('Tersedia');
+  };
+
+  const startEditAlat = (alat: PeralatanElektronik) => {
+    setEditingAlat(alat);
+    setAlatKode(alat.kode || '');
+    setAlatNama(alat.namaAlat || '');
+    setAlatKat(alat.kategori || 'Laptop');
+    setAlatKondisi(alat.kondisi || 'Baik');
+    setAlatStatus(alat.status || 'Tersedia');
+  };
+
+  const handleSubmitAlat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanNama = alatNama.trim();
+    if (!cleanNama) {
+      notify('error', 'Nama & tipe peralatan wajib diisi.');
+      return;
+    }
+    const cleanKode = alatKode.trim().toUpperCase() || `ELK-${snapshot.peralatan.length + 1}`;
+    setAlatSubmitting(true);
     try {
-      await performAction('saveMasterRecord', { collection, op: 'delete', idField, idValue });
-      notify('success', `${label} berhasil dihapus.`);
+      if (editingAlat) {
+        await performAction('saveMasterRecord', {
+          collection: 'peralatan',
+          op: 'update',
+          idField: 'alatId',
+          idValue: editingAlat.alatId,
+          record: {
+            alatId: editingAlat.alatId,
+            kode: cleanKode,
+            namaAlat: cleanNama,
+            kategori: alatKat,
+            kondisi: alatKondisi,
+            status: alatStatus,
+          },
+        });
+        notify('success', `Data peralatan ${cleanNama} berhasil diperbarui.`);
+      } else {
+        await performAction('saveMasterRecord', {
+          collection: 'peralatan',
+          op: 'add',
+          idField: 'alatId',
+          record: {
+            alatId: `ALT-${Date.now()}`,
+            kode: cleanKode,
+            namaAlat: cleanNama,
+            kategori: alatKat,
+            kondisi: alatKondisi,
+            status: alatStatus,
+          },
+        });
+        notify('success', `Peralatan ${cleanNama} berhasil direkam.`);
+      }
+      resetAlatForm();
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : `Gagal menghapus ${label}.`);
+      notify('error', err instanceof Error ? err.message : 'Gagal menyimpan data peralatan.');
+    } finally {
+      setAlatSubmitting(false);
+    }
+  };
+
+  const resetAtkForm = () => {
+    setEditingAtk(null);
+    setAtkKode('');
+    setAtkNama('');
+    setAtkSatuan('Rim');
+    setAtkStok(20);
+    setAtkStokMin(5);
+  };
+
+  const startEditAtk = (item: ATKMasterItem) => {
+    setEditingAtk(item);
+    setAtkKode(item.kode || '');
+    setAtkNama(item.namaBarang || '');
+    setAtkSatuan(item.satuan || 'Rim');
+    setAtkStok(Number(item.stokSaatIni) || 0);
+    setAtkStokMin(Number(item.stokMinimal) || 0);
+  };
+
+  const handleSubmitAtk = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanNama = atkNama.trim();
+    const cleanSatuan = atkSatuan.trim() || 'Pcs';
+    if (!cleanNama) {
+      notify('error', 'Nama barang ATK wajib diisi.');
+      return;
+    }
+    const cleanKode = atkKode.trim().toUpperCase() || `ATK-${snapshot.atkMaster.length + 1}`;
+    const cleanStok = Math.max(0, Number(atkStok) || 0);
+    const cleanMin = Math.max(0, Number(atkStokMin) || 0);
+    setAtkSubmitting(true);
+    try {
+      if (editingAtk) {
+        await performAction('saveMasterRecord', {
+          collection: 'atkMaster',
+          op: 'update',
+          idField: 'atkId',
+          idValue: editingAtk.atkId,
+          record: {
+            atkId: editingAtk.atkId,
+            kode: cleanKode,
+            namaBarang: cleanNama,
+            satuan: cleanSatuan,
+            stokSaatIni: cleanStok,
+            stokMinimal: cleanMin,
+          },
+        });
+        notify('success', `Item ATK ${cleanNama} berhasil diperbarui.`);
+      } else {
+        await performAction('saveMasterRecord', {
+          collection: 'atkMaster',
+          op: 'add',
+          idField: 'atkId',
+          record: {
+            atkId: `ATK-${Date.now()}`,
+            kode: cleanKode,
+            namaBarang: cleanNama,
+            satuan: cleanSatuan,
+            stokSaatIni: cleanStok,
+            stokMinimal: cleanMin,
+          },
+        });
+        notify('success', `Item ATK ${cleanNama} berhasil direkam.`);
+      }
+      resetAtkForm();
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menyimpan data item ATK.');
+    } finally {
+      setAtkSubmitting(false);
+    }
+  };
+
+  const handleQuickAddAtkStock = async (item: ATKMasterItem) => {
+    setBusyAtkStockId(item.atkId);
+    try {
+      await performAction('saveMasterRecord', {
+        collection: 'atkMaster',
+        op: 'update',
+        idField: 'atkId',
+        idValue: item.atkId,
+        record: { stokSaatIni: item.stokSaatIni + 10 },
+      });
+      if (editingAtk?.atkId === item.atkId) {
+        setAtkStok(item.stokSaatIni + 10);
+      }
+      notify('success', `Stok ${item.namaBarang} +10 ${item.satuan} berhasil ditambahkan.`);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menambah stok ATK.');
+    } finally {
+      setBusyAtkStockId(null);
+    }
+  };
+
+  const resetRumdinForm = () => {
+    setEditingRumdin(null);
+    setRumdinKode('');
+    setRumdinNama('');
+    setRumdinAlamat('');
+    setRumdinTipe('Tipe C / 90 m²');
+    setRumdinStatusKondisi('Layak Huni');
+  };
+
+  const startEditRumdin = (r: RumahDinas) => {
+    setEditingRumdin(r);
+    setRumdinKode(r.kodeRumah || '');
+    setRumdinNama(r.namaRumah || '');
+    setRumdinAlamat(r.alamat || '');
+    setRumdinTipe(r.tipe || 'Tipe C / 90 m²');
+    setRumdinStatusKondisi(r.statusKondisi || 'Layak Huni');
+  };
+
+  const handleSubmitRumdin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanNama = rumdinNama.trim();
+    if (!cleanNama) {
+      notify('error', 'Nama rumah dinas wajib diisi.');
+      return;
+    }
+    const cleanKode = rumdinKode.trim().toUpperCase() || `RD-${snapshot.rumahDinas.length + 1}`;
+    const cleanAlamat = rumdinAlamat.trim() || 'Bandar Lampung';
+    const cleanTipe = rumdinTipe.trim() || 'Tipe C / 90 m²';
+    setRumdinSubmitting(true);
+    try {
+      if (editingRumdin) {
+        await performAction('saveMasterRecord', {
+          collection: 'rumahDinas',
+          op: 'update',
+          idField: 'rumdinId',
+          idValue: editingRumdin.rumdinId,
+          record: {
+            rumdinId: editingRumdin.rumdinId,
+            kodeRumah: cleanKode,
+            namaRumah: cleanNama,
+            alamat: cleanAlamat,
+            tipe: cleanTipe,
+            statusKondisi: rumdinStatusKondisi,
+          },
+        });
+        notify('success', `Data rumah dinas ${cleanNama} berhasil diperbarui.`);
+      } else {
+        await performAction('saveMasterRecord', {
+          collection: 'rumahDinas',
+          op: 'add',
+          idField: 'rumdinId',
+          record: {
+            rumdinId: `RMD-${Date.now()}`,
+            kodeRumah: cleanKode,
+            namaRumah: cleanNama,
+            alamat: cleanAlamat,
+            tipe: cleanTipe,
+            statusKondisi: rumdinStatusKondisi,
+          },
+        });
+        notify('success', `Rumah dinas ${cleanNama} berhasil direkam.`);
+      }
+      resetRumdinForm();
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menyimpan data rumah dinas.');
+    } finally {
+      setRumdinSubmitting(false);
+    }
+  };
+
+  const resetKatForm = () => {
+    setEditingKat(null);
+    setKatNama('');
+    setKatWarna('#092653');
+    setKatDeskripsi('');
+  };
+
+  const startEditKat = (kat: KategoriKegiatan) => {
+    setEditingKat(kat);
+    setKatNama(kat.namaKategori || '');
+    setKatWarna(kat.kodeWarna || '#092653');
+    setKatDeskripsi(kat.deskripsi || '');
+  };
+
+  const handleSubmitKat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanNama = katNama.trim();
+    if (!cleanNama) {
+      notify('error', 'Nama kategori kegiatan wajib diisi.');
+      return;
+    }
+    setKatSubmitting(true);
+    try {
+      if (editingKat) {
+        await performAction('saveMasterRecord', {
+          collection: 'kategoriKegiatan',
+          op: 'update',
+          idField: 'kategoriId',
+          idValue: editingKat.kategoriId,
+          record: {
+            kategoriId: editingKat.kategoriId,
+            namaKategori: cleanNama,
+            kodeWarna: katWarna || '#092653',
+            deskripsi: katDeskripsi.trim(),
+          },
+        });
+        notify('success', `Kategori ${cleanNama} berhasil diperbarui.`);
+      } else {
+        await performAction('saveMasterRecord', {
+          collection: 'kategoriKegiatan',
+          op: 'add',
+          idField: 'kategoriId',
+          record: {
+            kategoriId: `KAT-${Date.now()}`,
+            namaKategori: cleanNama,
+            kodeWarna: katWarna || '#092653',
+            deskripsi: katDeskripsi.trim(),
+          },
+        });
+        notify('success', `Kategori ${cleanNama} berhasil direkam.`);
+      }
+      resetKatForm();
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menyimpan kategori kegiatan.');
+    } finally {
+      setKatSubmitting(false);
+    }
+  };
+
+  const resetRoomForm = () => {
+    setEditingRoom(null);
+    setRoomNama('');
+    setRoomKap(20);
+    setRoomLokasi('');
+    setRoomVirtualDefault(false);
+  };
+
+  const startEditRoom = (room: Ruangan) => {
+    setEditingRoom(room);
+    setRoomNama(room.namaRuangan || '');
+    setRoomKap(Number(room.kapasitas) || 20);
+    setRoomLokasi(room.lokasi || '');
+    setRoomVirtualDefault(Boolean(room.isVirtualDefault));
+  };
+
+  const handleSubmitRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanNama = roomNama.trim();
+    if (!cleanNama) {
+      notify('error', 'Nama ruangan rapat wajib diisi.');
+      return;
+    }
+    const cleanKap = Math.max(1, Number(roomKap) || 20);
+    const cleanLokasi = roomLokasi.trim() || 'Gedung Utama';
+    setRoomSubmitting(true);
+    try {
+      if (editingRoom) {
+        await performAction('saveMasterRecord', {
+          collection: 'ruangan',
+          op: 'update',
+          idField: 'ruanganId',
+          idValue: editingRoom.ruanganId,
+          record: {
+            ruanganId: editingRoom.ruanganId,
+            namaRuangan: cleanNama,
+            kapasitas: cleanKap,
+            lokasi: cleanLokasi,
+            isVirtualDefault: roomVirtualDefault,
+          },
+        });
+        notify('success', `Data ruangan ${cleanNama} berhasil diperbarui.`);
+      } else {
+        await performAction('saveMasterRecord', {
+          collection: 'ruangan',
+          op: 'add',
+          idField: 'ruanganId',
+          record: {
+            ruanganId: `RNG-${Date.now()}`,
+            namaRuangan: cleanNama,
+            kapasitas: cleanKap,
+            lokasi: cleanLokasi,
+            isVirtualDefault: roomVirtualDefault,
+          },
+        });
+        notify('success', `Ruangan ${cleanNama} berhasil direkam.`);
+      }
+      resetRoomForm();
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menyimpan data ruangan.');
+    } finally {
+      setRoomSubmitting(false);
+    }
+  };
+
+  const handleConfirmDeleteMaster = async () => {
+    if (!deleteMasterTarget) return;
+    setDeletingMaster(true);
+    try {
+      await performAction('saveMasterRecord', {
+        collection: deleteMasterTarget.collection,
+        op: 'delete',
+        idField: deleteMasterTarget.idField,
+        idValue: deleteMasterTarget.idValue,
+      });
+      if (deleteMasterTarget.collection === 'kendaraan' && editingCar?.kendaraanId === deleteMasterTarget.idValue) {
+        resetCarForm();
+      } else if (deleteMasterTarget.collection === 'peralatan' && editingAlat?.alatId === deleteMasterTarget.idValue) {
+        resetAlatForm();
+      } else if (deleteMasterTarget.collection === 'atkMaster' && editingAtk?.atkId === deleteMasterTarget.idValue) {
+        resetAtkForm();
+      } else if (deleteMasterTarget.collection === 'rumahDinas' && editingRumdin?.rumdinId === deleteMasterTarget.idValue) {
+        resetRumdinForm();
+      } else if (
+        deleteMasterTarget.collection === 'kategoriKegiatan' &&
+        editingKat?.kategoriId === deleteMasterTarget.idValue
+      ) {
+        resetKatForm();
+      } else if (deleteMasterTarget.collection === 'ruangan' && editingRoom?.ruanganId === deleteMasterTarget.idValue) {
+        resetRoomForm();
+      }
+      notify('success', `${deleteMasterTarget.label} berhasil dihapus.`);
+      setDeleteMasterTarget(null);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : `Gagal menghapus ${deleteMasterTarget.label}.`);
+    } finally {
+      setDeletingMaster(false);
     }
   };
 
@@ -1817,127 +2321,424 @@ export const PengaturanView: React.FC = () => {
       {/* 3. Kendaraan, Peralatan & Driver */}
       {pengaturanSubmenu === 'kendaraan-peralatan' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <div className="space-y-3 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">Master Kendaraan Dinas</h2>
-            <div className="space-y-2 text-xs">
-              {snapshot.kendaraan.map((k) => (
-                <div key={k.kendaraanId} className="flex items-center justify-between rounded-lg border border-[#E5EAF1] p-2.5 dark:border-[#1E3557]">
-                  <span>
-                    <strong className="font-mono-tabular">{k.nopol}</strong> · {k.merkJenis}
-                  </span>
+          {/* Master Kendaraan Dinas (R/U/H) */}
+          <div className="space-y-4 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">Master Kendaraan Dinas</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Rekam, ubah, atau hapus armada kendaraan operasional kantor.
+                </p>
+              </div>
+              <span className="font-mono-tabular rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                {snapshot.kendaraan.length} Unit
+              </span>
+            </div>
+
+            {snapshot.kendaraan.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-[#E5EAF1] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                Belum ada data kendaraan dinas. Gunakan form di bawah untuk merekam armada pertama.
+              </div>
+            ) : (
+              <div className="space-y-2 text-xs">
+                {snapshot.kendaraan.map((k) => {
+                  const statusTone =
+                    k.status === 'Tersedia'
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : k.status === 'Digunakan'
+                        ? 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300';
+                  const isBeingEdited = editingCar?.kendaraanId === k.kendaraanId;
+                  return (
+                    <div
+                      key={k.kendaraanId}
+                      className={`flex flex-col gap-2.5 rounded-lg border p-3 transition sm:flex-row sm:items-center sm:justify-between ${
+                        isBeingEdited
+                          ? 'border-pintu-primary bg-pintu-primary/5 dark:border-pintu-accent dark:bg-pintu-accent/10'
+                          : 'border-[#E5EAF1] dark:border-[#1E3557]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                            {k.kode}
+                          </span>
+                          <strong className="font-mono-tabular text-slate-900 dark:text-white">{k.nopol}</strong>
+                          <span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${statusTone}`}>
+                            {k.status}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                          {k.merkJenis} · Kapasitas {k.kapasitas} org · {k.konsumsiBbmKmPerLiter} km/L
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => startEditCar(k)}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <Pencil className="h-3 w-3" /> Ubah
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteMasterTarget({
+                              collection: 'kendaraan',
+                              idField: 'kendaraanId',
+                              idValue: k.kendaraanId,
+                              title: `${k.nopol} · ${k.merkJenis}`,
+                              subtitle: `Kode ${k.kode} · Kapasitas ${k.kapasitas} orang · Status ${k.status}`,
+                              label: 'Kendaraan Dinas',
+                            })
+                          }
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-rose-200 px-2.5 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                        >
+                          <Trash2 className="h-3 w-3" /> Hapus
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <form
+              onSubmit={handleSubmitCar}
+              className="space-y-3 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  {editingCar ? `Ubah Kendaraan: ${editingCar.nopol}` : 'Rekam Kendaraan Dinas Baru'}
+                </p>
+                {editingCar && (
                   <button
                     type="button"
-                    onClick={() => deleteMaster('kendaraan', 'kendaraanId', k.kendaraanId, 'Kendaraan')}
-                    className="text-rose-600 hover:underline dark:text-rose-400"
+                    onClick={resetCarForm}
+                    className="text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                   >
-                    Hapus
+                    Batal Ubah
                   </button>
+                )}
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                <div className="sm:col-span-4">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Kode Unit
+                  </label>
+                  <input
+                    type="text"
+                    value={carKode}
+                    onChange={(e) => setCarKode(e.target.value)}
+                    placeholder={`MOB-${snapshot.kendaraan.length + 1}`}
+                    className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs uppercase text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  />
                 </div>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-2 pt-2">
-              <input
-                type="text"
-                value={newCarNopol}
-                onChange={(e) => setNewCarNopol(e.target.value)}
-                placeholder="No. Polisi (BE xxxx)"
-                className="w-36 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              />
-              <input
-                type="text"
-                value={newCarMerk}
-                onChange={(e) => setNewCarMerk(e.target.value)}
-                placeholder="Merk & Jenis Kendaraan"
-                className="flex-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  if (!newCarNopol || !newCarMerk) return;
-                  addMaster(
-                    'kendaraan',
-                    'kendaraanId',
-                    {
-                      kendaraanId: `KND-${Date.now()}`,
-                      kode: `MOB-${snapshot.kendaraan.length + 1}`,
-                      nopol: newCarNopol,
-                      merkJenis: newCarMerk,
-                      kapasitas: 7,
-                      status: 'Tersedia',
-                      konsumsiBbmKmPerLiter: 13.5,
-                    },
-                    'Kendaraan',
-                  );
-                  setNewCarNopol('');
-                  setNewCarMerk('');
-                }}
-                className="inline-flex items-center gap-1 rounded-lg bg-pintu-primary px-3 py-1.5 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
-              >
-                <Plus className="h-3.5 w-3.5" /> Tambah
-              </button>
-            </div>
+                <div className="sm:col-span-4">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    No. Polisi <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={carNopol}
+                    onChange={(e) => setCarNopol(e.target.value)}
+                    placeholder="BE xxxx YY"
+                    className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs uppercase text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Status Armada
+                  </label>
+                  <select
+                    value={carStatus}
+                    onChange={(e) => setCarStatus(e.target.value as Kendaraan['status'])}
+                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  >
+                    <option value="Tersedia">Tersedia</option>
+                    <option value="Digunakan">Digunakan</option>
+                    <option value="Perawatan">Perawatan</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-6">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Merk &amp; Jenis Kendaraan <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={carMerk}
+                    onChange={(e) => setCarMerk(e.target.value)}
+                    placeholder="Contoh: Toyota Innova Zenix"
+                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Kapasitas (Org)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={carKapasitas}
+                    onChange={(e) => setCarKapasitas(Number(e.target.value))}
+                    className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    BBM (km/L)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    step="0.1"
+                    value={carBbm}
+                    onChange={(e) => setCarBbm(Number(e.target.value))}
+                    className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                {editingCar && (
+                  <button
+                    type="button"
+                    disabled={carSubmitting}
+                    onClick={resetCarForm}
+                    className="rounded-lg border border-[#E5EAF1] px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    Batal
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={carSubmitting}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-pintu-primary px-3.5 py-1.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50"
+                >
+                  {editingCar ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      {carSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="h-3.5 w-3.5" />
+                      {carSubmitting ? 'Menyimpan...' : 'Tambah Kendaraan'}
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
 
-          <div className="space-y-3 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">Master Peralatan Elektronik</h2>
-            <div className="space-y-2 text-xs">
-              {snapshot.peralatan.map((a) => (
-                <div key={a.alatId} className="flex items-center justify-between rounded-lg border border-[#E5EAF1] p-2.5 dark:border-[#1E3557]">
-                  <span>
-                    <strong>{a.namaAlat}</strong> [{a.kategori}]
-                  </span>
+          {/* Master Peralatan Elektronik (R/U/H) */}
+          <div className="space-y-4 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">Master Peralatan Elektronik</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Rekam, ubah, atau hapus inventaris perangkat peminjaman acara.
+                </p>
+              </div>
+              <span className="font-mono-tabular rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                {snapshot.peralatan.length} Alat
+              </span>
+            </div>
+
+            {snapshot.peralatan.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-[#E5EAF1] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                Belum ada data peralatan elektronik. Gunakan form di bawah untuk merekam peralatan pertama.
+              </div>
+            ) : (
+              <div className="space-y-2 text-xs">
+                {snapshot.peralatan.map((a) => {
+                  const statusTone =
+                    a.status === 'Tersedia'
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300';
+                  const kondisiTone =
+                    a.kondisi === 'Baik'
+                      ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300';
+                  const isBeingEdited = editingAlat?.alatId === a.alatId;
+                  return (
+                    <div
+                      key={a.alatId}
+                      className={`flex flex-col gap-2.5 rounded-lg border p-3 transition sm:flex-row sm:items-center sm:justify-between ${
+                        isBeingEdited
+                          ? 'border-pintu-primary bg-pintu-primary/5 dark:border-pintu-accent dark:bg-pintu-accent/10'
+                          : 'border-[#E5EAF1] dark:border-[#1E3557]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                            {a.kode}
+                          </span>
+                          <strong className="text-slate-900 dark:text-white">{a.namaAlat}</strong>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                          <span className="rounded bg-indigo-50 px-2 py-0.5 font-medium text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
+                            {a.kategori}
+                          </span>
+                          <span className={`rounded px-2 py-0.5 font-semibold ${kondisiTone}`}>
+                            Kondisi: {a.kondisi}
+                          </span>
+                          <span className={`rounded px-2 py-0.5 font-semibold ${statusTone}`}>
+                            {a.status}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => startEditAlat(a)}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <Pencil className="h-3 w-3" /> Ubah
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteMasterTarget({
+                              collection: 'peralatan',
+                              idField: 'alatId',
+                              idValue: a.alatId,
+                              title: a.namaAlat,
+                              subtitle: `Kode ${a.kode} · Kategori ${a.kategori} · Kondisi ${a.kondisi}`,
+                              label: 'Peralatan Elektronik',
+                            })
+                          }
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-rose-200 px-2.5 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                        >
+                          <Trash2 className="h-3 w-3" /> Hapus
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <form
+              onSubmit={handleSubmitAlat}
+              className="space-y-3 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  {editingAlat ? `Ubah Peralatan: ${editingAlat.namaAlat}` : 'Rekam Peralatan Elektronik Baru'}
+                </p>
+                {editingAlat && (
                   <button
                     type="button"
-                    onClick={() => deleteMaster('peralatan', 'alatId', a.alatId, 'Peralatan')}
-                    className="text-rose-600 hover:underline dark:text-rose-400"
+                    onClick={resetAlatForm}
+                    className="text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                   >
-                    Hapus
+                    Batal Ubah
                   </button>
+                )}
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                <div className="sm:col-span-4">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Kode Alat
+                  </label>
+                  <input
+                    type="text"
+                    value={alatKode}
+                    onChange={(e) => setAlatKode(e.target.value)}
+                    placeholder={`ELK-${snapshot.peralatan.length + 1}`}
+                    className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs uppercase text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  />
                 </div>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-2 pt-2">
-              <select
-                value={newAlatKat}
-                onChange={(e) => setNewAlatKat(e.target.value as typeof newAlatKat)}
-                className="rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              >
-                <option value="Laptop">Laptop</option>
-                <option value="Kamera">Kamera</option>
-                <option value="Proyektor">Proyektor</option>
-                <option value="Audio">Audio</option>
-              </select>
-              <input
-                type="text"
-                value={newAlatNama}
-                onChange={(e) => setNewAlatNama(e.target.value)}
-                placeholder="Nama & Tipe Peralatan"
-                className="flex-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  if (!newAlatNama) return;
-                  addMaster(
-                    'peralatan',
-                    'alatId',
-                    {
-                      alatId: `ALT-${Date.now()}`,
-                      kode: `ELK-${snapshot.peralatan.length + 1}`,
-                      namaAlat: newAlatNama,
-                      kategori: newAlatKat,
-                      kondisi: 'Baik',
-                      status: 'Tersedia',
-                    },
-                    'Peralatan',
-                  );
-                  setNewAlatNama('');
-                }}
-                className="inline-flex items-center gap-1 rounded-lg bg-pintu-primary px-3 py-1.5 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
-              >
-                <Plus className="h-3.5 w-3.5" /> Tambah
-              </button>
-            </div>
+                <div className="sm:col-span-4">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Kategori
+                  </label>
+                  <select
+                    value={alatKat}
+                    onChange={(e) => setAlatKat(e.target.value as PeralatanElektronik['kategori'])}
+                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  >
+                    <option value="Laptop">Laptop</option>
+                    <option value="Kamera">Kamera</option>
+                    <option value="Proyektor">Proyektor</option>
+                    <option value="Audio">Audio</option>
+                    <option value="Lainnya">Lainnya</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Kondisi
+                  </label>
+                  <select
+                    value={alatKondisi}
+                    onChange={(e) => setAlatKondisi(e.target.value as PeralatanElektronik['kondisi'])}
+                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  >
+                    <option value="Baik">Baik</option>
+                    <option value="Perbaikan">Perbaikan</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-8">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Nama &amp; Tipe Peralatan <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={alatNama}
+                    onChange={(e) => setAlatNama(e.target.value)}
+                    placeholder="Contoh: Proyektor Epson EB-X500"
+                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Status Ketersediaan
+                  </label>
+                  <select
+                    value={alatStatus}
+                    onChange={(e) => setAlatStatus(e.target.value as PeralatanElektronik['status'])}
+                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  >
+                    <option value="Tersedia">Tersedia</option>
+                    <option value="Dipinjam">Dipinjam</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                {editingAlat && (
+                  <button
+                    type="button"
+                    disabled={alatSubmitting}
+                    onClick={resetAlatForm}
+                    className="rounded-lg border border-[#E5EAF1] px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    Batal
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={alatSubmitting}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-pintu-primary px-3.5 py-1.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50"
+                >
+                  {editingAlat ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      {alatSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="h-3.5 w-3.5" />
+                      {alatSubmitting ? 'Menyimpan...' : 'Tambah Peralatan'}
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
 
           <div className="space-y-4 rounded-xl border border-[#E5EAF1] bg-white p-5 lg:col-span-2 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
@@ -2108,293 +2909,745 @@ export const PengaturanView: React.FC = () => {
       {/* 4. Stok ATK */}
       {pengaturanSubmenu === 'stok-atk' && (
         <div className="space-y-4 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">Perekaman Master &amp; Stok ATK</h2>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {snapshot.atkMaster.map((m) => (
-              <div key={m.atkId} className="flex items-center justify-between rounded-lg border border-[#E5EAF1] p-3 text-xs dark:border-[#1E3557]">
-                <div>
-                  <p className="font-semibold text-slate-900 dark:text-white">{m.namaBarang}</p>
-                  <p className="font-mono-tabular text-slate-500 dark:text-slate-400">
-                    Stok: {m.stokSaatIni} {m.satuan} (Min: {m.stokMinimal})
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      performAction('saveMasterRecord', {
-                        collection: 'atkMaster',
-                        op: 'update',
-                        idField: 'atkId',
-                        idValue: m.atkId,
-                        record: { stokSaatIni: m.stokSaatIni + 10 },
-                      }).then(() => notify('success', 'Stok +10 ditambahkan.'))
-                    }
-                    className="rounded border border-pintu-primary px-2 py-1 text-[11px] font-medium text-pintu-ink hover:bg-slate-50 dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-slate-800"
-                  >
-                    +10 Stok
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteMaster('atkMaster', 'atkId', m.atkId, 'Item ATK')}
-                    className="text-rose-600 hover:underline dark:text-rose-400"
-                  >
-                    Hapus
-                  </button>
-                </div>
-              </div>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">Perekaman Master &amp; Stok ATK</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Rekam, ubah, perbarui saldo stok, atau hapus daftar barang alat tulis kantor.
+              </p>
+            </div>
+            <span className="font-mono-tabular rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              {snapshot.atkMaster.length} Item
+            </span>
           </div>
-          <div className="flex flex-wrap gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
-            <input
-              type="text"
-              value={newAtkKode}
-              onChange={(e) => setNewAtkKode(e.target.value)}
-              placeholder="Kode (ATK-XX)"
-              className="w-28 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-            <input
-              type="text"
-              value={newAtkNama}
-              onChange={(e) => setNewAtkNama(e.target.value)}
-              placeholder="Nama Barang ATK"
-              className="flex-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-            <input
-              type="text"
-              value={newAtkSatuan}
-              onChange={(e) => setNewAtkSatuan(e.target.value)}
-              placeholder="Satuan"
-              className="w-24 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-            <input
-              type="number"
-              value={newAtkStok}
-              onChange={(e) => setNewAtkStok(Number(e.target.value))}
-              className="font-mono-tabular w-20 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                if (!newAtkNama) return;
-                addMaster(
-                  'atkMaster',
-                  'atkId',
-                  {
-                    atkId: `ATK-${Date.now()}`,
-                    kode: newAtkKode || `ATK-${Date.now()}`,
-                    namaBarang: newAtkNama,
-                    satuan: newAtkSatuan,
-                    stokSaatIni: newAtkStok,
-                    stokMinimal: 5,
-                  },
-                  'Master ATK',
+
+          {snapshot.atkMaster.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-[#E5EAF1] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+              Belum ada data item ATK. Gunakan form di bawah untuk merekam item pertama.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
+              {snapshot.atkMaster.map((m) => {
+                const isLowStock = m.stokSaatIni <= m.stokMinimal;
+                const isBeingEdited = editingAtk?.atkId === m.atkId;
+                return (
+                  <div
+                    key={m.atkId}
+                    className={`flex flex-col justify-between gap-3 rounded-lg border p-3 transition sm:flex-row sm:items-center ${
+                      isBeingEdited
+                        ? 'border-pintu-primary bg-pintu-primary/5 dark:border-pintu-accent dark:bg-pintu-accent/10'
+                        : 'border-[#E5EAF1] dark:border-[#1E3557]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                          {m.kode}
+                        </span>
+                        <p className="font-semibold text-slate-900 dark:text-white">{m.namaBarang}</p>
+                        {isLowStock && (
+                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                            Stok Menipis
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-mono-tabular mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        Stok: {m.stokSaatIni} {m.satuan} · Min: {m.stokMinimal} {m.satuan}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busyAtkStockId === m.atkId}
+                        onClick={() => handleQuickAddAtkStock(m)}
+                        className="inline-flex min-h-[34px] items-center rounded-md border border-pintu-primary px-2.5 py-1 text-[11px] font-medium text-pintu-ink hover:bg-slate-50 disabled:opacity-50 dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-slate-800"
+                      >
+                        {busyAtkStockId === m.atkId ? '...' : '+10 Stok'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startEditAtk(m)}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <Pencil className="h-3 w-3" /> Ubah
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteMasterTarget({
+                            collection: 'atkMaster',
+                            idField: 'atkId',
+                            idValue: m.atkId,
+                            title: `${m.kode} — ${m.namaBarang}`,
+                            subtitle: `Stok saat ini: ${m.stokSaatIni} ${m.satuan} (Min: ${m.stokMinimal})`,
+                            label: 'Item ATK',
+                          })
+                        }
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-rose-200 px-2.5 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                      >
+                        <Trash2 className="h-3 w-3" /> Hapus
+                      </button>
+                    </div>
+                  </div>
                 );
-                setNewAtkNama('');
-                setNewAtkKode('');
-              }}
-              className="rounded-lg bg-pintu-primary px-3.5 py-1.5 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
-            >
-              Simpan Item ATK
-            </button>
-          </div>
+              })}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleSubmitAtk}
+            className="space-y-3 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                {editingAtk ? `Ubah Item ATK: ${editingAtk.namaBarang}` : 'Rekam Item ATK Baru'}
+              </p>
+              {editingAtk && (
+                <button
+                  type="button"
+                  onClick={resetAtkForm}
+                  className="text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                >
+                  Batal Ubah
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Kode ATK
+                </label>
+                <input
+                  type="text"
+                  value={atkKode}
+                  onChange={(e) => setAtkKode(e.target.value)}
+                  placeholder={`ATK-${snapshot.atkMaster.length + 1}`}
+                  className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs uppercase text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Nama Barang ATK <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={atkNama}
+                  onChange={(e) => setAtkNama(e.target.value)}
+                  placeholder="Contoh: Kertas HVS A4 80gr"
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Satuan <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={atkSatuan}
+                  onChange={(e) => setAtkSatuan(e.target.value)}
+                  placeholder="Rim / Box / Pcs"
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Stok Saat Ini
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={atkStok}
+                  onChange={(e) => setAtkStok(Number(e.target.value))}
+                  className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Stok Minimal
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={atkStokMin}
+                  onChange={(e) => setAtkStokMin(Number(e.target.value))}
+                  className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              {editingAtk && (
+                <button
+                  type="button"
+                  disabled={atkSubmitting}
+                  onClick={resetAtkForm}
+                  className="rounded-lg border border-[#E5EAF1] px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  Batal
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={atkSubmitting}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-pintu-primary px-3.5 py-1.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50"
+              >
+                {editingAtk ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    {atkSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-3.5 w-3.5" />
+                    {atkSubmitting ? 'Menyimpan...' : 'Simpan Item ATK'}
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
       {/* 5. Rumah Dinas Master */}
       {pengaturanSubmenu === 'rumah-dinas-master' && (
         <div className="space-y-4 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">Perekaman Daftar Rumah Dinas</h2>
-          <div className="space-y-2 text-xs">
-            {snapshot.rumahDinas.map((r) => (
-              <div key={r.rumdinId} className="flex items-center justify-between rounded-lg border border-[#E5EAF1] p-3 dark:border-[#1E3557]">
-                <div>
-                  <p className="font-semibold text-slate-900 dark:text-white">
-                    {r.kodeRumah} — {r.namaRumah}
-                  </p>
-                  <p className="text-slate-500 dark:text-slate-400">{r.alamat}</p>
-                </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">Perekaman Daftar Rumah Dinas</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Rekam, ubah, atau hapus master unit rumah dinas beserta tipe dan kondisi hunian.
+              </p>
+            </div>
+            <span className="font-mono-tabular rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              {snapshot.rumahDinas.length} Unit
+            </span>
+          </div>
+
+          {snapshot.rumahDinas.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-[#E5EAF1] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+              Belum ada data rumah dinas. Gunakan form di bawah untuk merekam unit pertama.
+            </div>
+          ) : (
+            <div className="space-y-2 text-xs">
+              {snapshot.rumahDinas.map((r) => {
+                const statusTone =
+                  r.statusKondisi === 'Layak Huni'
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300';
+                const isBeingEdited = editingRumdin?.rumdinId === r.rumdinId;
+                return (
+                  <div
+                    key={r.rumdinId}
+                    className={`flex flex-col gap-2.5 rounded-lg border p-3 transition sm:flex-row sm:items-center sm:justify-between ${
+                      isBeingEdited
+                        ? 'border-pintu-primary bg-pintu-primary/5 dark:border-pintu-accent dark:bg-pintu-accent/10'
+                        : 'border-[#E5EAF1] dark:border-[#1E3557]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                          {r.kodeRumah}
+                        </span>
+                        <p className="font-semibold text-slate-900 dark:text-white">{r.namaRumah}</p>
+                        <span className="rounded bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
+                          {r.tipe}
+                        </span>
+                        <span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${statusTone}`}>
+                          {r.statusKondisi}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{r.alamat}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => startEditRumdin(r)}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <Pencil className="h-3 w-3" /> Ubah
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteMasterTarget({
+                            collection: 'rumahDinas',
+                            idField: 'rumdinId',
+                            idValue: r.rumdinId,
+                            title: `${r.kodeRumah} — ${r.namaRumah}`,
+                            subtitle: `${r.tipe} · ${r.alamat}`,
+                            label: 'Rumah Dinas',
+                          })
+                        }
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-rose-200 px-2.5 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                      >
+                        <Trash2 className="h-3 w-3" /> Hapus
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleSubmitRumdin}
+            className="space-y-3 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                {editingRumdin ? `Ubah Rumah Dinas: ${editingRumdin.namaRumah}` : 'Rekam Rumah Dinas Baru'}
+              </p>
+              {editingRumdin && (
                 <button
                   type="button"
-                  onClick={() => deleteMaster('rumahDinas', 'rumdinId', r.rumdinId, 'Rumah Dinas')}
-                  className="text-rose-600 hover:underline dark:text-rose-400"
+                  onClick={resetRumdinForm}
+                  className="text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                 >
-                  Hapus
+                  Batal Ubah
                 </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Kode Rumah
+                </label>
+                <input
+                  type="text"
+                  value={rumdinKode}
+                  onChange={(e) => setRumdinKode(e.target.value)}
+                  placeholder={`RD-${snapshot.rumahDinas.length + 1}`}
+                  className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs uppercase text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
               </div>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
-            <input
-              type="text"
-              value={newRumdinKode}
-              onChange={(e) => setNewRumdinKode(e.target.value)}
-              placeholder="Kode (RD-07)"
-              className="w-28 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-            <input
-              type="text"
-              value={newRumdinNama}
-              onChange={(e) => setNewRumdinNama(e.target.value)}
-              placeholder="Nama Rumah Dinas"
-              className="flex-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-            <input
-              type="text"
-              value={newRumdinAlamat}
-              onChange={(e) => setNewRumdinAlamat(e.target.value)}
-              placeholder="Alamat Lengkap"
-              className="flex-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                if (!newRumdinNama) return;
-                addMaster(
-                  'rumahDinas',
-                  'rumdinId',
-                  {
-                    rumdinId: `RMD-${Date.now()}`,
-                    kodeRumah: newRumdinKode || `RD-${snapshot.rumahDinas.length + 1}`,
-                    namaRumah: newRumdinNama,
-                    alamat: newRumdinAlamat || 'Bandar Lampung',
-                    tipe: 'Tipe C / 90 m²',
-                    statusKondisi: 'Layak Huni',
-                  },
-                  'Rumah Dinas',
-                );
-                setNewRumdinKode('');
-                setNewRumdinNama('');
-                setNewRumdinAlamat('');
-              }}
-              className="rounded-lg bg-pintu-primary px-3.5 py-1.5 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
-            >
-              Tambah Rumah Dinas
-            </button>
-          </div>
+              <div className="sm:col-span-4">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Nama Rumah Dinas <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={rumdinNama}
+                  onChange={(e) => setRumdinNama(e.target.value)}
+                  placeholder="Contoh: Rumah Dinas Pahoman 01"
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Tipe / Luas
+                </label>
+                <input
+                  type="text"
+                  value={rumdinTipe}
+                  onChange={(e) => setRumdinTipe(e.target.value)}
+                  placeholder="Tipe C / 90 m²"
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Status Kondisi
+                </label>
+                <select
+                  value={rumdinStatusKondisi}
+                  onChange={(e) => setRumdinStatusKondisi(e.target.value as RumahDinas['statusKondisi'])}
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                >
+                  <option value="Layak Huni">Layak Huni</option>
+                  <option value="Renovasi">Renovasi</option>
+                </select>
+              </div>
+              <div className="sm:col-span-12">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Alamat Lengkap
+                </label>
+                <input
+                  type="text"
+                  value={rumdinAlamat}
+                  onChange={(e) => setRumdinAlamat(e.target.value)}
+                  placeholder="Alamat lengkap rumah dinas"
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              {editingRumdin && (
+                <button
+                  type="button"
+                  disabled={rumdinSubmitting}
+                  onClick={resetRumdinForm}
+                  className="rounded-lg border border-[#E5EAF1] px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  Batal
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={rumdinSubmitting}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-pintu-primary px-3.5 py-1.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50"
+              >
+                {editingRumdin ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    {rumdinSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-3.5 w-3.5" />
+                    {rumdinSubmitting ? 'Menyimpan...' : 'Tambah Rumah Dinas'}
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
       {/* 6. Kategori Agenda */}
       {pengaturanSubmenu === 'kategori-agenda' && (
         <div className="space-y-4 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">Perekaman Kategori Kegiatan / Agenda</h2>
-          <div className="space-y-2 text-xs">
-            {snapshot.kategoriKegiatan.map((k) => (
-              <div key={k.kategoriId} className="flex items-center justify-between rounded-lg border border-[#E5EAF1] p-3 dark:border-[#1E3557]">
-                <span className="flex items-center gap-2 font-medium text-slate-900 dark:text-white">
-                  <span className="h-3 w-3 rounded-sm" style={{ backgroundColor: k.kodeWarna }} />
-                  {k.namaKategori}
-                </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">Perekaman Kategori Kegiatan / Agenda</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Rekam, ubah, atau hapus kategori label warna kegiatan pada kalender &amp; rekam agenda.
+              </p>
+            </div>
+            <span className="font-mono-tabular rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              {snapshot.kategoriKegiatan.length} Kategori
+            </span>
+          </div>
+
+          {snapshot.kategoriKegiatan.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-[#E5EAF1] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+              Belum ada kategori agenda. Gunakan form di bawah untuk merekam kategori pertama.
+            </div>
+          ) : (
+            <div className="space-y-2 text-xs">
+              {snapshot.kategoriKegiatan.map((k) => {
+                const isBeingEdited = editingKat?.kategoriId === k.kategoriId;
+                return (
+                  <div
+                    key={k.kategoriId}
+                    className={`flex flex-col gap-2.5 rounded-lg border p-3 transition sm:flex-row sm:items-center sm:justify-between ${
+                      isBeingEdited
+                        ? 'border-pintu-primary bg-pintu-primary/5 dark:border-pintu-accent dark:bg-pintu-accent/10'
+                        : 'border-[#E5EAF1] dark:border-[#1E3557]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 font-medium text-slate-900 dark:text-white">
+                        <span className="h-3.5 w-3.5 shrink-0 rounded-sm border border-black/10" style={{ backgroundColor: k.kodeWarna }} />
+                        <span className="font-semibold">{k.namaKategori}</span>
+                        <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                          {k.kodeWarna}
+                        </span>
+                      </div>
+                      {k.deskripsi && (
+                        <p className="mt-0.5 pl-5.5 text-[11px] text-slate-500 dark:text-slate-400">{k.deskripsi}</p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => startEditKat(k)}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <Pencil className="h-3 w-3" /> Ubah
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteMasterTarget({
+                            collection: 'kategoriKegiatan',
+                            idField: 'kategoriId',
+                            idValue: k.kategoriId,
+                            title: k.namaKategori,
+                            subtitle: k.deskripsi || `Warna badge ${k.kodeWarna}`,
+                            label: 'Kategori Agenda',
+                          })
+                        }
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-rose-200 px-2.5 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                      >
+                        <Trash2 className="h-3 w-3" /> Hapus
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleSubmitKat}
+            className="space-y-3 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                {editingKat ? `Ubah Kategori: ${editingKat.namaKategori}` : 'Rekam Kategori Kegiatan Baru'}
+              </p>
+              {editingKat && (
                 <button
                   type="button"
-                  onClick={() => deleteMaster('kategoriKegiatan', 'kategoriId', k.kategoriId, 'Kategori')}
-                  className="text-rose-600 hover:underline dark:text-rose-400"
+                  onClick={resetKatForm}
+                  className="text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                 >
-                  Hapus
+                  Batal Ubah
                 </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Warna Label
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={katWarna}
+                    onChange={(e) => setKatWarna(e.target.value)}
+                    className="h-9 w-12 cursor-pointer rounded border border-[#E5EAF1] bg-white dark:border-[#1E3557] dark:bg-[#091830]"
+                  />
+                  <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">{katWarna}</span>
+                </div>
               </div>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2 pt-2">
-            <input
-              type="color"
-              value={newKatWarna}
-              onChange={(e) => setNewKatWarna(e.target.value)}
-              className="h-9 w-12 rounded border border-[#E5EAF1] bg-white dark:border-[#1E3557] dark:bg-[#091830]"
-            />
-            <input
-              type="text"
-              value={newKatNama}
-              onChange={(e) => setNewKatNama(e.target.value)}
-              placeholder="Nama Kategori Kegiatan Baru"
-              className="flex-1 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                if (!newKatNama) return;
-                addMaster(
-                  'kategoriKegiatan',
-                  'kategoriId',
-                  { kategoriId: `KAT-${Date.now()}`, namaKategori: newKatNama, kodeWarna: newKatWarna, deskripsi: '' },
-                  'Kategori',
-                );
-                setNewKatNama('');
-              }}
-              className="rounded-lg bg-pintu-primary px-4 py-1.5 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
-            >
-              Simpan Kategori
-            </button>
-          </div>
+              <div className="sm:col-span-5">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Nama Kategori Kegiatan <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={katNama}
+                  onChange={(e) => setKatNama(e.target.value)}
+                  placeholder="Contoh: Rapat Koordinasi / Kunjungan Kerja"
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div className="sm:col-span-5">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Deskripsi (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={katDeskripsi}
+                  onChange={(e) => setKatDeskripsi(e.target.value)}
+                  placeholder="Keterangan singkat penggunaan kategori"
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              {editingKat && (
+                <button
+                  type="button"
+                  disabled={katSubmitting}
+                  onClick={resetKatForm}
+                  className="rounded-lg border border-[#E5EAF1] px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  Batal
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={katSubmitting}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-pintu-primary px-4 py-1.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50"
+              >
+                {editingKat ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    {katSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-3.5 w-3.5" />
+                    {katSubmitting ? 'Menyimpan...' : 'Simpan Kategori'}
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
       {/* 7. Daftar Ruangan */}
       {pengaturanSubmenu === 'daftar-ruangan' && (
         <div className="space-y-4 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">Perekaman Daftar Ruangan Rapat</h2>
-          <div className="space-y-2 text-xs">
-            {snapshot.ruangan.map((r) => (
-              <div key={r.ruanganId} className="flex items-center justify-between rounded-lg border border-[#E5EAF1] p-3 dark:border-[#1E3557]">
-                <span>
-                  <strong>{r.namaRuangan}</strong> · Kapasitas {r.kapasitas} orang · {r.lokasi}
-                </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">Perekaman Daftar Ruangan Rapat</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Rekam, ubah, atau hapus ruang pertemuan fisik maupun virtual default untuk penjadwalan agenda.
+              </p>
+            </div>
+            <span className="font-mono-tabular rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              {snapshot.ruangan.length} Ruangan
+            </span>
+          </div>
+
+          {snapshot.ruangan.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-[#E5EAF1] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+              Belum ada data ruangan rapat. Gunakan form di bawah untuk merekam ruangan pertama.
+            </div>
+          ) : (
+            <div className="space-y-2 text-xs">
+              {snapshot.ruangan.map((r) => {
+                const isBeingEdited = editingRoom?.ruanganId === r.ruanganId;
+                return (
+                  <div
+                    key={r.ruanganId}
+                    className={`flex flex-col gap-2.5 rounded-lg border p-3 transition sm:flex-row sm:items-center sm:justify-between ${
+                      isBeingEdited
+                        ? 'border-pintu-primary bg-pintu-primary/5 dark:border-pintu-accent dark:bg-pintu-accent/10'
+                        : 'border-[#E5EAF1] dark:border-[#1E3557]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <strong className="text-slate-900 dark:text-white">{r.namaRuangan}</strong>
+                        {r.isVirtualDefault && (
+                          <span className="rounded bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
+                            Virtual Default
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        Kapasitas {r.kapasitas} orang · {r.lokasi}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => startEditRoom(r)}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <Pencil className="h-3 w-3" /> Ubah
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteMasterTarget({
+                            collection: 'ruangan',
+                            idField: 'ruanganId',
+                            idValue: r.ruanganId,
+                            title: r.namaRuangan,
+                            subtitle: `Kapasitas ${r.kapasitas} orang · ${r.lokasi}`,
+                            label: 'Ruangan Rapat',
+                          })
+                        }
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-rose-200 px-2.5 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                      >
+                        <Trash2 className="h-3 w-3" /> Hapus
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleSubmitRoom}
+            className="space-y-3 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                {editingRoom ? `Ubah Ruangan: ${editingRoom.namaRuangan}` : 'Rekam Ruangan Rapat Baru'}
+              </p>
+              {editingRoom && (
                 <button
                   type="button"
-                  onClick={() => deleteMaster('ruangan', 'ruanganId', r.ruanganId, 'Ruangan')}
-                  className="text-rose-600 hover:underline dark:text-rose-400"
+                  onClick={resetRoomForm}
+                  className="text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                 >
-                  Hapus
+                  Batal Ubah
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+              <div className="sm:col-span-5">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Nama Ruangan <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={roomNama}
+                  onChange={(e) => setRoomNama(e.target.value)}
+                  placeholder="Contoh: Ruang Rapat Rafflesia"
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Kapasitas (Org)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={roomKap}
+                  onChange={(e) => setRoomKap(Number(e.target.value))}
+                  className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div className="sm:col-span-5">
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Lokasi Lantai / Gedung
+                </label>
+                <input
+                  type="text"
+                  value={roomLokasi}
+                  onChange={(e) => setRoomLokasi(e.target.value)}
+                  placeholder="Contoh: Lantai 2 Gedung Utama"
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={roomVirtualDefault}
+                  onChange={(e) => setRoomVirtualDefault(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-pintu-primary"
+                />
+                Tandai sebagai ruangan rapat daring (Virtual Default)
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {editingRoom && (
+                  <button
+                    type="button"
+                    disabled={roomSubmitting}
+                    onClick={resetRoomForm}
+                    className="rounded-lg border border-[#E5EAF1] px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    Batal
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={roomSubmitting}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-pintu-primary px-4 py-1.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50"
+                >
+                  {editingRoom ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      {roomSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="h-3.5 w-3.5" />
+                      {roomSubmitting ? 'Menyimpan...' : 'Simpan Ruangan'}
+                    </>
+                  )}
                 </button>
               </div>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2 pt-2">
-            <input
-              type="text"
-              value={newRoomNama}
-              onChange={(e) => setNewRoomNama(e.target.value)}
-              placeholder="Nama Ruangan"
-              className="flex-1 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-            <input
-              type="number"
-              value={newRoomKap}
-              onChange={(e) => setNewRoomKap(Number(e.target.value))}
-              className="font-mono-tabular w-24 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-            <input
-              type="text"
-              value={newRoomLokasi}
-              onChange={(e) => setNewRoomLokasi(e.target.value)}
-              placeholder="Lokasi Lantai / Gedung"
-              className="flex-1 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                if (!newRoomNama) return;
-                addMaster(
-                  'ruangan',
-                  'ruanganId',
-                  {
-                    ruanganId: `RNG-${Date.now()}`,
-                    namaRuangan: newRoomNama,
-                    kapasitas: newRoomKap,
-                    lokasi: newRoomLokasi || 'Gedung Utama',
-                    isVirtualDefault: false,
-                  },
-                  'Ruangan',
-                );
-                setNewRoomNama('');
-                setNewRoomLokasi('');
-              }}
-              className="rounded-lg bg-pintu-primary px-4 py-1.5 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
-            >
-              Simpan Ruangan
-            </button>
-          </div>
+            </div>
+          </form>
         </div>
       )}
 
@@ -3470,6 +4723,46 @@ export const PengaturanView: React.FC = () => {
                 className="rounded-lg bg-rose-600 px-4 py-2 font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50"
               >
                 {driverSubmitting ? 'Menghapus...' : 'Hapus Driver'}
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalShell>
+      {/* Modal Konfirmasi Hapus Data Master (Kendaraan, Peralatan, ATK, Rumah Dinas, Kategori, Ruangan) */}
+      <ModalShell
+        open={Boolean(deleteMasterTarget)}
+        onClose={() => {
+          if (!deletingMaster) setDeleteMasterTarget(null);
+        }}
+        title={deleteMasterTarget ? `Konfirmasi Hapus ${deleteMasterTarget.label}` : 'Konfirmasi Hapus Data'}
+        subtitle="Pastikan data master ini tidak lagi digunakan pada transaksi aktif."
+        maxWidthClass="max-w-md"
+      >
+        {deleteMasterTarget && (
+          <div className="space-y-4 text-xs">
+            <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 dark:border-rose-900/50 dark:bg-rose-950/30">
+              <p className="font-semibold text-rose-900 dark:text-rose-200">{deleteMasterTarget.title}</p>
+              <p className="mt-0.5 text-[11px] text-rose-700 dark:text-rose-300">{deleteMasterTarget.subtitle}</p>
+            </div>
+            <p className="text-slate-600 dark:text-slate-300">
+              Apakah Anda yakin ingin menghapus data {deleteMasterTarget.label.toLowerCase()} ini dari daftar master?
+            </p>
+            <div className="flex justify-end gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
+              <button
+                type="button"
+                disabled={deletingMaster}
+                onClick={() => setDeleteMasterTarget(null)}
+                className="rounded-lg border border-[#E5EAF1] px-4 py-2 font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingMaster}
+                onClick={handleConfirmDeleteMaster}
+                className="rounded-lg bg-rose-600 px-4 py-2 font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50"
+              >
+                {deletingMaster ? 'Menghapus...' : `Hapus ${deleteMasterTarget.label}`}
               </button>
             </div>
           </div>

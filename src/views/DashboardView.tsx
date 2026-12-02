@@ -13,6 +13,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
+import { RealTimeAvailabilityWidget } from '../components/AvailabilityWidget';
 import { BudgetInfographicCard } from '../components/BudgetInfographicCard';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { MobileDashboardView } from '../components/MobileDashboardView';
@@ -372,6 +373,19 @@ export const DashboardView: React.FC = () => {
           </>
         )}
       </div>
+
+      {/* Ringkasan Ketersediaan Aset & Ruangan Real-Time */}
+      {!isSekelik && (
+        <RealTimeAvailabilityWidget
+          compact
+          collapsible
+          defaultExpanded={false}
+          canRequestLoan={canAccessMenu(currentUser, 'peminjaman')}
+          canBookAgenda={canRecordAgenda}
+          onPickAsset={() => setActiveMenu('peminjaman')}
+          onPickRoom={() => setActiveMenu('rekam-agenda')}
+        />
+      )}
 
       {/* Main Grid: Agenda Hari Ini + Ketersediaan Pegawai & Plh */}
       <div className={`grid grid-cols-1 gap-6 ${isSekelik ? '' : 'xl:grid-cols-3'}`}>

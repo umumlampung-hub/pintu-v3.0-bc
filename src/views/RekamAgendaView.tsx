@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, CalendarPlus, Car, CheckCircle2, Edit3, X } from 'lucide-react';
+import { FormAssetAvailabilityStrip, FormRoomAvailabilityPanel } from '../components/AvailabilityWidget';
 import { ModalShell } from '../components/CommonUI';
 import { usePintu } from '../context/PintuContext';
 import type { AgendaPrioritas } from '../types/pintu';
@@ -437,6 +438,19 @@ export const RekamAgendaView: React.FC = () => {
           </div>
         </div>
 
+        <FormRoomAvailabilityPanel
+          tanggalMulai={tanggalMulai}
+          tanggalSelesai={isMultiDay ? tanggalSelesai : tanggalMulai}
+          jamMulai={jamMulai}
+          jamSelesai={jamSelesai}
+          selectedRuanganId={ruanganId}
+          excludeAgendaId={editingAgenda?.agendaId}
+          onSelectRoom={(nextId, namaRuangan) => {
+            setRuanganId(nextId);
+            setLokasiCustom(namaRuangan);
+          }}
+        />
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Prioritas</label>
@@ -666,6 +680,16 @@ export const RekamAgendaView: React.FC = () => {
               />
             </div>
           </div>
+
+          <FormAssetAvailabilityStrip
+            jenisAset={loanJenisAset}
+            selectedAsetId={loanAsetId}
+            tanggalMulai={loanTglMulai}
+            tanggalSelesai={loanTglSelesai}
+            jamMulai={loanJamMulai}
+            jamSelesai={loanJamSelesai}
+            onSelectAsetId={(id) => setLoanAsetId(id)}
+          />
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">

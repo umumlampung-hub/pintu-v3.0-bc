@@ -10,6 +10,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import { FormAssetAvailabilityStrip, RealTimeAvailabilityWidget } from '../components/AvailabilityWidget';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { usePintu } from '../context/PintuContext';
 import type { Kendaraan, PemeliharaanJenis, PemeliharaanKendaraanBbm, PeminjamanAset } from '../types/pintu';
@@ -21,7 +22,7 @@ import {
   getTodayWib,
   paginateList,
 } from '../utils/formatters';
-import { canApproveTransactions, hasRole } from '../utils/rbac';
+import { canAccessMenu, canApproveTransactions, hasRole } from '../utils/rbac';
 
 const JENIS_PEMELIHARAAN_OPTIONS: PemeliharaanJenis[] = [
   'Pengisian BBM',
@@ -34,7 +35,7 @@ const JENIS_PEMELIHARAAN_OPTIONS: PemeliharaanJenis[] = [
 const JENIS_BBM_OPTIONS = ['Pertamax', 'Pertamax Turbo', 'Pertalite', 'Dexlite', 'Pertamina Dex', 'Solar / Biosolar'];
 
 export const PeminjamanView: React.FC = () => {
-  const { snapshot, currentUser, performAction, notify } = usePintu();
+  const { snapshot, currentUser, performAction, notify, setActiveMenu } = usePintu();
   const today = getTodayWib();
 
   const [subTab, setSubTab] = useState<'permohonan' | 'ketersediaan' | 'pemeliharaan'>('permohonan');
@@ -362,6 +363,25 @@ export const PeminjamanView: React.FC = () => {
           <p className="font-mono-tabular mt-1 text-2xl font-bold text-slate-900 dark:text-white">{kpiStats.total}</p>
         </div>
       </div>
+
+      {/* Widget Ketersediaan Aset & Ruangan Real-Time Sebelum Mengajukan */}
+      <RealTimeAvailabilityWidget
+        defaultCategory="semua"
+        collapsible
+        defaultExpanded
+        canRequestLoan={canRequest}
+        canBookAgenda={canAccessMenu(currentUser, 'rekam-agenda')}
+        onPickAsset={(payload) => {
+          setJenisAset(payload.jenisAset);
+          setAsetId(payload.asetId);
+          setTanggalMulai(payload.tanggalMulai);
+          setTanggalSelesai(payload.tanggalSelesai);
+          setJamMulai(payload.jamMulai);
+          setJamSelesai(payload.jamSelesai);
+          setFormOpen(true);
+        }}
+        onPickRoom={() => setActiveMenu('rekam-agenda')}
+      />
 
       {/* Sub-Tab Terpadu */}
       <div className="grid grid-cols-1 gap-1.5 rounded-xl border border-[#E5EAF1] bg-white p-1.5 sm:flex sm:flex-wrap dark:border-[#1E3557] dark:bg-[#0C1E3A]">
@@ -1174,6 +1194,16 @@ export const PeminjamanView: React.FC = () => {
               />
             </div>
           </div>
+
+          <FormAssetAvailabilityStrip
+            jenisAset={jenisAset}
+            selectedAsetId={asetId}
+            tanggalMulai={tanggalMulai}
+            tanggalSelesai={tanggalSelesai}
+            jamMulai={jamMulai}
+            jamSelesai={jamSelesai}
+            onSelectAsetId={(id) => setAsetId(id)}
+          />
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">

@@ -25,6 +25,7 @@ import { usePintu } from '../context/PintuContext';
 import type { AgendaItem, HunianRumdin, MenuId } from '../types/pintu';
 import { addDaysIso, formatRentangJamWib, formatRupiahCompact, formatTanggalIndo, getTodayWib } from '../utils/formatters';
 import { canAccessMenu, isSekelikGuest } from '../utils/rbac';
+import { RealTimeAvailabilityWidget } from './AvailabilityWidget';
 import { UserAvatar } from './UserAvatar';
 
 interface MobileDashboardViewProps {
@@ -886,6 +887,19 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
           )}
         </div>
       </section>
+
+      {/* Ketersediaan Aset & Ruangan Real-Time (Mobile) */}
+      {!isSekelik && (
+        <RealTimeAvailabilityWidget
+          compact
+          collapsible
+          defaultExpanded={false}
+          canRequestLoan={canAccessMenu(currentUser, 'peminjaman')}
+          canBookAgenda={canAccessMenu(currentUser, 'rekam-agenda')}
+          onPickAsset={() => setActiveMenu('peminjaman')}
+          onPickRoom={() => setActiveMenu('rekam-agenda')}
+        />
+      )}
 
       {/* Quick Vehicle Fuel Efficiency Footer Card for Non-Sekelik */}
       {!isSekelik && canAccessMenu(currentUser, 'peminjaman') && (

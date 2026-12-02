@@ -1,0 +1,818 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Building2,
+  CalendarClock,
+  Car,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Laptop,
+  Plus,
+  Users,
+} from 'lucide-react';
+import { usePintu } from '../context/PintuContext';
+import {
+  type AvailabilityRange,
+  getDriverAvailability,
+  getEquipmentAvailability,
+  getQuickAvailabilityWindow,
+  getRoomAvailability,
+  getVehicleAvailability,
+  timeToMinutes,
+} from '../utils/availability';
+import { formatRentangJamWib, formatTanggalIndo, getTodayWib } from '../utils/formatters';
+import { StatusLabel } from './CommonUI';
+
+type WidgetCategory = 'semua' | 'ruangan' | 'kendaraan' | 'peralatan' | 'driver';
+type SlotPreset = 'now' | 'today' | 'custom';
+
+interface RealTimeAvailabilityWidgetProps {
+  defaultCategory?: WidgetCategory;
+  compact?: boolean;
+  collapsible?: boolean;
+  defaultExpanded?: boolean;
+  canRequestLoan?: boolean;
+  canBookAgenda?: boolean;
+  onPickAsset?: (payload: {
+    jenisAset: 'Kendaraan' | 'Peralatan';
+    asetId: string;
+    tanggalMulai: string;
+    tanggalSelesai: string;
+    jamMulai: string;
+    jamSelesai: string;
+  }) => void;
+  onPickRoom?: (payload: {
+    ruanganId: string;
+    tanggalMulai: string;
+    tanggalSelesai: string;
+    jamMulai: string;
+    jamSelesai: string;
+  }) => void;
+}
+
+export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProps> = ({
+  defaultCategory = 'semua',
+  compact = false,
+  collapsible = false,
+  defaultExpanded = true,
+  canRequestLoan = false,
+  canBookAgenda = false,
+  onPickAsset,
+  onPickRoom,
+}) => {
+  const { snapshot } = usePintu();
+  const today = getTodayWib();
+
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [category, setCategory] = useState<WidgetCategory>(defaultCategory);
+  const [preset, setPreset] = useState<SlotPreset>('now');
+  const [customStartDate, setCustomStartDate] = useState(today);
+  const [customEndDate, setCustomEndDate] = useState(today);
+  const [customStartTime, setCustomStartTime] = useState('09:00');
+  const [customEndTime, setCustomEndTime] = useState('12:00');
+
+  const activeRange: AvailabilityRange = useMemo(() => {
+    if (preset === 'custom') {
+      return {
+        tanggalMulai: customStartDate,
+        tanggalSelesai: customEndDate < customStartDate ? customStartDate : customEndDate,
+        jamMulai: customStartTime,
+        jamSelesai: customEndTime,
+      };
+    }
+    return getQuickAvailabilityWindow(preset);
+  }, [preset, customStartDate, customEndDate, customStartTime, customEndTime]);
+
+  const invalidCustomRange =
+    preset === 'custom' &&
+    (customEndDate < customStartDate ||
+      timeToMinutes(customEndTime) <= timeToMinutes(customStartTime));
+
+  const rooms = useMemo(
+    () => getRoomAvailability(snapshot, activeRange),
+    [snapshot, activeRange],
+  );
+  const vehicles = useMemo(
+    () => getVehicleAvailability(snapshot, activeRange),
+    [snapshot, activeRange],
+  );
+  const equipments = useMemo(
+    () => getEquipmentAvailability(snapshot, activeRange),
+    [snapshot, activeRange],
+  );
+  const drivers = useMemo(
+    () => getDriverAvailability(snapshot, activeRange),
+    [snapshot, activeRange],
+  );
+
+  const physicalRooms = rooms.filter((r) => r.status !== 'Virtual');
+  const freePhysicalRoomsCount = physicalRooms.filter((r) => r.status === 'Tersedia').length;
+  const freeVehiclesCount = vehicles.filter((v) => v.status === 'Tersedia').length;
+  const freeEquipmentCount = equipments.filter((e) => e.status === 'Tersedia').length;
+  const standbyDriversCount = drivers.filter((d) => d.status === 'Siaga').length;
+
+  const showRoomSection = category === 'semua' || category === 'ruangan';
+  const showVehicleSection = category === 'semua' || category === 'kendaraan';
+  const showEquipmentSection = category === 'semua' || category === 'peralatan';
+  const showDriverSection = category === 'semua' || category === 'driver';
+
+  const summaryCards: Array<{
+    id: WidgetCategory;
+    label: string;
+    available: number;
+    total: number;
+    unitLabel: string;
+    icon: React.FC<{ className?: string }>;
+  }> = [
+    {
+      id: 'ruangan',
+      label: 'Ruang Rapat',
+      available: freePhysicalRoomsCount,
+      total: physicalRooms.length,
+      unitLabel: 'Tersedia',
+      icon: Building2,
+    },
+    {
+      id: 'kendaraan',
+      label: 'Kendaraan Dinas',
+      available: freeVehiclesCount,
+      total: vehicles.length,
+      unitLabel: 'Tersedia',
+      icon: Car,
+    },
+    {
+      id: 'peralatan',
+      label: 'Peralatan Elektronik',
+      available: freeEquipmentCount,
+      total: equipments.length,
+      unitLabel: 'Tersedia',
+      icon: Laptop,
+    },
+    {
+      id: 'driver',
+      label: 'Driver / Pengemudi',
+      available: standbyDriversCount,
+      total: drivers.length,
+      unitLabel: 'Siaga',
+      icon: Users,
+    },
+  ];
+
+  const handleOpenRoom = (ruanganId: string) => {
+    if (!onPickRoom) return;
+    onPickRoom({
+      ruanganId,
+      tanggalMulai: activeRange.tanggalMulai,
+      tanggalSelesai: activeRange.tanggalSelesai,
+      jamMulai: activeRange.jamMulai,
+      jamSelesai: activeRange.jamSelesai,
+    });
+  };
+
+  const handleOpenAsset = (jenisAset: 'Kendaraan' | 'Peralatan', asetId: string) => {
+    if (!onPickAsset) return;
+    onPickAsset({
+      jenisAset,
+      asetId,
+      tanggalMulai: activeRange.tanggalMulai,
+      tanggalSelesai: activeRange.tanggalSelesai,
+      jamMulai: activeRange.jamMulai,
+      jamSelesai: activeRange.jamSelesai,
+    });
+  };
+
+  return (
+    <section className="rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <CalendarClock className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+            <h2 className="font-display text-sm font-semibold text-slate-900 sm:text-base dark:text-white">
+              Ketersediaan Aset &amp; Ruangan Real-Time
+            </h2>
+            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Cek Langsung Sebelum Mengajukan
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Slot dicek:{' '}
+            <span className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-200">
+              {formatTanggalIndo(activeRange.tanggalMulai)}
+              {activeRange.tanggalSelesai !== activeRange.tanggalMulai
+                ? ` – ${formatTanggalIndo(activeRange.tanggalSelesai)}`
+                : ''}{' '}
+              ({formatRentangJamWib(activeRange.jamMulai, activeRange.jamSelesai)})
+            </span>
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {([
+            { id: 'now' as const, label: 'Saat Ini' },
+            { id: 'today' as const, label: 'Hari Ini (08–17)' },
+            { id: 'custom' as const, label: 'Pilih Jadwal' },
+          ]).map((btn) => (
+            <button
+              key={btn.id}
+              type="button"
+              onClick={() => {
+                setPreset(btn.id);
+                if (!expanded) setExpanded(true);
+              }}
+              className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                preset === btn.id
+                  ? 'bg-pintu-primary text-pintu-on-primary'
+                  : 'border border-[#E5EAF1] bg-[#F3F5F9] text-slate-700 hover:bg-slate-200/70 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-slate-800'
+              }`}
+            >
+              {btn.label}
+            </button>
+          ))}
+          {collapsible && (
+            <button
+              type="button"
+              onClick={() => setExpanded((prev) => !prev)}
+              aria-expanded={expanded}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E5EAF1] px-2.5 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              {expanded ? (
+                <>
+                  Ringkas
+                  <ChevronUp className="h-3.5 w-3.5" />
+                </>
+              ) : (
+                <>
+                  Rincian
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Custom date & time slot checker */}
+      {preset === 'custom' && (
+        <div className="mt-3 grid grid-cols-2 gap-2.5 rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] p-3 sm:grid-cols-4 dark:border-[#1E3557] dark:bg-[#091830]">
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+              Tgl Mulai
+            </label>
+            <input
+              type="date"
+              value={customStartDate}
+              onChange={(e) => {
+                setCustomStartDate(e.target.value);
+                if (customEndDate < e.target.value) setCustomEndDate(e.target.value);
+              }}
+              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+              Tgl Selesai
+            </label>
+            <input
+              type="date"
+              min={customStartDate}
+              value={customEndDate}
+              onChange={(e) => setCustomEndDate(e.target.value)}
+              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+              Jam Mulai
+            </label>
+            <input
+              type="time"
+              value={customStartTime}
+              onChange={(e) => setCustomStartTime(e.target.value)}
+              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+              Jam Selesai
+            </label>
+            <input
+              type="time"
+              value={customEndTime}
+              onChange={(e) => setCustomEndTime(e.target.value)}
+              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+            />
+          </div>
+          {invalidCustomRange && (
+            <p className="col-span-full text-[11px] font-medium text-rose-600 dark:text-rose-400">
+              Jam selesai harus lebih besar dari jam mulai dan tanggal selesai tidak sebelum tanggal mulai.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* 4 Summary Tiles */}
+      <div className="mt-3 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        {summaryCards.map((card) => {
+          const Icon = card.icon;
+          const isSelected = category === card.id;
+          return (
+            <button
+              key={card.id}
+              type="button"
+              onClick={() => {
+                setCategory((prev) => (prev === card.id ? 'semua' : card.id));
+                if (!expanded) setExpanded(true);
+              }}
+              className={`rounded-xl border p-3 text-left transition ${
+                isSelected
+                  ? 'border-pintu-primary bg-pintu-primary/5 dark:border-pintu-accent dark:bg-pintu-accent/10'
+                  : 'border-[#E5EAF1] bg-[#F3F5F9]/80 hover:border-slate-300 dark:border-[#1E3557] dark:bg-[#091830] dark:hover:border-slate-600'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  {card.label}
+                </span>
+                <Icon className="h-3.5 w-3.5 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-1.5">
+                <span className="font-mono-tabular text-lg font-bold text-slate-900 dark:text-white">
+                  {card.available}
+                </span>
+                <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                  / {card.total} {card.unitLabel}
+                </span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {expanded && (
+        <div className="mt-4 space-y-4">
+          {/* Category Filter Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5EAF1] pb-2.5 dark:border-[#1E3557]">
+            <div className="flex flex-wrap gap-1.5">
+              {([
+                { id: 'semua' as const, label: 'Semua' },
+                { id: 'kendaraan' as const, label: `Kendaraan (${freeVehiclesCount}/${vehicles.length})` },
+                { id: 'peralatan' as const, label: `Peralatan (${freeEquipmentCount}/${equipments.length})` },
+                { id: 'ruangan' as const, label: `Ruang Rapat (${freePhysicalRoomsCount}/${physicalRooms.length})` },
+                { id: 'driver' as const, label: `Driver (${standbyDriversCount}/${drivers.length})` },
+              ]).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setCategory(tab.id)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                    category === tab.id
+                      ? 'bg-pintu-primary text-pintu-on-primary'
+                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className={`grid grid-cols-1 gap-4 ${compact ? 'lg:grid-cols-2' : 'xl:grid-cols-2'}`}>
+            {/* Kendaraan */}
+            {showVehicleSection && (
+              <div className="space-y-2 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#1E3557]">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                    <Car className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
+                    Kendaraan Dinas
+                  </h3>
+                  <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                    {freeVehiclesCount} siap pakai
+                  </span>
+                </div>
+                {vehicles.length === 0 ? (
+                  <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
+                    Belum ada master kendaraan dinas.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {(compact && category === 'semua' ? vehicles.slice(0, 4) : vehicles).map((item) => {
+                      const conflict = item.conflicts[0];
+                      const isFree = item.status === 'Tersedia';
+                      return (
+                        <div
+                          key={item.vehicle.kendaraanId}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F3F5F9] px-3 py-2 text-xs dark:bg-[#091830]"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-semibold text-slate-900 dark:text-white">
+                              {item.vehicle.merkJenis}
+                            </p>
+                            <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                              {item.vehicle.nopol} · Kap {item.vehicle.kapasitas} org
+                            </p>
+                            {conflict && (
+                              <p className="mt-0.5 truncate text-[11px] text-amber-700 dark:text-amber-300">
+                                {formatRentangJamWib(conflict.jamMulai, conflict.jamSelesai)} · {conflict.namaPemohon} ({conflict.tujuan})
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <StatusLabel status={item.status} />
+                            {isFree && canRequestLoan && onPickAsset && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenAsset('Kendaraan', item.vehicle.kendaraanId)}
+                                className="inline-flex items-center gap-1 rounded-md bg-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
+                              >
+                                <Plus className="h-3 w-3 text-pintu-accent" />
+                                Ajukan
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Ruangan Rapat */}
+            {showRoomSection && (
+              <div className="space-y-2 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#1E3557]">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                    <Building2 className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
+                    Ruangan Rapat &amp; Pertemuan
+                  </h3>
+                  <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                    {freePhysicalRoomsCount} ruang fisik bebas
+                  </span>
+                </div>
+                {rooms.length === 0 ? (
+                  <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
+                    Belum ada master ruangan rapat.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {(compact && category === 'semua' ? rooms.slice(0, 4) : rooms).map((item) => {
+                      const conflict = item.conflicts[0];
+                      const canBookThisRoom = (item.status === 'Tersedia' || item.status === 'Virtual') && canBookAgenda && onPickRoom;
+                      return (
+                        <div
+                          key={item.room.ruanganId}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F3F5F9] px-3 py-2 text-xs dark:bg-[#091830]"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-semibold text-slate-900 dark:text-white">
+                              {item.room.namaRuangan}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Kapasitas {item.room.kapasitas} org · {item.room.lokasi || 'Kanwil DJPb'}
+                            </p>
+                            {conflict && (
+                              <p className="mt-0.5 truncate text-[11px] text-rose-700 dark:text-rose-300">
+                                {formatRentangJamWib(conflict.jamMulai, conflict.jamSelesai)} · {conflict.judul}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <StatusLabel status={item.status} />
+                            {canBookThisRoom && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenRoom(item.room.ruanganId)}
+                                className="inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                              >
+                                Pakai
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Peralatan Elektronik */}
+            {showEquipmentSection && (
+              <div className="space-y-2 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#1E3557]">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                    <Laptop className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
+                    Peralatan Elektronik
+                  </h3>
+                  <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                    {freeEquipmentCount} tersedia
+                  </span>
+                </div>
+                {equipments.length === 0 ? (
+                  <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
+                    Belum ada master peralatan elektronik.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {(compact && category === 'semua' ? equipments.slice(0, 4) : equipments).map((item) => {
+                      const conflict = item.conflicts[0];
+                      const isFree = item.status === 'Tersedia';
+                      return (
+                        <div
+                          key={item.equipment.alatId}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F3F5F9] px-3 py-2 text-xs dark:bg-[#091830]"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-semibold text-slate-900 dark:text-white">
+                              {item.equipment.namaAlat}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {item.equipment.kode} · {item.equipment.kategori} · Kondisi {item.equipment.kondisi}
+                            </p>
+                            {conflict && (
+                              <p className="mt-0.5 truncate text-[11px] text-amber-700 dark:text-amber-300">
+                                {formatRentangJamWib(conflict.jamMulai, conflict.jamSelesai)} · {conflict.namaPemohon}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <StatusLabel status={item.status} />
+                            {isFree && canRequestLoan && onPickAsset && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenAsset('Peralatan', item.equipment.alatId)}
+                                className="inline-flex items-center gap-1 rounded-md bg-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
+                              >
+                                <Plus className="h-3 w-3 text-pintu-accent" />
+                                Ajukan
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Driver */}
+            {showDriverSection && (
+              <div className="space-y-2 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#1E3557]">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                    <Users className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
+                    Driver / Pengemudi Dinas
+                  </h3>
+                  <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                    {standbyDriversCount} siaga
+                  </span>
+                </div>
+                {drivers.length === 0 ? (
+                  <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
+                    Belum ada data driver tercatat.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {(compact && category === 'semua' ? drivers.slice(0, 4) : drivers).map((item) => {
+                      const conflict = item.conflicts[0];
+                      return (
+                        <div
+                          key={item.driver.driverId}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-[#F3F5F9] px-3 py-2 text-xs dark:bg-[#091830]"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-semibold text-slate-900 dark:text-white">
+                              {item.driver.nama}
+                            </p>
+                            <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                              WA: {item.driver.noWa || '-'}
+                            </p>
+                            {conflict && (
+                              <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-blue-300">
+                                {formatRentangJamWib(conflict.jamMulai, conflict.jamSelesai)} · {conflict.namaAset} ({conflict.tujuan})
+                              </p>
+                            )}
+                          </div>
+                          <StatusLabel status={item.status} />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};
+
+interface FormRoomAvailabilityPanelProps {
+  tanggalMulai: string;
+  tanggalSelesai: string;
+  jamMulai: string;
+  jamSelesai: string;
+  selectedRuanganId: string;
+  excludeAgendaId?: string;
+  onSelectRoom: (ruanganId: string, namaRuangan: string) => void;
+}
+
+export const FormRoomAvailabilityPanel: React.FC<FormRoomAvailabilityPanelProps> = ({
+  tanggalMulai,
+  tanggalSelesai,
+  jamMulai,
+  jamSelesai,
+  selectedRuanganId,
+  excludeAgendaId,
+  onSelectRoom,
+}) => {
+  const { snapshot } = usePintu();
+  const rooms = useMemo(
+    () =>
+      getRoomAvailability(snapshot, {
+        tanggalMulai,
+        tanggalSelesai,
+        jamMulai,
+        jamSelesai,
+        excludeAgendaId,
+      }),
+    [snapshot, tanggalMulai, tanggalSelesai, jamMulai, jamSelesai, excludeAgendaId],
+  );
+
+  if (rooms.length === 0) return null;
+
+  const freeCount = rooms.filter((r) => r.status === 'Tersedia').length;
+  const physicalCount = rooms.filter((r) => r.status !== 'Virtual').length;
+
+  return (
+    <div className="rounded-xl border border-[#E5EAF1] bg-[#F3F5F9]/80 p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <Building2 className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
+          <span className="text-xs font-semibold text-slate-900 dark:text-white">
+            Ketersediaan Ruangan pada Slot Dipilih
+          </span>
+        </div>
+        <span className="font-mono-tabular text-[11px] font-medium text-slate-600 dark:text-slate-300">
+          {freeCount}/{physicalCount} ruang fisik tersedia
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {rooms.map((item) => {
+          const active = item.room.ruanganId === selectedRuanganId;
+          const conflict = item.conflicts[0];
+          const isBusy = item.status === 'Terpakai';
+          return (
+            <button
+              key={item.room.ruanganId}
+              type="button"
+              onClick={() => onSelectRoom(item.room.ruanganId, item.room.namaRuangan)}
+              className={`flex items-start justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition ${
+                active
+                  ? 'border-pintu-primary bg-white ring-1 ring-pintu-primary/30 dark:border-pintu-accent dark:bg-[#0C1E3A] dark:ring-pintu-accent/30'
+                  : isBusy
+                    ? 'border-rose-200/80 bg-rose-50/50 hover:border-rose-300 dark:border-rose-900/60 dark:bg-rose-950/20'
+                    : 'border-[#E5EAF1] bg-white hover:border-slate-300 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:hover:border-slate-600'
+              }`}
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold text-slate-900 dark:text-white">
+                  {item.room.namaRuangan}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Kapasitas {item.room.kapasitas} org
+                </p>
+                {conflict && (
+                  <p className="mt-0.5 truncate text-[10px] font-medium text-rose-700 dark:text-rose-300">
+                    Dipakai {formatRentangJamWib(conflict.jamMulai, conflict.jamSelesai)}: {conflict.judul}
+                  </p>
+                )}
+              </div>
+              <StatusLabel status={item.status} />
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+interface FormAssetAvailabilityStripProps {
+  jenisAset: 'Kendaraan' | 'Peralatan';
+  selectedAsetId: string;
+  tanggalMulai: string;
+  tanggalSelesai: string;
+  jamMulai: string;
+  jamSelesai: string;
+  onSelectAsetId: (asetId: string) => void;
+}
+
+export const FormAssetAvailabilityStrip: React.FC<FormAssetAvailabilityStripProps> = ({
+  jenisAset,
+  selectedAsetId,
+  tanggalMulai,
+  tanggalSelesai,
+  jamMulai,
+  jamSelesai,
+  onSelectAsetId,
+}) => {
+  const { snapshot } = usePintu();
+  const range: AvailabilityRange = { tanggalMulai, tanggalSelesai, jamMulai, jamSelesai };
+
+  const items = useMemo(() => {
+    if (jenisAset === 'Kendaraan') {
+      return getVehicleAvailability(snapshot, range).map((v) => ({
+        id: v.vehicle.kendaraanId,
+        name: v.vehicle.merkJenis,
+        meta: `${v.vehicle.nopol} · ${v.vehicle.kapasitas} org`,
+        status: v.status,
+        conflict: v.conflicts[0],
+      }));
+    }
+    return getEquipmentAvailability(snapshot, range).map((e) => ({
+      id: e.equipment.alatId,
+      name: e.equipment.namaAlat,
+      meta: `${e.equipment.kode} · ${e.equipment.kategori}`,
+      status: e.status,
+      conflict: e.conflicts[0],
+    }));
+  }, [jenisAset, snapshot, tanggalMulai, tanggalSelesai, jamMulai, jamSelesai]);
+
+  const selectedItem = items.find((x) => x.id === selectedAsetId);
+  const freeItems = items.filter((x) => x.status === 'Tersedia');
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-[#E5EAF1] bg-[#F3F5F9]/80 p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-slate-900 dark:text-white">
+          Cek Ketersediaan {jenisAset === 'Kendaraan' ? 'Armada' : 'Peralatan'} pada Jadwal Dipilih
+        </span>
+        <span className="font-mono-tabular text-[11px] font-medium text-slate-600 dark:text-slate-300">
+          {freeItems.length}/{items.length} unit tersedia
+        </span>
+      </div>
+
+      {selectedItem && (
+        <div
+          className={`flex items-start gap-2 rounded-lg border p-2.5 text-xs ${
+            selectedItem.status === 'Tersedia'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
+              : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
+          }`}
+        >
+          {selectedItem.status === 'Tersedia' ? (
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          ) : (
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold">
+              {selectedItem.name}: {selectedItem.status}
+            </p>
+            {selectedItem.conflict ? (
+              <p className="mt-0.5 text-[11px]">
+                Bentrok slot {formatRentangJamWib(selectedItem.conflict.jamMulai, selectedItem.conflict.jamSelesai)} oleh{' '}
+                {selectedItem.conflict.namaPemohon} ({selectedItem.conflict.status}).
+              </p>
+            ) : selectedItem.status === 'Perawatan' || selectedItem.status === 'Perbaikan' ? (
+              <p className="mt-0.5 text-[11px]">
+                Unit sedang dalam {selectedItem.status.toLowerCase()}, pilih unit lain yang berstatus Tersedia di bawah.
+              </p>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      {items.length > 0 && (
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+          {items.map((item) => {
+            const active = item.id === selectedAsetId;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectAsetId(item.id)}
+                className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition ${
+                  active
+                    ? 'border-pintu-primary bg-white ring-1 ring-pintu-primary/30 dark:border-pintu-accent dark:bg-[#0C1E3A] dark:ring-pintu-accent/30'
+                    : 'border-[#E5EAF1] bg-white hover:border-slate-300 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:hover:border-slate-600'
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-slate-900 dark:text-white">{item.name}</p>
+                  <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">{item.meta}</p>
+                </div>
+                <StatusLabel status={item.status} />
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};

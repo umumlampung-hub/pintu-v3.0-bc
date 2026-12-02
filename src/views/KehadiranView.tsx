@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Briefcase, CheckCircle2, Clock, FileSpreadsheet, Plus, UserCheck } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { PegawaiManagerSection } from '../components/PegawaiManagerSection';
@@ -20,8 +20,8 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
   const [page, setPage] = useState(1);
   const [formOpen, setFormOpen] = useState(false);
 
-  // Cuti/DL form
-  const [pegawaiId, setPegawaiId] = useState(snapshot.users[0]?.userId || '');
+  // Cuti/DL form (referensi dari Database Pegawai)
+  const [pegawaiId, setPegawaiId] = useState(snapshot.dataPegawai?.[0]?.pegawaiId || '');
   const [jenisAbsen, setJenisAbsen] = useState<'Cuti' | 'Izin' | 'Diklat' | 'Dinas Luar'>('Dinas Luar');
   const [tglMulai, setTglMulai] = useState(today);
   const [tglSelesai, setTglSelesai] = useState(today);
@@ -30,9 +30,9 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
   const [namaDokumen, setNamaDokumen] = useState('');
   const [docDataUrl, setDocDataUrl] = useState('');
 
-  // Plh/Plt form
-  const [defUnitId, setDefUnitId] = useState(snapshot.unitKerja[0]?.unitId || 'UNIT-UMUM');
-  const [plhUserId, setPlhUserId] = useState(snapshot.users[0]?.userId || '');
+  // Plh/Plt form (referensi dari Database Pegawai)
+  const [defPegawaiId, setDefPegawaiId] = useState(snapshot.dataPegawai?.[0]?.pegawaiId || '');
+  const [plhPegawaiId, setPlhPegawaiId] = useState(snapshot.dataPegawai?.[0]?.pegawaiId || '');
   const [jenisPlh, setJenisPlh] = useState<'Plh' | 'Plt'>('Plh');
   const [nomorSurat, setNomorSurat] = useState('');
   const [catatanPlh, setCatatanPlh] = useState('');
@@ -99,42 +99,43 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
     reader.readAsDataURL(file);
   };
 
-  const combinedPegawaiOptions = useMemo(() => {
-    const map = new Map<string, { id: string; nama: string; nip: string; jabatan: string; unitId: string }>();
-    for (const u of snapshot.users) {
-      map.set(u.userId, {
-        id: u.userId,
-        nama: u.nama,
-        nip: u.nip,
-        jabatan: u.jabatan,
-        unitId: u.unitId,
-      });
+  const pegawaiDbOptions = useMemo(() => {
+    return [...(snapshot.dataPegawai || [])].sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+  }, [snapshot.dataPegawai]);
+
+  useEffect(() => {
+    if (pegawaiDbOptions.length === 0) {
+      setPegawaiId('');
+      setDefPegawaiId('');
+      setPlhPegawaiId('');
+      return;
     }
-    const existingNips = new Set(snapshot.users.map((u) => String(u.nip || '').trim()).filter(Boolean));
-    for (const p of snapshot.dataPegawai || []) {
-      const cleanNip = String(p.nip || '').trim();
-      if (cleanNip && existingNips.has(cleanNip)) continue;
-      map.set(p.pegawaiId, {
-        id: p.pegawaiId,
-        nama: p.nama,
-        nip: p.nip,
-        jabatan: p.jabatan,
-        unitId: p.unitId || 'UNIT-UMUM',
-      });
+    const firstId = pegawaiDbOptions[0].pegawaiId;
+    if (!pegawaiDbOptions.some((p) => p.pegawaiId === pegawaiId)) {
+      setPegawaiId(firstId);
     }
-    return Array.from(map.values()).sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
-  }, [snapshot.users, snapshot.dataPegawai]);
+    if (!pegawaiDbOptions.some((p) => p.pegawaiId === defPegawaiId)) {
+      setDefPegawaiId(firstId);
+    }
+    if (!pegawaiDbOptions.some((p) => p.pegawaiId === plhPegawaiId)) {
+      setPlhPegawaiId(firstId);
+    }
+  }, [pegawaiDbOptions, pegawaiId, defPegawaiId, plhPegawaiId]);
 
   const handleSubmitAbsen = async (e: React.FormEvent) => {
     e.preventDefault();
-    const usr = combinedPegawaiOptions.find((u) => u.id === pegawaiId);
+    const pgw = pegawaiDbOptions.find((p) => p.pegawaiId === pegawaiId);
+    if (!pgw) {
+      notify('error', 'Data pegawai belum dipilih atau Database Pegawai masih kosong.');
+      return;
+    }
     setSubmitting(true);
     try {
       await performAction('createKetidakhadiran', {
-        pegawaiId,
-        namaPegawai: usr?.nama || 'Pegawai Kanwil',
-        nip: usr?.nip || '-',
-        unitId: usr?.unitId || 'UNIT-UMUM',
+        pegawaiId: pgw.pegawaiId,
+        namaPegawai: pgw.nama,
+        nip: pgw.nip || '-',
+        unitId: pgw.unitId || pgw.unitKerja || 'UNIT-UMUM',
         jenis: jenisAbsen,
         tanggalMulai: tglMulai,
         tanggalSelesai: tglSelesai,
@@ -147,6 +148,8 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
       setFormOpen(false);
       setLokasiTujuan('');
       setKeterangan('');
+      setNamaDokumen('');
+      setDocDataUrl('');
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal merekam ketidakhadiran.');
     } finally {
@@ -156,18 +159,22 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
 
   const handleSubmitPlh = async (e: React.FormEvent) => {
     e.preventDefault();
-    const defUnit = snapshot.unitKerja.find((u) => u.unitId === defUnitId);
-    const plhUsr = snapshot.users.find((u) => u.userId === plhUserId);
+    const defPegawai = pegawaiDbOptions.find((p) => p.pegawaiId === defPegawaiId);
+    const plhPegawai = pegawaiDbOptions.find((p) => p.pegawaiId === plhPegawaiId);
+    if (!defPegawai || !plhPegawai) {
+      notify('error', 'Pilih Jabatan/Unit Definitif dan Pejabat Pengganti dari Database Pegawai terlebih dahulu.');
+      return;
+    }
     setSubmitting(true);
     try {
       await performAction('createPlh', {
-        pejabatDefinitifId: defUnit?.unitId || defUnitId,
-        namaPejabatDefinitif: defUnit?.namaPimpinan || 'Pejabat Definitif',
-        jabatanDefinitif: defUnit?.jabatanPimpinan || 'Kepala Bidang',
-        pejabatPlhId: plhUserId,
-        namaPejabatPlh: plhUsr?.nama || 'Pejabat Pengganti',
+        pejabatDefinitifId: defPegawai.pegawaiId,
+        namaPejabatDefinitif: defPegawai.nama,
+        jabatanDefinitif: defPegawai.jabatan || defPegawai.unitKerja || 'Pejabat Definitif',
+        pejabatPlhId: plhPegawai.pegawaiId,
+        namaPejabatPlh: plhPegawai.nama,
         jenis: jenisPlh,
-        unitId: defUnitId,
+        unitId: defPegawai.unitId || defPegawai.unitKerja || 'UNIT-UMUM',
         tanggalMulai: tglMulai,
         tanggalSelesai: tglSelesai,
         nomorSurat,
@@ -179,6 +186,8 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
       setFormOpen(false);
       setNomorSurat('');
       setCatatanPlh('');
+      setNamaDokumen('');
+      setDocDataUrl('');
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal mencatat Plh/Plt.');
     } finally {
@@ -656,19 +665,47 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
       >
         {mode === 'cuti' ? (
           <form onSubmit={handleSubmitAbsen} className="space-y-3.5">
+            {pegawaiDbOptions.length === 0 && (
+              <div className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+                <p>
+                  Database Pegawai masih kosong. Silakan input atau unggah data pegawai terlebih dahulu di submenu{' '}
+                  <strong>Unggah Data Pegawai</strong>.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormOpen(false);
+                    setActiveMenu('kehadiran-pegawai');
+                  }}
+                  className="self-start rounded-md bg-amber-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
+                >
+                  Buka Unggah Data Pegawai
+                </button>
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Pegawai</label>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Pegawai (Database Pegawai)
+                </label>
                 <select
+                  required
                   value={pegawaiId}
                   onChange={(e) => setPegawaiId(e.target.value)}
-                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  disabled={pegawaiDbOptions.length === 0}
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 disabled:opacity-60 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                 >
-                  {combinedPegawaiOptions.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.nama} ({u.jabatan})
-                    </option>
-                  ))}
+                  {pegawaiDbOptions.length === 0 ? (
+                    <option value="">-- Database Pegawai masih kosong --</option>
+                  ) : (
+                    pegawaiDbOptions.map((p) => (
+                      <option key={p.pegawaiId} value={p.pegawaiId}>
+                        {p.nama}
+                        {p.jabatan ? ` — ${p.jabatan}` : ''}
+                        {p.unitKerja ? ` (${p.unitKerja})` : ''}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
               <div>
@@ -748,7 +785,7 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
               </button>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || pegawaiDbOptions.length === 0}
                 className="rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50"
               >
                 Simpan Data
@@ -757,21 +794,46 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
           </form>
         ) : (
           <form onSubmit={handleSubmitPlh} className="space-y-3.5">
-            <div className="grid grid-cols-2 gap-3">
+            {pegawaiDbOptions.length === 0 && (
+              <div className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+                <p>
+                  Database Pegawai masih kosong. Silakan input atau unggah data pegawai terlebih dahulu di submenu{' '}
+                  <strong>Unggah Data Pegawai</strong>.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormOpen(false);
+                    setActiveMenu('kehadiran-pegawai');
+                  }}
+                  className="self-start rounded-md bg-amber-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
+                >
+                  Buka Unggah Data Pegawai
+                </button>
+              </div>
+            )}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Jabatan / Unit Definitif
+                  Jabatan / Unit Definitif (Database Pegawai)
                 </label>
                 <select
-                  value={defUnitId}
-                  onChange={(e) => setDefUnitId(e.target.value)}
-                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  required
+                  value={defPegawaiId}
+                  onChange={(e) => setDefPegawaiId(e.target.value)}
+                  disabled={pegawaiDbOptions.length === 0}
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 disabled:opacity-60 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                 >
-                  {snapshot.unitKerja.map((u) => (
-                    <option key={u.unitId} value={u.unitId}>
-                      {u.jabatanPimpinan} ({u.namaPimpinan})
-                    </option>
-                  ))}
+                  {pegawaiDbOptions.length === 0 ? (
+                    <option value="">-- Database Pegawai masih kosong --</option>
+                  ) : (
+                    pegawaiDbOptions.map((p) => (
+                      <option key={p.pegawaiId} value={p.pegawaiId}>
+                        {p.jabatan || p.unitKerja || 'Pegawai'}
+                        {p.unitKerja ? ` · ${p.unitKerja}` : ''} ({p.nama})
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
               <div>
@@ -790,18 +852,26 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Pejabat Pengganti yang Ditunjuk
+                Pejabat Pengganti yang Ditunjuk (Database Pegawai)
               </label>
               <select
-                value={plhUserId}
-                onChange={(e) => setPlhUserId(e.target.value)}
-                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                required
+                value={plhPegawaiId}
+                onChange={(e) => setPlhPegawaiId(e.target.value)}
+                disabled={pegawaiDbOptions.length === 0}
+                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 disabled:opacity-60 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               >
-                {snapshot.users.map((u) => (
-                  <option key={u.userId} value={u.userId}>
-                    {u.nama} — {u.jabatan}
-                  </option>
-                ))}
+                {pegawaiDbOptions.length === 0 ? (
+                  <option value="">-- Database Pegawai masih kosong --</option>
+                ) : (
+                  pegawaiDbOptions.map((p) => (
+                    <option key={p.pegawaiId} value={p.pegawaiId}>
+                      {p.nama}
+                      {p.jabatan ? ` — ${p.jabatan}` : ''}
+                      {p.unitKerja ? ` (${p.unitKerja})` : ''}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -872,7 +942,7 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
               </button>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || pegawaiDbOptions.length === 0}
                 className="rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50"
               >
                 Simpan Penunjukan

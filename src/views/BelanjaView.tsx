@@ -1968,16 +1968,6 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
           )}
           {canManageCurrentMode && mode !== 'ringkasan' && (
             <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
-              {mode === 'rencana' && (
-                <button
-                  type="button"
-                  onClick={handleOpenPokModal}
-                  className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-pintu-primary/30 bg-white px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-pintu-ink hover:bg-slate-50 sm:min-h-0 sm:flex-initial dark:border-pintu-accent/40 dark:bg-[#091830] dark:text-pintu-accent-dark dark:hover:bg-slate-800"
-                >
-                  <Upload className="h-3.5 w-3.5 shrink-0" />
-                  Unggah POK
-                </button>
-              )}
               <button
                 type="button"
                 onClick={handleOpenForm}

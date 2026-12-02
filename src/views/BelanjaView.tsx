@@ -2044,6 +2044,11 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       {mode === 'ringkasan' ? (
         <MonthlyRealisasiSummary
           report={monthlyBudgetReport}
+          rencanaBelanja={snapshot.rencanaBelanja}
+          realisasiBelanja={snapshot.realisasiBelanja}
+          paguBelanja={paguBelanjaList}
+          revisiBelanja={revisiList}
+          paguDokumen={paguDokumenList}
           tahun={activeBudgetYear}
           availableYears={availableYears}
           onChangeTahun={(yr) => {

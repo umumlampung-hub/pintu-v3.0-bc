@@ -60,7 +60,34 @@ const PANGKAT_GOL_OPTIONS = [
 
 const PENDIDIKAN_OPTIONS = ['SMA / SMK', 'D-I', 'D-III', 'D-IV / S1', 'S1 Akuntansi', 'S1 Ekonomi', 'S1 Hukum', 'S1 Manajemen', 'S2', 'S3'];
 
-const ESELON_OPTIONS = ['Non-Eselon', 'JFT / Fungsional', 'Eselon IV', 'Eselon III', 'Eselon II', 'Eselon I'];
+const ESELON_OPTIONS = ['Eselon II', 'Eselon III', 'Eselon IV', 'JFT / Fungsional', 'Non-Eselon', 'Eselon I'];
+
+function getEselonRank(rawEselon?: string): number {
+  const val = String(rawEselon || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+
+  if (!val || val === '-' || val.includes('non-eselon') || val.includes('non eselon') || val.includes('noneselon') || val.includes('pelaksana')) {
+    return 5;
+  }
+  if (val.includes('jft') || val.includes('fungsional') || /^jf(\b|[\s/-])/.test(val)) {
+    return 4;
+  }
+  if (/\beselon\s*(iv|4)\b/.test(val) || /^iv([./\s-]?[ab])?$/.test(val) || val.includes('eselon iv') || val.includes('eselon 4')) {
+    return 3;
+  }
+  if (/\beselon\s*(iii|3)\b/.test(val) || /^iii([./\s-]?[ab])?$/.test(val) || val.includes('eselon iii') || val.includes('eselon 3')) {
+    return 2;
+  }
+  if (/\beselon\s*(ii|2)\b/.test(val) || /^ii([./\s-]?[ab])?$/.test(val) || val.includes('eselon ii') || val.includes('eselon 2')) {
+    return 1;
+  }
+  if (/\beselon\s*(i|1)\b/.test(val) || /^i([./\s-]?[ab])?$/.test(val) || val.includes('eselon i') || val.includes('eselon 1')) {
+    return 0;
+  }
+  return 6;
+}
 
 function createEmptyDraft(defaultUnitId: string): ManualPegawaiDraft {
   return {
@@ -127,7 +154,11 @@ export const PegawaiManagerSection: React.FC = () => {
   const filteredPegawai = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return [...pegawaiList]
-      .sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
+      .sort((a, b) => {
+        const rankDiff = getEselonRank(a.eselon) - getEselonRank(b.eselon);
+        if (rankDiff !== 0) return rankDiff;
+        return a.nama.localeCompare(b.nama, 'id');
+      })
       .filter((p) => {
         if (unitFilter !== 'ALL' && p.unitId !== unitFilter && p.unitKerja !== unitFilter) {
           return false;

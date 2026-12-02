@@ -1387,7 +1387,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       : mode === 'rencana'
         ? 'Daftar rencana belanja bulanan per Unit Kerja Pimpinan Tingkat 2'
         : mode === 'revisi'
-          ? 'Perekaman Pagu Awal dan Revisi Pagu melalui unggah PDF FA Detail 16 serta riwayat revisi anggaran (+/-) per Unit Kerja Pimpinan Tingkat 2'
+          ? 'Perekaman Pagu Awal dan Revisi Pagu via PDF FA Detail 16, pemilihan Pagu Default, serta daftar pagu belanja per Unit Kerja'
           : 'Riwayat transaksi pencairan realisasi belanja per Unit Kerja Pimpinan Tingkat 2';
 
   const actionButtonLabel =
@@ -1413,9 +1413,9 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative min-w-[220px] flex-1 sm:flex-initial">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center">
+            <div className="relative w-full min-w-0 sm:w-[240px]">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400 md:left-2.5 md:h-3.5 md:w-3.5" />
               <input
                 type="text"
                 value={paguListSearch}
@@ -1424,11 +1424,11 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                   setPaguListPage(1);
                 }}
                 placeholder="Cari akun, uraian, atau unit..."
-                className="w-full rounded-lg border border-[#E5EAF1] bg-[#FAFBFD] py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-[#FAFBFD] py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-pintu-primary focus:outline-none md:min-h-[36px] md:py-1.5 md:pl-8 md:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               />
             </div>
-            <div className="rounded-lg border border-[#E5EAF1] bg-[#FAFBFD] px-3 py-1.5 text-right dark:border-[#1E3557] dark:bg-[#091830]">
-              <p className="text-[10px] text-slate-500 dark:text-slate-400">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-[#E5EAF1] bg-[#FAFBFD] px-3 py-2 sm:block sm:py-1.5 sm:text-right dark:border-[#1E3557] dark:bg-[#091830]">
+              <p className="text-[11px] text-slate-500 sm:text-[10px] dark:text-slate-400">
                 Total Pagu ({filteredDaftarPagu.length} item)
               </p>
               <p className="font-mono-tabular text-xs font-bold text-pintu-ink dark:text-pintu-accent-dark">
@@ -1452,17 +1452,24 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                   key={item.key}
                   className="rounded-xl border border-[#E5EAF1] bg-[#FAFBFD] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]"
                 >
-                  <div className="mb-2">
-                    <p className="mb-1 text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                      Unit Kerja
-                    </p>
+                  <div className="mb-2.5">
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        Unit Kerja
+                      </p>
+                      {isSaving && (
+                        <span className="text-[11px] font-medium text-pintu-ink dark:text-pintu-accent-dark">
+                          Menyimpan...
+                        </span>
+                      )}
+                    </div>
                     {canEditRencanaUnit ? (
                       <select
                         value={item.unitId}
                         disabled={isSaving}
                         onChange={(e) => void handleChangeDaftarPaguUnit(item, e.target.value)}
                         aria-label={`Ubah unit kerja ${item.akunBelanja}`}
-                        className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 disabled:opacity-60 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                        className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm font-medium text-slate-900 disabled:opacity-60 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
                       >
                         {unit2List.map((u) => (
                           <option key={u.unitId} value={u.unitId}>
@@ -1708,7 +1715,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               <button
                 type="button"
                 onClick={handleOpenForm}
-                className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-2 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-0 sm:flex-initial"
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-0 sm:flex-initial"
               >
                 <Plus className="h-4 w-4 shrink-0 text-pintu-accent" />
                 {actionButtonLabel}
@@ -1730,8 +1737,9 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               onChange={(e) => {
                 setUnitFilter(e.target.value);
                 setPage(1);
+                setPaguListPage(1);
               }}
-              className="col-span-2 min-h-[40px] w-full min-w-0 truncate rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 sm:col-span-1 sm:min-h-0 sm:w-auto sm:max-w-[260px] dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              className="col-span-2 min-h-[44px] w-full min-w-0 truncate rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:col-span-1 sm:min-h-[36px] sm:w-auto sm:max-w-[260px] sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
             >
               <option value="ALL">Semua Unit Kerja Tingkat 2</option>
               {unit2List.map((u) => (
@@ -1748,7 +1756,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                 setBulanFilter(v === 'ALL' ? 'ALL' : Number(v));
                 setPage(1);
               }}
-              className="min-h-[40px] w-full min-w-0 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs font-medium text-slate-900 sm:min-h-0 sm:w-auto dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              className="min-h-[44px] w-full min-w-0 rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm font-medium text-slate-900 sm:min-h-[36px] sm:w-auto sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
             >
               <option value="ALL">Semua Bulan</option>
               {BULAN_NAMES.map((namaBln, idx) => (
@@ -1763,8 +1771,9 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               onChange={(e) => {
                 setSelectedBudgetYear(Number(e.target.value));
                 setPage(1);
+                setPaguListPage(1);
               }}
-              className="font-mono-tabular min-h-[40px] w-full min-w-0 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs font-medium text-slate-900 sm:min-h-0 sm:w-auto dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              className="font-mono-tabular min-h-[44px] w-full min-w-0 rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm font-medium text-slate-900 sm:min-h-[36px] sm:w-auto sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
             >
               {availableYears.map((yr) => (
                 <option key={yr} value={yr}>
@@ -1958,26 +1967,26 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               onSubmit={handleSubmitFaDetail16}
               className="space-y-4 rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]"
             >
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#E5EAF1] pb-3 dark:border-[#1E3557]">
-                <div className="flex items-start gap-2.5">
+              <div className="flex flex-col gap-2 border-b border-[#E5EAF1] pb-3 sm:flex-row sm:items-start sm:justify-between dark:border-[#1E3557]">
+                <div className="flex min-w-0 items-start gap-2.5">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/20 dark:text-pintu-accent-dark">
                     <FileText className="h-4 w-4" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                       Form Perekaman Pagu Awal &amp; Revisi Pagu (Unggah PDF FA Detail 16)
                     </h2>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
                       Lengkapi metadata dokumen SP DIPA dan unggah PDF Laporan Ketersediaan Dana Detail (FA Detail 16 Segmen SAKTI).
                     </p>
                   </div>
                 </div>
-                <span className="font-mono-tabular rounded-md bg-[#F3F5F9] px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:bg-[#091830] dark:text-slate-200">
+                <span className="font-mono-tabular self-start rounded-md bg-[#F3F5F9] px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-slate-700 dark:bg-[#091830] dark:text-slate-200">
                   Periode: {formatBulanNama(faBulan)} {faTahun} (TW {TRIWULAN_ROMAN[faDerivedTriwulan]})
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Tahun <span className="text-rose-500">*</span>
@@ -1993,7 +2002,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                       setFaTahun(yr);
                       if (faFileBuffer) void reparseFaDetail16File({ tahun: yr });
                     }}
-                    className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                    className="font-mono-tabular min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 md:min-h-[38px] md:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                   />
                 </div>
 
@@ -2005,7 +2014,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                     required
                     value={faBulan}
                     onChange={(e) => setFaBulan(Number(e.target.value))}
-                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                    className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 md:min-h-[38px] md:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                   >
                     {BULAN_NAMES.map((namaBln, idx) => (
                       <option key={namaBln} value={idx + 1}>
@@ -2024,40 +2033,19 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                     required
                     value={faTanggal}
                     onChange={(e) => setFaTanggal(e.target.value)}
-                    className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                    className="font-mono-tabular min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 md:min-h-[38px] md:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                   />
                 </div>
 
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Unit Kerja Default
-                  </label>
-                  <select
-                    value={faDefaultUnitId}
-                    onChange={(e) => {
-                      const nextUnit = e.target.value;
-                      setFaDefaultUnitId(nextUnit);
-                      if (faFileBuffer) void reparseFaDetail16File({ defaultUnitId: nextUnit });
-                    }}
-                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-                  >
-                    {unit2List.map((u) => (
-                      <option key={u.unitId} value={u.unitId}>
-                        {u.kodeUnit} — {u.namaUnit}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Jenis Data yang Diunggah <span className="text-rose-500">*</span>
+                    Jenis Data <span className="text-rose-500">*</span>
                   </label>
                   <select
                     required
                     value={faJenisData}
                     onChange={(e) => handleFaJenisDataChange(e.target.value as 'Pagu Awal' | 'Revisi')}
-                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs font-semibold text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                    className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm font-semibold text-slate-900 md:min-h-[38px] md:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                   >
                     <option value="Pagu Awal">Pagu Awal</option>
                     <option value="Revisi">Revisi</option>
@@ -2076,7 +2064,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                     value={isFaRevisiFieldsActive ? faRevisiKe : ''}
                     placeholder={isFaRevisiFieldsActive ? 'Contoh: 1' : 'Hanya aktif untuk Revisi'}
                     onChange={(e) => setFaRevisiKe(Math.max(1, Number(e.target.value) || 1))}
-                    className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:disabled:bg-[#091830]/50 dark:disabled:text-slate-500"
+                    className="font-mono-tabular min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 md:min-h-[38px] md:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:disabled:bg-[#091830]/50 dark:disabled:text-slate-500"
                   />
                   {!isFaRevisiFieldsActive && (
                     <p className="mt-1 text-[10px] text-slate-400 dark:text-slate-500">
@@ -2094,7 +2082,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                     required={isFaRevisiFieldsActive}
                     value={isFaRevisiFieldsActive ? faJenisRevisi : ''}
                     onChange={(e) => setFaJenisRevisi(e.target.value as FaJenisRevisi)}
-                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:disabled:bg-[#091830]/50 dark:disabled:text-slate-500"
+                    className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 md:min-h-[38px] md:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:disabled:bg-[#091830]/50 dark:disabled:text-slate-500"
                   >
                     {!isFaRevisiFieldsActive && <option value="">-- Aktif untuk Revisi --</option>}
                     <option value="Revisi DIPA">Revisi DIPA</option>
@@ -2110,7 +2098,28 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                   )}
                 </div>
 
-                <div>
+                <div className="col-span-2 lg:col-span-1">
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Unit Kerja Default
+                  </label>
+                  <select
+                    value={faDefaultUnitId}
+                    onChange={(e) => {
+                      const nextUnit = e.target.value;
+                      setFaDefaultUnitId(nextUnit);
+                      if (faFileBuffer) void reparseFaDetail16File({ defaultUnitId: nextUnit });
+                    }}
+                    className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 md:min-h-[38px] md:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  >
+                    {unit2List.map((u) => (
+                      <option key={u.unitId} value={u.unitId}>
+                        {u.kodeUnit} — {u.namaUnit}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="col-span-2 lg:col-span-1">
                   <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Nomor SP DIPA <span className="text-rose-500">*</span>
                   </label>
@@ -2120,13 +2129,13 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                     value={faNomorSpDipa}
                     onChange={(e) => setFaNomorSpDipa(e.target.value)}
                     placeholder="Contoh: SP DIPA-015.08.2.527012/2026"
-                    className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                    className="font-mono-tabular min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 md:min-h-[38px] md:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                   />
                 </div>
               </div>
 
               {isFaRevisiFieldsActive && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 py-2.5 text-[11px] dark:border-[#1E3557] dark:bg-[#091830]">
+                <div className="flex flex-col items-stretch justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 py-2.5 text-[11px] sm:flex-row sm:items-center dark:border-[#1E3557] dark:bg-[#091830]">
                   <span className="font-medium text-slate-700 dark:text-slate-300">
                     Metode Hitung Selisih FA Detail 16:
                   </span>
@@ -2138,7 +2147,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                       setFaRevisiInterpretMode(nextInterpret);
                       if (faFileBuffer) void reparseFaDetail16File({ revisiInterpretMode: nextInterpret });
                     }}
-                    className="rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                    className="min-h-[44px] w-full min-w-0 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:w-auto sm:py-1 sm:text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
                   >
                     <option value="compare-pagu">
                       Bandingkan Pagu PDF FA Detail 16 vs Pagu Eksisting (Hitung Selisih + / − Otomatis)
@@ -2151,18 +2160,18 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               )}
 
               <div className="flex flex-col gap-3 rounded-xl border border-dashed border-[#CBD5E1] bg-[#FAFBFD] p-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#2A4A77] dark:bg-[#091830]">
-                <div className="space-y-1">
+                <div className="min-w-0 w-full space-y-1.5">
                   <p className="text-xs font-semibold text-slate-900 dark:text-white">
                     Unggah PDF FA Detail 16 (.pdf)
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
                     {faJenisData === 'Pagu Awal'
                       ? 'Membaca seluruh akun 6 digit (5xxxxx) beserta hierarki output/komponen pada PDF FA Detail 16 sebagai baseline Pagu Awal.'
                       : 'Membandingkan pagu terbaru pada PDF FA Detail 16 terhadap pagu yang tersimpan di sistem untuk mencatat selisih penambahan (+) atau pengurangan (−).'}
                   </p>
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-pintu-primary px-3.5 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary">
-                      <Upload className="h-3.5 w-3.5 text-pintu-accent" />
+                  <div className="flex flex-col items-stretch gap-2 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
+                    <label className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-[38px]">
+                      <Upload className="h-4 w-4 shrink-0 text-pintu-accent sm:h-3.5 sm:w-3.5" />
                       {faParsing ? 'Membaca PDF...' : faFileName ? 'Ganti PDF FA Detail 16' : 'Pilih PDF FA Detail 16'}
                       <input
                         type="file"
@@ -2175,16 +2184,16 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                       />
                     </label>
                     {faFileName && (
-                      <span className="inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 ring-1 ring-[#E5EAF1] dark:bg-[#0C1E3A] dark:text-slate-200 dark:ring-[#1E3557]">
-                        <FileText className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
-                        {faFileName}
+                      <span className="inline-flex min-h-[38px] max-w-full items-center gap-1.5 rounded-md bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 ring-1 ring-[#E5EAF1] dark:bg-[#0C1E3A] dark:text-slate-200 dark:ring-[#1E3557]">
+                        <FileText className="h-3.5 w-3.5 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                        <span className="truncate">{faFileName}</span>
                       </span>
                     )}
                     {faFileName && (
                       <button
                         type="button"
                         onClick={handleResetFaForm}
-                        className="rounded-md px-2 py-1 text-[11px] font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                        className="inline-flex min-h-[40px] items-center justify-center rounded-lg border border-[#E5EAF1] px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 sm:min-h-0 sm:border-0 sm:px-2 sm:py-1 sm:text-[11px] dark:border-[#1E3557] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
                       >
                         Bersihkan File
                       </button>
@@ -2202,7 +2211,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
 
               {faParseResult && (
                 <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 py-2.5 text-[11px] dark:border-[#1E3557] dark:bg-[#091830]">
+                  <div className="flex flex-col gap-2.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 py-2.5 text-[11px] lg:flex-row lg:items-center lg:justify-between dark:border-[#1E3557] dark:bg-[#091830]">
                     <div className="flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-300">
                       <span className="font-semibold text-slate-800 dark:text-white">
                         {faParseResult.sheetName}:
@@ -2215,13 +2224,13 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                       <button
                         type="button"
                         onClick={handleApplyDefaultUnitToAllFaRows}
-                        className="rounded border border-[#E5EAF1] bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                        className="inline-flex min-h-[38px] items-center rounded-md border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-0 sm:px-2 sm:py-0.5 sm:text-[10px] dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
                       >
                         Terapkan Unit Default ke Semua
                       </button>
                     </div>
 
-                    <div className="font-mono-tabular flex flex-wrap items-center gap-3">
+                    <div className="font-mono-tabular flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         {faSummaryStats.selectedCount} / {faSummaryStats.validCount} siap direkam
@@ -2250,7 +2259,130 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                     </div>
                   </div>
 
-                  <div className="max-h-72 overflow-auto rounded-xl border border-[#E5EAF1] dark:border-[#1E3557]">
+                  {/* Preview FA Detail 16 — Mobile Card View */}
+                  <div className="space-y-2.5 md:hidden">
+                    {faRows.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-[#DFE4EC] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                        Tidak ada baris akun belanja (5xxxxx) yang ditemukan pada PDF FA Detail 16 ini.
+                      </div>
+                    ) : (
+                      <>
+                        <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-[#FAFBFD] px-3 py-2 text-xs font-semibold text-slate-700 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200">
+                          <span>Pilih Semua Baris Valid ({faSummaryStats.validCount})</span>
+                          <input
+                            type="checkbox"
+                            aria-label="Pilih semua baris valid FA Detail 16"
+                            checked={
+                              faSummaryStats.validCount > 0 &&
+                              faSummaryStats.selectedCount === faSummaryStats.validCount
+                            }
+                            onChange={(e) => handleToggleAllFaValid(e.target.checked)}
+                            className="h-5 w-5 accent-pintu-primary"
+                          />
+                        </label>
+                        <div className="max-h-[420px] space-y-2.5 overflow-y-auto pr-0.5">
+                          {faRows.map((row) => (
+                            <div
+                              key={row.rowNumber}
+                              className={`rounded-xl border p-3 ${
+                                row.valid
+                                  ? 'border-[#E5EAF1] bg-[#FAFBFD] dark:border-[#1E3557] dark:bg-[#091830]'
+                                  : 'border-[#E5EAF1] bg-slate-50/80 opacity-65 dark:border-[#1E3557] dark:bg-[#091830]/50'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                                    Jenis {row.jenisBelanja}
+                                  </p>
+                                  <p className="mt-0.5 text-xs font-semibold text-slate-900 dark:text-white">
+                                    {row.akunBelanja}
+                                  </p>
+                                </div>
+                                <label className="flex min-h-[40px] min-w-[40px] cursor-pointer items-center justify-center rounded-lg border border-[#E5EAF1] bg-white dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Pilih baris ${row.akunBelanja}`}
+                                    disabled={!row.valid}
+                                    checked={row.selected}
+                                    onChange={() => handleToggleFaRow(row.rowNumber)}
+                                    className="h-5 w-5 accent-pintu-primary"
+                                  />
+                                </label>
+                              </div>
+
+                              <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                                {row.uraian}
+                              </p>
+
+                              <div className="mt-2.5">
+                                <select
+                                  aria-label={`Unit kerja baris ${row.rowNumber}`}
+                                  value={row.unitId}
+                                  onChange={(e) => handleChangeFaRowUnit(row.rowNumber, e.target.value)}
+                                  className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-sm font-medium text-slate-800 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200"
+                                >
+                                  {unit2List.map((u) => (
+                                    <option key={u.unitId} value={u.unitId}>
+                                      {u.kodeUnit} — {u.namaUnit}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              {faJenisData === 'Pagu Awal' ? (
+                                <div className="mt-2.5 flex items-center justify-between border-t border-[#E5EAF1] pt-2 dark:border-[#1E3557]">
+                                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                    Pagu Awal
+                                  </span>
+                                  <span className="font-mono-tabular text-xs font-bold text-slate-900 dark:text-white">
+                                    {formatRupiah(row.paguAwal)}
+                                  </span>
+                                </div>
+                              ) : (
+                                <div className="mt-2.5 grid grid-cols-3 gap-2 border-t border-[#E5EAF1] pt-2 text-[11px] dark:border-[#1E3557]">
+                                  <div>
+                                    <p className="text-[10px] text-slate-500 dark:text-slate-400">Sblm</p>
+                                    <p className="font-mono-tabular font-medium text-slate-700 dark:text-slate-300">
+                                      {formatRupiah(row.paguAwal)}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <p className="text-[10px] text-slate-500 dark:text-slate-400">FA 16</p>
+                                    <p className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
+                                      {formatRupiah(row.paguRevisi)}
+                                    </p>
+                                  </div>
+                                  <div className="text-right">
+                                    <p className="text-[10px] text-slate-500 dark:text-slate-400">Selisih</p>
+                                    <p
+                                      className={`font-mono-tabular font-bold ${
+                                        !row.valid
+                                          ? 'text-slate-400'
+                                          : row.jenisRevisi === 'Pengurangan'
+                                            ? 'text-amber-700 dark:text-amber-300'
+                                            : 'text-emerald-700 dark:text-emerald-400'
+                                      }`}
+                                    >
+                                      {row.valid
+                                        ? `${row.jenisRevisi === 'Pengurangan' ? '−' : '+'}${formatRupiah(row.nominalRevisi)}`
+                                        : 'Rp 0'}
+                                    </p>
+                                  </div>
+                                </div>
+                              )}
+                              <p className="mt-1.5 text-[10px] text-slate-500 dark:text-slate-400">
+                                {row.statusNote}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Preview FA Detail 16 — Desktop Table View */}
+                  <div className="hidden max-h-72 overflow-auto rounded-xl border border-[#E5EAF1] md:block dark:border-[#1E3557]">
                     <table className="w-full text-left text-[11px]">
                       <thead className="sticky top-0 bg-[#F3F5F9] text-slate-600 dark:bg-[#091830] dark:text-slate-300">
                         <tr>
@@ -2374,9 +2506,9 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                 <button
                   type="submit"
                   disabled={faSubmitting || faParsing || faSummaryStats.selectedCount === 0}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-[38px] sm:w-auto"
                 >
-                  <Upload className="h-3.5 w-3.5 text-pintu-accent" />
+                  <Upload className="h-4 w-4 shrink-0 text-pintu-accent sm:h-3.5 sm:w-3.5" />
                   {faSubmitting
                     ? 'Menyimpan...'
                     : faJenisData === 'Pagu Awal'
@@ -2402,7 +2534,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                   type="button"
                   onClick={() => void handleSaveDefaultPagu()}
                   disabled={savingDefaultPagu || !selectedDefaultDocId}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-pintu-primary px-4 py-1.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:cursor-not-allowed disabled:opacity-45"
+                  className="hidden min-h-[36px] items-center gap-1.5 rounded-lg bg-pintu-primary px-4 py-1.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:cursor-not-allowed disabled:opacity-45 sm:inline-flex"
                 >
                   <Save className="h-3.5 w-3.5 text-pintu-accent" />
                   {savingDefaultPagu ? 'Menyimpan...' : 'Simpan'}
@@ -2432,20 +2564,20 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="font-mono-tabular text-xs font-bold text-slate-900 dark:text-white">
-                            {doc.tahun} · {formatTanggalIndo(doc.tanggal)}
+                            TA {doc.tahun} · {formatTanggalIndo(doc.tanggal)}
                           </p>
-                          <p className="font-mono-tabular mt-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                          <p className="font-mono-tabular mt-0.5 text-[11px] font-medium break-words text-slate-600 dark:text-slate-300">
                             {doc.nomorDokumen || '-'}
                           </p>
                         </div>
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200">
+                        <label className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200">
                           <input
                             type="checkbox"
                             aria-label={`Pilih default ${doc.nomorDokumen}`}
                             disabled={!canManageKeuangan}
                             checked={isChecked}
                             onChange={() => handleToggleDefaultPaguDoc(doc.dokumenId)}
-                            className="h-4 w-4 accent-pintu-primary"
+                            className="h-5 w-5 accent-pintu-primary"
                           />
                           Default
                         </label>
@@ -2493,8 +2625,8 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                         </div>
                         <div className="flex items-center gap-2">
                           {isSavedActive && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-                              <CheckCircle2 className="h-3 w-3" />
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
                               Aktif
                             </span>
                           )}
@@ -2502,9 +2634,9 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                             <button
                               type="button"
                               onClick={() => void handleDeletePaguHistoryDoc(doc)}
-                              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-800/60 dark:text-rose-300 dark:hover:bg-rose-950/40"
+                              className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-rose-200 px-3 py-1.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-800/60 dark:text-rose-300 dark:hover:bg-rose-950/40"
                             >
-                              <Trash2 className="h-3 w-3" />
+                              <Trash2 className="h-3.5 w-3.5" />
                               Hapus
                             </button>
                           )}
@@ -2642,7 +2774,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               </table>
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5EAF1] pt-3 text-[11px] text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+            <div className="mt-3 flex flex-col gap-2.5 border-t border-[#E5EAF1] pt-3 text-[11px] text-slate-500 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between dark:border-[#1E3557] dark:text-slate-400">
               <span>
                 {!selectedDefaultDocId
                   ? 'Pilih dan beri tanda centang pada kolom Default untuk mengaktifkan tombol Simpan.'
@@ -2655,9 +2787,9 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                   type="button"
                   onClick={() => void handleSaveDefaultPagu()}
                   disabled={savingDefaultPagu || !selectedDefaultDocId}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-pintu-primary px-3.5 py-1.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:cursor-not-allowed disabled:opacity-45"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[34px] sm:w-auto sm:px-3.5 sm:py-1.5"
                 >
-                  <Save className="h-3.5 w-3.5 text-pintu-accent" />
+                  <Save className="h-4 w-4 text-pintu-accent sm:h-3.5 sm:w-3.5" />
                   {savingDefaultPagu ? 'Menyimpan...' : 'Simpan'}
                 </button>
               )}

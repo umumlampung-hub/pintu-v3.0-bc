@@ -79,12 +79,12 @@ export const PaginationControls: React.FC<{
       <span className="tabular-nums">
         Halaman {page} dari {totalPages} · Total {totalItems} data (10 per halaman)
       </span>
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2 sm:gap-1.5">
         <button
           type="button"
           disabled={page <= 1}
           onClick={() => onPageChange(page - 1)}
-          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200"
+          className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 sm:h-8 sm:min-h-0 sm:px-2.5 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200"
         >
           <ChevronLeft className="h-3.5 w-3.5" />
           Sebelumnya
@@ -93,7 +93,7 @@ export const PaginationControls: React.FC<{
           type="button"
           disabled={page >= totalPages}
           onClick={() => onPageChange(page + 1)}
-          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200"
+          className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 sm:h-8 sm:min-h-0 sm:px-2.5 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200"
         >
           Berikutnya
           <ChevronRight className="h-3.5 w-3.5" />

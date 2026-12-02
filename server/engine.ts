@@ -1786,7 +1786,7 @@ export class PintuEngine {
           }
         }
         for (const rls of this.state.snapshot.realisasiBelanja) {
-          if (rencanaSet.has(rls.rencanaId) || paguSet.has(rls.rencanaId)) {
+          if (rencanaSet.has(rls.rencanaId) || paguSet.has(rls.rencanaId) || revisiSet.has(rls.rencanaId)) {
             rls.unitId = nextUnitId;
           }
         }
@@ -1817,7 +1817,8 @@ export class PintuEngine {
         const refId = String(payload.rencanaId || '');
         const refRencana = this.state.snapshot.rencanaBelanja.find((r) => r.rencanaId === refId);
         const refPagu = (this.state.snapshot.paguBelanja || []).find((p) => p.paguId === refId);
-        const refSource = refRencana || refPagu;
+        const refRevisi = (this.state.snapshot.revisiBelanja || []).find((rev) => rev.revisiId === refId);
+        const refSource = refRencana || refPagu || refRevisi;
         const akunBelanja = String(payload.akunBelanja || refSource?.akunBelanja || '');
         const inferredJenis = /^5[123]/.test(akunBelanja) ? akunBelanja.slice(0, 2) : '52';
         const jenisBelanja = String(payload.jenisBelanja || refSource?.jenisBelanja || inferredJenis);
@@ -2207,8 +2208,11 @@ export class PintuEngine {
         }
 
         // importMode === 'revisi'
+        if (!Array.isArray(this.state.snapshot.revisiBelanja)) {
+          this.state.snapshot.revisiBelanja = [];
+        }
         if (sourceType === 'fa-detail-16') {
-          const createdPaguItems: PaguBelanjaItem[] = [];
+          const createdRevisiItems: RevisiBelanja[] = [];
           let netNominal = 0;
 
           for (let i = 0; i < rawItems.length; i++) {
@@ -2220,7 +2224,7 @@ export class PintuEngine {
               0,
               Math.round(Number(hasExplicitPagu ? (row.pagu ?? row.paguRevisi) : row.nominalRevisi) || 0),
             );
-            const infoDelta = Math.round(Number(row.nominalRevisi) || 0);
+            const infoDelta = Math.max(0, Math.round(Number(row.nominalRevisi) || 0));
             if (!akunStr || !uraianStr || (paguVal <= 0 && infoDelta <= 0)) continue;
 
             const inferredJenis = /^5[123]/.test(akunStr) ? akunStr.slice(0, 2) : '52';
@@ -2228,22 +2232,38 @@ export class PintuEngine {
             const rowUnitId = String(row.unitId || payload.defaultUnitId || 'UNIT-UMUM');
             const infoJenisRev: 'Penambahan' | 'Pengurangan' =
               row.jenisRevisi === 'Pengurangan' ? 'Pengurangan' : 'Penambahan';
+            const rowRevKeRaw = Number(row.revisiKe);
+            const rowRevisiKe =
+              Number.isFinite(rowRevKeRaw) && rowRevKeRaw > 0 ? Math.round(rowRevKeRaw) : revisiKe;
+            const rowKategoriRevisi = row.kategoriRevisi
+              ? String(row.kategoriRevisi).trim()
+              : kategoriRevisi;
+            const ketStr = String(
+              row.keterangan ||
+                `${rowKategoriRevisi || 'Revisi Pagu'}${rowRevisiKe ? ` Ke-${rowRevisiKe}` : ''} · ${uraianStr}`,
+            ).trim();
 
-            createdPaguItems.push({
-              paguId: `PAGU-${ts}-${i}`,
+            createdRevisiItems.push({
+              revisiId: `REV-FA-${ts}-${i}`,
               tahun,
               triwulan,
               ...(bulan ? { bulan } : {}),
+              tanggalRevisi: tanggalDokumen || tanggalRevisi,
               unitId: rowUnitId,
               jenisBelanja,
               akunBelanja: akunStr,
               uraian: uraianStr,
+              jenisRevisi: infoJenisRev,
+              nominalRevisi: infoDelta,
               pagu: paguVal,
-              ...(tanggalDokumen ? { tanggalDokumen } : {}),
+              ...(rowRevisiKe ? { revisiKe: rowRevisiKe } : {}),
+              ...(rowKategoriRevisi ? { kategoriRevisi: rowKategoriRevisi } : {}),
               ...(nomorDokumen ? { nomorDokumen } : {}),
               batchId: dokumenId,
               sourceType: 'fa-detail-16',
-              updatedAt: nowIso,
+              keterangan: ketStr,
+              createdBy: user.userId,
+              createdAt: nowIso,
             });
             insertedCount++;
             totalNominal += paguVal;
@@ -2252,11 +2272,11 @@ export class PintuEngine {
 
           if (insertedCount === 0) {
             throw new Error(
-              'Tidak ada baris FA Detail 16 revisi yang valid untuk disimpan ke Daftar Pagu Belanja.',
+              'Tidak ada baris FA Detail 16 revisi yang valid untuk disimpan ke RevisiBelanja.',
             );
           }
 
-          this.state.snapshot.paguBelanja.unshift(...createdPaguItems.reverse());
+          this.state.snapshot.revisiBelanja.unshift(...createdRevisiItems.reverse());
           const paguTotalDokumen = Math.round(Number(payload.paguTotalDokumen) || totalNominal);
           const resolvedNet =
             payload.netRevisiDokumen !== undefined
@@ -2282,10 +2302,10 @@ export class PintuEngine {
           const revTag = `${revisiKe ? ` Rev ke-${revisiKe}` : ''}${kategoriRevisi ? ` (${kategoriRevisi})` : ''}${nomorDokumen ? ` · ${nomorDokumen}` : ''}`;
           this.addAudit(
             user,
-            'PaguBelanja',
+            'RevisiBelanja',
             'IMPORT_FA_DETAIL',
             `FA-REV-${tahun}-TW${triwulan}`,
-            `Impor FA Detail 16 (Revisi Pagu) TA ${tahun}${revTag}: ${insertedCount} akun pengganti pagu awal (Total Rp ${paguTotalDokumen})`,
+            `Impor FA Detail 16 (Revisi Pagu) TA ${tahun}${revTag}: ${insertedCount} akun masuk ke RevisiBelanja (Total Rp ${paguTotalDokumen})`,
           );
           this.persist();
           return {
@@ -2296,7 +2316,7 @@ export class PintuEngine {
             totalNominal,
             netNominal: resolvedNet,
             dokumen: createdDoc,
-            createdPagu: createdPaguItems,
+            createdRevisi: createdRevisiItems,
           };
         }
 

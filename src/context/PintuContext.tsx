@@ -456,6 +456,32 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             lastSyncedAt: nowIso,
           };
         }
+        case 'updateRencanaBelanjaUnit': {
+          const rencanaId = String(payload.rencanaId || '');
+          const nextUnitId = String(payload.unitId || '');
+          const updated =
+            result && typeof result === 'object'
+              ? (result as PintuDatabaseSnapshot['rencanaBelanja'][number])
+              : null;
+          const resolvedUnitId = updated?.unitId || nextUnitId;
+          return {
+            ...prev,
+            rencanaBelanja: prev.rencanaBelanja.map((r) =>
+              r.rencanaId === rencanaId
+                ? {
+                    ...r,
+                    ...(updated || {}),
+                    unitId: resolvedUnitId,
+                    updatedAt: updated?.updatedAt || nowIso,
+                  }
+                : r,
+            ),
+            realisasiBelanja: prev.realisasiBelanja.map((rls) =>
+              rls.rencanaId === rencanaId ? { ...rls, unitId: resolvedUnitId } : rls,
+            ),
+            lastSyncedAt: nowIso,
+          };
+        }
         case 'saveRealisasiBelanja': {
           if (!result || typeof result !== 'object') return prev;
           const item = result as PintuDatabaseSnapshot['realisasiBelanja'][number];

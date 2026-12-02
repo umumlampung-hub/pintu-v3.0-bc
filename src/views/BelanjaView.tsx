@@ -6,6 +6,7 @@ import {
   Building2,
   CheckCircle2,
   Download,
+  Edit3,
   FileSpreadsheet,
   Info,
   MinusCircle,
@@ -123,7 +124,13 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   const [pokParsing, setPokParsing] = useState(false);
   const [pokSubmitting, setPokSubmitting] = useState(false);
 
+  // Edit Unit Kerja pada Daftar Rencana Belanja Bulanan (khusus Pelaksana Keuangan)
+  const [editUnitTarget, setEditUnitTarget] = useState<RencanaBelanja | null>(null);
+  const [editUnitId, setEditUnitId] = useState('UNIT-UMUM');
+  const [editUnitSubmitting, setEditUnitSubmitting] = useState(false);
+
   const canManageKeuangan = hasRole(currentUser, 'Admin', 'Pelaksana Keuangan');
+  const canEditRencanaUnit = hasRole(currentUser, 'Pelaksana Keuangan');
   const canManageRencana = canManageKeuangan || hasRole(currentUser, 'Sekretaris Pimpinan Tingkat 2');
   const canManageCurrentMode =
     mode === 'rencana' ? canManageRencana : mode === 'revisi' || mode === 'realisasi' ? canManageKeuangan : false;
@@ -750,6 +757,37 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     }
   };
 
+  const handleOpenEditRencanaUnit = (item: RencanaBelanja) => {
+    setEditUnitTarget(item);
+    setEditUnitId(item.unitId || unit2List[0]?.unitId || 'UNIT-UMUM');
+  };
+
+  const handleSaveEditRencanaUnit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editUnitTarget || !editUnitId) return;
+    if (editUnitId === editUnitTarget.unitId) {
+      setEditUnitTarget(null);
+      return;
+    }
+    setEditUnitSubmitting(true);
+    try {
+      await performAction('updateRencanaBelanjaUnit', {
+        rencanaId: editUnitTarget.rencanaId,
+        unitId: editUnitId,
+      });
+      const nextUnitObj = snapshot.unitKerja.find((u) => u.unitId === editUnitId);
+      notify(
+        'success',
+        `Unit kerja rencana belanja berhasil diubah menjadi ${nextUnitObj?.namaUnit || editUnitId}.`,
+      );
+      setEditUnitTarget(null);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal mengubah unit kerja rencana belanja.');
+    } finally {
+      setEditUnitSubmitting(false);
+    }
+  };
+
   const handleSaveRevisi = async (e: React.FormEvent) => {
     e.preventDefault();
     if (revNominal <= 0) {
@@ -1101,6 +1139,18 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                         </p>
                       </div>
                     </div>
+                    {canEditRencanaUnit && (
+                      <div className="mt-2.5 flex justify-end border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditRencanaUnit(r)}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                          Edit Unit Kerja
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })
@@ -1116,12 +1166,13 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                   <th className="py-2.5 pr-4 font-medium">Jenis / Akun &amp; Uraian</th>
                   <th className="py-2.5 pr-4 text-right font-medium">Pagu</th>
                   <th className="py-2.5 text-right font-medium">Target Realisasi</th>
+                  {canEditRencanaUnit && <th className="py-2.5 pl-4 text-right font-medium">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
                 {pagedRencana.rows.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                    <td colSpan={canEditRencanaUnit ? 6 : 5} className="py-8 text-center text-slate-500 dark:text-slate-400">
                       Belum ada data rencana belanja untuk {filterPeriodeLabel}.
                     </td>
                   </tr>
@@ -1149,6 +1200,19 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                         <td className="font-mono-tabular py-3 text-right font-semibold text-pintu-ink dark:text-pintu-accent-dark">
                           {formatRupiah(r.targetRealisasi)}
                         </td>
+                        {canEditRencanaUnit && (
+                          <td className="py-3 pl-4 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditRencanaUnit(r)}
+                              title="Edit unit kerja rencana belanja"
+                              className="inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                            >
+                              <Edit3 className="h-3 w-3" />
+                              Edit Unit
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     );
                   })
@@ -2558,6 +2622,75 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
             </button>
           </div>
         </div>
+      </ModalShell>
+
+      <ModalShell
+        open={Boolean(editUnitTarget)}
+        onClose={() => setEditUnitTarget(null)}
+        title="Edit Unit Kerja Rencana Belanja"
+        subtitle="Penyesuaian unit kerja pemilik anggaran (khusus Pelaksana Keuangan)"
+        maxWidthClass="max-w-md"
+      >
+        {editUnitTarget && (
+          <form onSubmit={handleSaveEditRencanaUnit} className="space-y-4">
+            <div className="space-y-1.5 rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] p-3.5 text-xs dark:border-[#1E3557] dark:bg-[#091830]">
+              <p className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-200">
+                {editUnitTarget.tahun} ·{' '}
+                {editUnitTarget.bulan
+                  ? `${formatBulanNama(editUnitTarget.bulan)} (TW ${editUnitTarget.triwulan})`
+                  : `TW ${editUnitTarget.triwulan}${editUnitTarget.rencanaId.startsWith('RNC-POK-') ? ' (POK)' : ''}`}
+              </p>
+              <p className="font-semibold text-slate-900 dark:text-white">{editUnitTarget.akunBelanja}</p>
+              {editUnitTarget.uraian && (
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">{editUnitTarget.uraian}</p>
+              )}
+              <p className="font-mono-tabular text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                Pagu: {formatRupiah(editUnitTarget.pagu)}
+              </p>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Unit Kerja Pimpinan Tingkat 2
+              </label>
+              <select
+                required
+                value={editUnitId}
+                onChange={(e) => setEditUnitId(e.target.value)}
+                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              >
+                {unit2List.map((u) => (
+                  <option key={u.unitId} value={u.unitId}>
+                    {u.kodeUnit} — {u.namaUnit}
+                  </option>
+                ))}
+                {!unit2List.some((u) => u.unitId === editUnitTarget.unitId) && (
+                  <option value={editUnitTarget.unitId}>{editUnitTarget.unitId}</option>
+                )}
+              </select>
+              <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                Transaksi realisasi yang terhubung ke rencana belanja ini akan otomatis mengikuti unit kerja baru.
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
+              <button
+                type="button"
+                onClick={() => setEditUnitTarget(null)}
+                className="rounded-lg border border-[#E5EAF1] px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={editUnitSubmitting || !editUnitId || editUnitId === editUnitTarget.unitId}
+                className="rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50"
+              >
+                {editUnitSubmitting ? 'Menyimpan...' : 'Simpan Unit Kerja'}
+              </button>
+            </div>
+          </form>
+        )}
       </ModalShell>
     </div>
   );

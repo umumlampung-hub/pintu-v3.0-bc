@@ -745,6 +745,58 @@ function doPost(e) {
         recordAudit_(actor.userId, actor.nama, 'RencanaBelanja', 'CREATE', rnc.rencanaId, rnc.jenisBelanja + ' · ' + rnc.akunBelanja);
         return jsonResponse_(true, rnc);
 
+      case 'updateRencanaBelanjaUnit':
+        requireRoles(['Pelaksana Keuangan']);
+        var updRncId = String(payload.rencanaId || '').trim();
+        var nextRncUnitId = String(payload.unitId || '').trim();
+        if (!updRncId || !nextRncUnitId) {
+          return jsonResponse_(false, 'ID rencana belanja dan unit kerja tujuan wajib diisi.');
+        }
+        var allUnitList = readTable_('DB_CORE', 'UnitKerja');
+        var targetUnitObj = null;
+        for (var ui = 0; ui < allUnitList.length; ui++) {
+          if (String(allUnitList[ui].unitId) === nextRncUnitId) {
+            targetUnitObj = allUnitList[ui];
+            break;
+          }
+        }
+        if (!targetUnitObj) {
+          return jsonResponse_(false, 'Unit kerja tujuan tidak ditemukan.');
+        }
+        var allRncRows = readTable_('DB_SUPPORT', 'RencanaBelanja');
+        var existingRncRow = null;
+        for (var ri = 0; ri < allRncRows.length; ri++) {
+          if (String(allRncRows[ri].rencanaId) === updRncId) {
+            existingRncRow = allRncRows[ri];
+            break;
+          }
+        }
+        if (!existingRncRow) {
+          return jsonResponse_(false, 'Data rencana belanja tidak ditemukan.');
+        }
+        var prevRncUnitId = String(existingRncRow.unitId || '');
+        var updatedRnc = updateRecordById_('DB_SUPPORT', 'RencanaBelanja', 'rencanaId', updRncId, {
+          unitId: nextRncUnitId,
+          updatedAt: new Date().toISOString()
+        });
+        var allRlsRows = readTable_('DB_SUPPORT', 'RealisasiBelanja');
+        for (var rli = 0; rli < allRlsRows.length; rli++) {
+          if (String(allRlsRows[rli].rencanaId) === updRncId) {
+            updateRecordById_('DB_SUPPORT', 'RealisasiBelanja', 'realisasiId', allRlsRows[rli].realisasiId, {
+              unitId: nextRncUnitId
+            });
+          }
+        }
+        recordAudit_(
+          actor.userId,
+          actor.nama,
+          'RencanaBelanja',
+          'UPDATE',
+          updRncId,
+          'Ubah unit kerja ' + prevRncUnitId + ' -> ' + nextRncUnitId + ' (' + String(existingRncRow.akunBelanja || '') + ')'
+        );
+        return jsonResponse_(true, updatedRnc);
+
       case 'saveRealisasiBelanja':
         requireRoles(['Admin', 'Pelaksana Keuangan']);
         var rlsAkun = String(payload.akunBelanja || '').trim();

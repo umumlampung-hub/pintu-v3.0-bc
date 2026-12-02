@@ -1654,6 +1654,40 @@ export class PintuEngine {
         return item;
       }
 
+      case 'updateRencanaBelanjaUnit': {
+        const user = this.requireRoles(actor, ['Pelaksana Keuangan']);
+        const rencanaId = String(payload.rencanaId || '').trim();
+        const nextUnitId = String(payload.unitId || '').trim();
+        if (!rencanaId || !nextUnitId) {
+          throw new Error('ID rencana belanja dan unit kerja tujuan wajib diisi.');
+        }
+        const validUnit = this.state.snapshot.unitKerja.find((u) => u.unitId === nextUnitId);
+        if (!validUnit) {
+          throw new Error('Unit kerja tujuan tidak ditemukan.');
+        }
+        const target = this.state.snapshot.rencanaBelanja.find((r) => r.rencanaId === rencanaId);
+        if (!target) {
+          throw new Error('Data rencana belanja tidak ditemukan.');
+        }
+        const prevUnitId = target.unitId;
+        target.unitId = nextUnitId;
+        target.updatedAt = new Date().toISOString();
+        for (const rls of this.state.snapshot.realisasiBelanja) {
+          if (rls.rencanaId === rencanaId) {
+            rls.unitId = nextUnitId;
+          }
+        }
+        this.addAudit(
+          user,
+          'RencanaBelanja',
+          'UPDATE',
+          rencanaId,
+          `Ubah unit kerja ${prevUnitId} -> ${nextUnitId} (${target.akunBelanja})`,
+        );
+        this.persist();
+        return target;
+      }
+
       case 'saveRealisasiBelanja': {
         const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan']);
         const refId = String(payload.rencanaId || '');

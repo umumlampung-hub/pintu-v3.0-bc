@@ -242,7 +242,10 @@ export const AuthModals: React.FC = () => {
         password: regPassword,
         avatarUrl: regAvatar,
       });
-      notify('success', 'Pendaftaran terkirim. Menunggu persetujuan aktivasi oleh Admin.');
+      notify(
+        'success',
+        'Pendaftaran terkirim. Menunggu persetujuan Admin; pemberitahuan akan dikirim ke email Anda setelah akun disetujui.',
+      );
       setRegNama('');
       setRegEmail('');
       setRegPassword('');

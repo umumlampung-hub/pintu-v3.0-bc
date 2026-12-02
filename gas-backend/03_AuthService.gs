@@ -539,3 +539,141 @@ function confirmPasswordReset_(email, code, newPassword) {
   recordAuthLog_(target.username, 'RESET_CONFIRM', true, 'Kata sandi berhasil diperbarui');
   return true;
 }
+
+function escapeEmailHtml_(val) {
+  return String(val === undefined || val === null ? '' : val)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sendAccountApprovalEmail_(userObj, approverObj, appOrigin) {
+  var toEmail = String(userObj && userObj.email ? userObj.email : '').trim().toLowerCase();
+  if (!toEmail || toEmail.indexOf('@') === -1) {
+    return { sent: false, error: 'Alamat email pengguna tidak valid.' };
+  }
+
+  var cfgObj = {};
+  try {
+    var cfgRows = readTable_('DB_CORE', 'Config');
+    cfgRows.forEach(function (r) { cfgObj[r.key] = r.value; });
+  } catch (e) {}
+
+  var appName = String(cfgObj.namaAplikasi || 'PINTU').trim() || 'PINTU';
+  var instansiName = String(cfgObj.namaInstansi || 'Kantor Wilayah DJPb Provinsi Lampung').trim();
+  var alamatKantor = String(cfgObj.alamatKantor || '').trim();
+  var primaryColor = /^#[0-9a-fA-F]{6}$/.test(String(cfgObj.warnaUtama || '')) ? cfgObj.warnaUtama : '#092653';
+  var accentColor = /^#[0-9a-fA-F]{6}$/.test(String(cfgObj.warnaAksen || '')) ? cfgObj.warnaAksen : '#D9AA43';
+
+  var unitLabel = String(userObj.unitId || '-');
+  try {
+    var units = readTable_('DB_CORE', 'UnitKerja');
+    for (var ui = 0; ui < units.length; ui++) {
+      if (String(units[ui].unitId) === String(userObj.unitId || '')) {
+        unitLabel = (units[ui].kodeUnit ? '[' + units[ui].kodeUnit + '] ' : '') + (units[ui].namaUnit || unitLabel);
+        break;
+      }
+    }
+  } catch (e) {}
+
+  var rolesList = ['Pegawai'];
+  try {
+    var parsedRoles = Array.isArray(userObj.roles)
+      ? userObj.roles
+      : JSON.parse(String(userObj.rolesJson || '["Pegawai"]'));
+    if (Array.isArray(parsedRoles) && parsedRoles.length > 0) {
+      rolesList = parsedRoles;
+    }
+  } catch (e) {}
+  var rolesText = rolesList.join(', ');
+
+  var approverName = String(approverObj && approverObj.nama ? approverObj.nama : 'Administrator').trim();
+  var rawOrigin = String(appOrigin || '').trim();
+  var safeOrigin = /^https?:\/\/[^\s"'<>]+$/i.test(rawOrigin) ? rawOrigin : '';
+
+  var textLines = [
+    'Yth. ' + String(userObj.nama || 'Pengguna') + ',',
+    '',
+    'Pendaftaran akun Anda pada aplikasi ' + appName + ' (' + instansiName + ') telah DISETUJUI dan DIAKTIFKAN oleh ' + approverName + '.',
+    '',
+    'Rincian Akun Terdaftar:',
+    '- Nama Lengkap   : ' + String(userObj.nama || '-'),
+    '- Username       : ' + String(userObj.username || '-'),
+    '- Email Terdaftar: ' + toEmail,
+    '- Unit Kerja     : ' + unitLabel,
+    '- Peran Aktif    : ' + rolesText,
+    '- Status Akun    : Aktif',
+    '',
+    'Anda sekarang dapat masuk menggunakan email/username dan kata sandi yang didaftarkan.'
+  ];
+  if (safeOrigin) {
+    textLines.push('Tautan Aplikasi  : ' + safeOrigin);
+  }
+  textLines.push('');
+  textLines.push('Hormat kami,');
+  textLines.push('Pengelola ' + appName + ' — ' + instansiName);
+  if (alamatKantor) {
+    textLines.push(alamatKantor);
+  }
+
+  var ctaBlock = safeOrigin
+    ? '<p style="margin:24px 0 16px 0;">' +
+        '<a href="' + escapeEmailHtml_(safeOrigin) + '" style="display:inline-block;background-color:' + primaryColor + ';color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;padding:10px 20px;border-radius:8px;">' +
+          'Buka Aplikasi ' + escapeEmailHtml_(appName) +
+        '</a>' +
+      '</p>'
+    : '';
+
+  var htmlBody =
+    '<div style="font-family:Arial,Helvetica,sans-serif;background-color:#f4f6f9;padding:24px;color:#1e293b;">' +
+      '<div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">' +
+        '<div style="background-color:' + primaryColor + ';padding:20px 24px;border-bottom:4px solid ' + accentColor + ';">' +
+          '<div style="font-size:18px;font-weight:700;color:#ffffff;letter-spacing:0.3px;">' + escapeEmailHtml_(appName) + '</div>' +
+          '<div style="font-size:12px;color:#e2e8f0;margin-top:4px;">' + escapeEmailHtml_(instansiName) + '</div>' +
+        '</div>' +
+        '<div style="padding:24px;font-size:13px;line-height:1.6;">' +
+          '<p style="margin:0 0 12px 0;">Yth. <strong>' + escapeEmailHtml_(userObj.nama || 'Pengguna') + '</strong>,</p>' +
+          '<p style="margin:0 0 16px 0;">' +
+            'Selamat! Pendaftaran akun Anda pada aplikasi <strong>' + escapeEmailHtml_(appName) + '</strong> telah ' +
+            '<span style="color:#047857;font-weight:700;">disetujui dan diaktifkan</span> oleh <strong>' + escapeEmailHtml_(approverName) + '</strong>.' +
+          '</p>' +
+          '<table style="width:100%;border-collapse:collapse;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;">' +
+            '<tr><td style="padding:8px 12px;color:#64748b;width:130px;">Nama Lengkap</td><td style="padding:8px 12px;font-weight:600;color:#0f172a;">' + escapeEmailHtml_(userObj.nama || '-') + '</td></tr>' +
+            '<tr><td style="padding:8px 12px;color:#64748b;border-top:1px solid #e2e8f0;">Username</td><td style="padding:8px 12px;font-family:monospace;border-top:1px solid #e2e8f0;">' + escapeEmailHtml_(userObj.username || '-') + '</td></tr>' +
+            '<tr><td style="padding:8px 12px;color:#64748b;border-top:1px solid #e2e8f0;">Email</td><td style="padding:8px 12px;font-family:monospace;border-top:1px solid #e2e8f0;">' + escapeEmailHtml_(toEmail) + '</td></tr>' +
+            '<tr><td style="padding:8px 12px;color:#64748b;border-top:1px solid #e2e8f0;">Unit Kerja</td><td style="padding:8px 12px;border-top:1px solid #e2e8f0;">' + escapeEmailHtml_(unitLabel) + '</td></tr>' +
+            '<tr><td style="padding:8px 12px;color:#64748b;border-top:1px solid #e2e8f0;">Peran Aktif</td><td style="padding:8px 12px;font-weight:600;border-top:1px solid #e2e8f0;">' + escapeEmailHtml_(rolesText) + '</td></tr>' +
+            '<tr><td style="padding:8px 12px;color:#64748b;border-top:1px solid #e2e8f0;">Status Akun</td><td style="padding:8px 12px;font-weight:700;color:#047857;border-top:1px solid #e2e8f0;">Aktif</td></tr>' +
+          '</table>' +
+          ctaBlock +
+          '<p style="margin:12px 0 0 0;color:#475569;font-size:12px;">' +
+            'Anda kini dapat masuk menggunakan email atau username serta kata sandi yang Anda daftarkan.' +
+          '</p>' +
+        '</div>' +
+        '<div style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:14px 24px;font-size:11px;color:#64748b;">' +
+          escapeEmailHtml_(appName + ' — ' + instansiName) +
+          (alamatKantor ? '<br/>' + escapeEmailHtml_(alamatKantor) : '') +
+        '</div>' +
+      '</div>' +
+    '</div>';
+
+  try {
+    MailApp.sendEmail({
+      to: toEmail,
+      subject: '[' + appName + '] Pendaftaran Akun Anda Telah Disetujui',
+      body: textLines.join('\n'),
+      htmlBody: htmlBody,
+      name: appName + ' — ' + instansiName
+    });
+    return { sent: true, email: toEmail };
+  } catch (mailErr) {
+    return {
+      sent: false,
+      email: toEmail,
+      error: mailErr && mailErr.message ? mailErr.message : String(mailErr || 'Gagal mengirim email melalui MailApp.')
+    };
+  }
+}
+

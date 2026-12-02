@@ -943,6 +943,18 @@ function doPost(e) {
           var upd = {};
           var allUsersUpd = readTable_('DB_CORE', 'Users');
           var targetId = String(payload.userId || '');
+          var existingUserUpd = null;
+          for (var euIdx = 0; euIdx < allUsersUpd.length; euIdx++) {
+            if (String(allUsersUpd[euIdx].userId) === targetId) {
+              existingUserUpd = allUsersUpd[euIdx];
+              break;
+            }
+          }
+          if (!existingUserUpd) {
+            return jsonResponse_(false, 'Akun pengguna tidak ditemukan.');
+          }
+          var previousStatus = String(existingUserUpd.statusAkun || '');
+
           if (payload.nama !== undefined) {
             var nStr = String(payload.nama).trim();
             if (!nStr) return jsonResponse_(false, 'Nama pegawai tidak boleh kosong.');
@@ -998,8 +1010,41 @@ function doPost(e) {
             upd.passwordHash = hashPasswordKdf_(String(payload.newPassword), slt);
           }
           var updatedUsr = updateRecordById_('DB_CORE', 'Users', 'userId', targetId, upd);
-          recordAudit_(actor.userId, actor.nama, 'Users', 'UPDATE', targetId, 'Perbarui akun ' + (upd.username || targetId));
-          return jsonResponse_(true, sanitizeUser_(updatedUsr));
+          var sanitizedUpdatedUsr = sanitizeUser_(updatedUsr);
+          var isPendingApproved = previousStatus === 'Menunggu Persetujuan' && String(updatedUsr.statusAkun || '') === 'Aktif';
+          if (isPendingApproved) {
+            var approvalMailRes = sendAccountApprovalEmail_(updatedUsr, actor, payload.appOrigin);
+            createNotification_(
+              [],
+              targetId,
+              'Akun Anda Telah Disetujui',
+              'Selamat datang! Akun PINTU Anda telah disetujui dan diaktifkan oleh ' + actor.nama + '.',
+              'dashboard',
+              targetId
+            );
+            recordAuthLog_(
+              updatedUsr.username,
+              'ACCOUNT_APPROVED',
+              true,
+              'Akun disetujui oleh ' + actor.nama + (approvalMailRes.sent ? ' (email terkirim ke ' + updatedUsr.email + ')' : ' (email gagal: ' + (approvalMailRes.error || '-') + ')')
+            );
+            recordAudit_(
+              actor.userId,
+              actor.nama,
+              'Users',
+              'APPROVE',
+              targetId,
+              'Setujui akun ' + updatedUsr.username + (approvalMailRes.sent ? ' & kirim email ke ' + updatedUsr.email : ' (email gagal terkirim)')
+            );
+            sanitizedUpdatedUsr.approvalEmailSent = Boolean(approvalMailRes.sent);
+            sanitizedUpdatedUsr.approvalEmailRecipient = String(updatedUsr.email || '');
+            if (!approvalMailRes.sent) {
+              sanitizedUpdatedUsr.approvalEmailError = String(approvalMailRes.error || 'Gagal mengirim email.');
+            }
+          } else {
+            recordAudit_(actor.userId, actor.nama, 'Users', 'UPDATE', targetId, 'Perbarui akun ' + (upd.username || targetId));
+          }
+          return jsonResponse_(true, sanitizedUpdatedUsr);
         }
         if (payload.mode === 'delete') {
           if (String(payload.userId) === String(actor.userId)) {

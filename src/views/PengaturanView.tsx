@@ -381,10 +381,41 @@ export const PengaturanView: React.FC = () => {
       return;
     }
     if (busyUserId === userId) return;
+    const targetUser = snapshot.users.find((u) => u.userId === userId);
+    const isApprovingPending = targetUser?.statusAkun === 'Menunggu Persetujuan' && statusAkun === 'Aktif';
     setBusyUserId(userId);
     try {
-      await performAction('manageUser', { mode: 'update', userId, statusAkun });
-      notify('success', `Status akun diperbarui menjadi ${statusAkun}.`);
+      const res = (await performAction('manageUser', {
+        mode: 'update',
+        userId,
+        statusAkun,
+        appOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+      })) as {
+        email?: string;
+        approvalEmailSent?: boolean;
+        approvalEmailError?: string;
+        approvalEmailRecipient?: string;
+        approvalEmailSkippedReason?: string;
+      } | null;
+
+      if (isApprovingPending && res?.approvalEmailSent) {
+        notify(
+          'success',
+          `Akun ${targetUser?.nama || ''} disetujui dan email pemberitahuan dikirim ke ${res.approvalEmailRecipient || targetUser?.email || 'email terdaftar'}.`,
+        );
+      } else if (isApprovingPending && res?.approvalEmailError) {
+        notify(
+          'info',
+          `Akun ${targetUser?.nama || ''} disetujui, namun email pemberitahuan gagal dikirim: ${res.approvalEmailError}`,
+        );
+      } else if (isApprovingPending && res?.approvalEmailSkippedReason) {
+        notify(
+          'info',
+          `Akun ${targetUser?.nama || ''} disetujui. ${res.approvalEmailSkippedReason}`,
+        );
+      } else {
+        notify('success', `Status akun diperbarui menjadi ${statusAkun}.`);
+      }
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal memperbarui akun.');
     } finally {
@@ -462,7 +493,8 @@ export const PengaturanView: React.FC = () => {
     setUserSubmitting(true);
     try {
       if (editingUser) {
-        await performAction('manageUser', {
+        const isApprovingPending = editingUser.statusAkun === 'Menunggu Persetujuan' && userStatus === 'Aktif';
+        const res = (await performAction('manageUser', {
           mode: 'update',
           userId: editingUser.userId,
           nama: userNama.trim(),
@@ -474,9 +506,33 @@ export const PengaturanView: React.FC = () => {
           noWa: userNoWa.trim(),
           statusAkun: userStatus,
           roles: userRoles,
+          appOrigin: typeof window !== 'undefined' ? window.location.origin : '',
           ...(userPassword ? { newPassword: userPassword } : {}),
-        });
-        notify('success', `Data pengguna ${userNama.trim()} berhasil diperbarui.`);
+        })) as {
+          approvalEmailSent?: boolean;
+          approvalEmailError?: string;
+          approvalEmailRecipient?: string;
+          approvalEmailSkippedReason?: string;
+        } | null;
+
+        if (isApprovingPending && res?.approvalEmailSent) {
+          notify(
+            'success',
+            `Akun ${userNama.trim()} disetujui dan email pemberitahuan dikirim ke ${res.approvalEmailRecipient || userEmail.trim().toLowerCase()}.`,
+          );
+        } else if (isApprovingPending && res?.approvalEmailError) {
+          notify(
+            'info',
+            `Data pengguna ${userNama.trim()} disimpan & disetujui, namun email gagal dikirim: ${res.approvalEmailError}`,
+          );
+        } else if (isApprovingPending && res?.approvalEmailSkippedReason) {
+          notify(
+            'info',
+            `Akun ${userNama.trim()} disetujui. ${res.approvalEmailSkippedReason}`,
+          );
+        } else {
+          notify('success', `Data pengguna ${userNama.trim()} berhasil diperbarui.`);
+        }
       } else {
         await performAction('manageUser', {
           mode: 'create',

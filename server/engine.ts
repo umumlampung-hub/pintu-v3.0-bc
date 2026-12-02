@@ -2000,6 +2000,7 @@ export class PintuEngine {
         }
 
         const target = this.state.snapshot.users[idx];
+        const previousStatus = target.statusAkun;
         if (payload.nama !== undefined) {
           const nama = String(payload.nama).trim();
           if (!nama) throw new Error('Nama pegawai tidak boleh kosong.');
@@ -2055,6 +2056,26 @@ export class PintuEngine {
             userId: targetId,
             salt,
             hash: hashPassword(String(payload.newPassword), salt),
+          };
+        }
+        const isPendingApproved = previousStatus === 'Menunggu Persetujuan' && target.statusAkun === 'Aktif';
+        if (isPendingApproved) {
+          this.addNotification(
+            [],
+            'Akun Anda Telah Disetujui',
+            `Selamat datang! Akun PINTU Anda telah disetujui dan diaktifkan oleh ${admin.nama}.`,
+            'dashboard',
+            targetId,
+            targetId,
+          );
+          this.addAuthLog(target.username, 'ACCOUNT_APPROVED', true, `Akun disetujui oleh ${admin.nama} (Sandbox)`);
+          this.addAudit(admin, 'Users', 'APPROVE', targetId, `Setujui akun ${target.username}`);
+          this.persist();
+          return {
+            ...target,
+            approvalEmailSent: false,
+            approvalEmailRecipient: target.email,
+            approvalEmailSkippedReason: 'Pengiriman email otomatis hanya berjalan pada koneksi Google Apps Script (GAS).',
           };
         }
         this.addAudit(admin, 'Users', 'UPDATE', targetId, `Perbarui akun ${target.username}`);

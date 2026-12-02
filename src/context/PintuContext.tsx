@@ -126,8 +126,15 @@ function normalizeUserAccount(raw: unknown): UserAccount | null {
   const availableRoles = Array.isArray(candidate.availableRoles)
     ? candidate.availableRoles.filter(Boolean)
     : roles;
+  const {
+    approvalEmailSent: _approvalEmailSent,
+    approvalEmailError: _approvalEmailError,
+    approvalEmailRecipient: _approvalEmailRecipient,
+    approvalEmailSkippedReason: _approvalEmailSkippedReason,
+    ...cleanCandidate
+  } = candidate as Partial<UserAccount> & Record<string, unknown>;
   return {
-    ...(candidate as UserAccount),
+    ...(cleanCandidate as UserAccount),
     roles: roles.length > 0 ? roles : ['Pegawai'],
     availableRoles: availableRoles.length > 0 ? availableRoles : roles,
   };

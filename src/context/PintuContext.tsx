@@ -538,7 +538,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               revSet.has(rev.revisiId) ? { ...rev, unitId: resolvedUnitId } : rev,
             ),
             realisasiBelanja: prev.realisasiBelanja.map((rls) =>
-              rncSet.has(rls.rencanaId) || paguSet.has(rls.rencanaId)
+              rncSet.has(rls.rencanaId) || paguSet.has(rls.rencanaId) || revSet.has(rls.rencanaId)
                 ? { ...rls, unitId: resolvedUnitId }
                 : rls,
             ),

@@ -462,12 +462,30 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }
           return prev;
         }
-        case 'saveRencanaBelanja': {
+        case 'saveRencanaBelanja':
+        case 'updateRencanaBelanja': {
           if (!result || typeof result !== 'object') return prev;
           const item = result as PintuDatabaseSnapshot['rencanaBelanja'][number];
+          const exists = prev.rencanaBelanja.some((r) => r.rencanaId === item.rencanaId);
           return {
             ...prev,
-            rencanaBelanja: [item, ...prev.rencanaBelanja.filter((r) => r.rencanaId !== item.rencanaId)],
+            rencanaBelanja: exists
+              ? prev.rencanaBelanja.map((r) => (r.rencanaId === item.rencanaId ? item : r))
+              : [item, ...prev.rencanaBelanja],
+            realisasiBelanja:
+              action === 'updateRencanaBelanja'
+                ? prev.realisasiBelanja.map((rls) =>
+                    rls.rencanaId === item.rencanaId ? { ...rls, unitId: item.unitId } : rls,
+                  )
+                : prev.realisasiBelanja,
+            lastSyncedAt: nowIso,
+          };
+        }
+        case 'deleteRencanaBelanja': {
+          const rencanaId = String(payload.rencanaId || '');
+          return {
+            ...prev,
+            rencanaBelanja: prev.rencanaBelanja.filter((r) => r.rencanaId !== rencanaId),
             lastSyncedAt: nowIso,
           };
         }
@@ -545,12 +563,24 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             lastSyncedAt: nowIso,
           };
         }
-        case 'saveRealisasiBelanja': {
+        case 'saveRealisasiBelanja':
+        case 'updateRealisasiBelanja': {
           if (!result || typeof result !== 'object') return prev;
           const item = result as PintuDatabaseSnapshot['realisasiBelanja'][number];
+          const exists = prev.realisasiBelanja.some((r) => r.realisasiId === item.realisasiId);
           return {
             ...prev,
-            realisasiBelanja: [item, ...prev.realisasiBelanja.filter((r) => r.realisasiId !== item.realisasiId)],
+            realisasiBelanja: exists
+              ? prev.realisasiBelanja.map((r) => (r.realisasiId === item.realisasiId ? item : r))
+              : [item, ...prev.realisasiBelanja],
+            lastSyncedAt: nowIso,
+          };
+        }
+        case 'deleteRealisasiBelanja': {
+          const realisasiId = String(payload.realisasiId || '');
+          return {
+            ...prev,
+            realisasiBelanja: prev.realisasiBelanja.filter((r) => r.realisasiId !== realisasiId),
             lastSyncedAt: nowIso,
           };
         }

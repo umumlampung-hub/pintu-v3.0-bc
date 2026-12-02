@@ -113,8 +113,9 @@ export const DashboardView: React.FC = () => {
         snapshot.realisasiBelanja,
         snapshot.revisiBelanja,
         snapshot.paguDokumen,
+        snapshot.paguBelanja,
       ),
-    [snapshot.rencanaBelanja, snapshot.realisasiBelanja, snapshot.revisiBelanja, snapshot.paguDokumen],
+    [snapshot.rencanaBelanja, snapshot.realisasiBelanja, snapshot.revisiBelanja, snapshot.paguDokumen, snapshot.paguBelanja],
   );
 
   const activeJenisYear =
@@ -151,6 +152,7 @@ export const DashboardView: React.FC = () => {
       const unitScope = unitId || (belanjaUnitFilter !== 'ALL' ? belanjaUnitFilter : 'ALL');
       const summary = computeJenisBelanjaTriwulanSummary({
         rencanaBelanja: snapshot.rencanaBelanja,
+        paguBelanja: snapshot.paguBelanja,
         revisiBelanja: snapshot.revisiBelanja,
         realisasiBelanja: snapshot.realisasiBelanja,
         paguDokumen: snapshot.paguDokumen,
@@ -176,6 +178,7 @@ export const DashboardView: React.FC = () => {
     return { totalPagu, totalRealisasi, persen, byUnit };
   }, [
     snapshot.rencanaBelanja,
+    snapshot.paguBelanja,
     snapshot.revisiBelanja,
     snapshot.realisasiBelanja,
     snapshot.paguDokumen,
@@ -190,6 +193,7 @@ export const DashboardView: React.FC = () => {
     () =>
       computeJenisBelanjaTriwulanSummary({
         rencanaBelanja: snapshot.rencanaBelanja,
+        paguBelanja: snapshot.paguBelanja,
         revisiBelanja: snapshot.revisiBelanja,
         realisasiBelanja: snapshot.realisasiBelanja,
         paguDokumen: snapshot.paguDokumen,
@@ -198,6 +202,7 @@ export const DashboardView: React.FC = () => {
       }),
     [
       snapshot.rencanaBelanja,
+      snapshot.paguBelanja,
       snapshot.revisiBelanja,
       snapshot.realisasiBelanja,
       snapshot.paguDokumen,

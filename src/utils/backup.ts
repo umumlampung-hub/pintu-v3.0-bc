@@ -276,6 +276,31 @@ export function buildPeriodFilteredBackup(
       const rEnd = getLastDayOfMonthIso(yr, tw * 3);
       return isRangeOverlapping(rStart, rEnd, s, e);
     }),
+    paguBelanja: filterIfRange(snapshot.paguBelanja || [], (p, s, e) => {
+      if (isIsoDate(p.tanggalDokumen?.slice(0, 10))) {
+        return isDateWithin(p.tanggalDokumen, s, e);
+      }
+      const yr = Number(p.tahun);
+      const bln = Number(p.bulan);
+      if (bln >= 1 && bln <= 12) {
+        const rStart = `${yr}-${pad2(bln)}-01`;
+        const rEnd = getLastDayOfMonthIso(yr, bln);
+        return isRangeOverlapping(rStart, rEnd, s, e);
+      }
+      const tw = Number(p.triwulan) || 1;
+      const rStart = `${yr}-${pad2((tw - 1) * 3 + 1)}-01`;
+      const rEnd = getLastDayOfMonthIso(yr, tw * 3);
+      return isRangeOverlapping(rStart, rEnd, s, e);
+    }),
+    paguDokumen: filterIfRange(snapshot.paguDokumen || [], (doc, s, e) => {
+      if (isIsoDate(doc.tanggal?.slice(0, 10))) {
+        return isDateWithin(doc.tanggal, s, e);
+      }
+      const yr = Number(doc.tahun);
+      const rStart = `${yr}-01-01`;
+      const rEnd = `${yr}-12-31`;
+      return isRangeOverlapping(rStart, rEnd, s, e);
+    }),
     revisiBelanja: filterIfRange(snapshot.revisiBelanja || [], (rev, s, e) => {
       if (isIsoDate(rev.tanggalRevisi?.slice(0, 10))) {
         return isDateWithin(rev.tanggalRevisi, s, e);

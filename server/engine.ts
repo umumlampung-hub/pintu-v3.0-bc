@@ -8,6 +8,7 @@ import type {
   ATKMasterItem,
   HunianRumdin,
   MenuId,
+  PaguBelanjaItem,
   PaguDokumenRecord,
   PemeliharaanJenis,
   PemeliharaanKendaraanBbm,
@@ -146,6 +147,41 @@ export class PintuEngine {
           if (!Array.isArray(parsed.snapshot.paguDokumen)) {
             parsed.snapshot.paguDokumen = [];
           }
+          if (!Array.isArray(parsed.snapshot.paguBelanja)) {
+            parsed.snapshot.paguBelanja = [];
+          }
+          const docIds = new Set(parsed.snapshot.paguDokumen.map((d) => d.dokumenId));
+          const remainingRencana: RencanaBelanja[] = [];
+          const existingPaguIds = new Set(parsed.snapshot.paguBelanja.map((p) => p.paguId));
+          for (const r of parsed.snapshot.rencanaBelanja || []) {
+            const isFa =
+              r.sourceType === 'fa-detail-16' ||
+              Boolean(r.batchId && (r.batchId.startsWith('PAGU-DOC-') || docIds.has(r.batchId)));
+            if (isFa) {
+              if (!existingPaguIds.has(r.rencanaId)) {
+                parsed.snapshot.paguBelanja.push({
+                  paguId: r.rencanaId,
+                  tahun: r.tahun,
+                  triwulan: r.triwulan,
+                  bulan: r.bulan,
+                  unitId: r.unitId,
+                  jenisBelanja: r.jenisBelanja,
+                  akunBelanja: r.akunBelanja,
+                  uraian: r.uraian,
+                  pagu: r.pagu,
+                  tanggalDokumen: r.tanggalDokumen,
+                  nomorDokumen: r.nomorDokumen,
+                  batchId: r.batchId,
+                  sourceType: 'fa-detail-16',
+                  updatedAt: r.updatedAt,
+                });
+                existingPaguIds.add(r.rencanaId);
+              }
+            } else {
+              remainingRencana.push(r);
+            }
+          }
+          parsed.snapshot.rencanaBelanja = remainingRencana;
           if (!parsed.snapshot.config.defaultPaguByYear || typeof parsed.snapshot.config.defaultPaguByYear !== 'object') {
             parsed.snapshot.config.defaultPaguByYear = {};
           }
@@ -369,6 +405,7 @@ export class PintuEngine {
           snap.atkMaster = [];
           snap.permintaanAtk = [];
           snap.rencanaBelanja = [];
+          snap.paguBelanja = [];
           snap.revisiBelanja = [];
           snap.paguDokumen = [];
           snap.realisasiBelanja = [];
@@ -1699,13 +1736,16 @@ export class PintuEngine {
       case 'updatePaguBelanjaUnit': {
         const user = this.requireRoles(actor, ['Pelaksana Keuangan']);
         const nextUnitId = String(payload.unitId || '').trim();
+        const paguIds = Array.isArray(payload.paguIds)
+          ? payload.paguIds.map((id) => String(id || '').trim()).filter(Boolean)
+          : [];
         const rencanaIds = Array.isArray(payload.rencanaIds)
           ? payload.rencanaIds.map((id) => String(id || '').trim()).filter(Boolean)
           : [];
         const revisiIds = Array.isArray(payload.revisiIds)
           ? payload.revisiIds.map((id) => String(id || '').trim()).filter(Boolean)
           : [];
-        if (!nextUnitId || (rencanaIds.length === 0 && revisiIds.length === 0)) {
+        if (!nextUnitId || (paguIds.length === 0 && rencanaIds.length === 0 && revisiIds.length === 0)) {
           throw new Error('Unit kerja tujuan dan referensi item pagu wajib diisi.');
         }
         const validUnit = this.state.snapshot.unitKerja.find((u) => u.unitId === nextUnitId);
@@ -1713,13 +1753,23 @@ export class PintuEngine {
           throw new Error('Unit kerja tujuan tidak ditemukan.');
         }
 
+        const paguSet = new Set(paguIds);
         const rencanaSet = new Set(rencanaIds);
         const revisiSet = new Set(revisiIds);
         const nowIso = new Date().toISOString();
+        const updatedPaguIds: string[] = [];
         const updatedRencanaIds: string[] = [];
         const updatedRevisiIds: string[] = [];
         let sampleAkun = String(payload.label || '');
 
+        for (const p of this.state.snapshot.paguBelanja || []) {
+          if (paguSet.has(p.paguId)) {
+            p.unitId = nextUnitId;
+            p.updatedAt = nowIso;
+            updatedPaguIds.push(p.paguId);
+            if (!sampleAkun) sampleAkun = p.akunBelanja;
+          }
+        }
         for (const r of this.state.snapshot.rencanaBelanja) {
           if (rencanaSet.has(r.rencanaId)) {
             r.unitId = nextUnitId;
@@ -1736,12 +1786,12 @@ export class PintuEngine {
           }
         }
         for (const rls of this.state.snapshot.realisasiBelanja) {
-          if (rencanaSet.has(rls.rencanaId)) {
+          if (rencanaSet.has(rls.rencanaId) || paguSet.has(rls.rencanaId)) {
             rls.unitId = nextUnitId;
           }
         }
 
-        if (updatedRencanaIds.length === 0 && updatedRevisiIds.length === 0) {
+        if (updatedPaguIds.length === 0 && updatedRencanaIds.length === 0 && updatedRevisiIds.length === 0) {
           throw new Error('Data pagu belanja yang akan diubah tidak ditemukan.');
         }
 
@@ -1749,12 +1799,13 @@ export class PintuEngine {
           user,
           'PaguBelanja',
           'UPDATE_UNIT',
-          updatedRencanaIds[0] || updatedRevisiIds[0],
+          updatedPaguIds[0] || updatedRencanaIds[0] || updatedRevisiIds[0],
           `Ubah unit kerja pagu -> ${nextUnitId} (${sampleAkun || '-'})`,
         );
         this.persist();
         return {
           unitId: nextUnitId,
+          updatedPaguIds,
           updatedRencanaIds,
           updatedRevisiIds,
           updatedAt: nowIso,
@@ -1765,16 +1816,18 @@ export class PintuEngine {
         const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan']);
         const refId = String(payload.rencanaId || '');
         const refRencana = this.state.snapshot.rencanaBelanja.find((r) => r.rencanaId === refId);
-        const akunBelanja = String(payload.akunBelanja || refRencana?.akunBelanja || '');
+        const refPagu = (this.state.snapshot.paguBelanja || []).find((p) => p.paguId === refId);
+        const refSource = refRencana || refPagu;
+        const akunBelanja = String(payload.akunBelanja || refSource?.akunBelanja || '');
         const inferredJenis = /^5[123]/.test(akunBelanja) ? akunBelanja.slice(0, 2) : '52';
-        const jenisBelanja = String(payload.jenisBelanja || refRencana?.jenisBelanja || inferredJenis);
+        const jenisBelanja = String(payload.jenisBelanja || refSource?.jenisBelanja || inferredJenis);
         const item = {
           realisasiId: `RLS-${Date.now()}`,
           rencanaId: refId,
-          tahun: Number(payload.tahun || refRencana?.tahun || new Date().getFullYear()),
-          triwulan: Number(payload.triwulan || refRencana?.triwulan || 1) as 1 | 2 | 3 | 4,
+          tahun: Number(payload.tahun || refSource?.tahun || new Date().getFullYear()),
+          triwulan: Number(payload.triwulan || refSource?.triwulan || 1) as 1 | 2 | 3 | 4,
           bulan: Number(payload.bulan),
-          unitId: String(payload.unitId || refRencana?.unitId || ''),
+          unitId: String(payload.unitId || refSource?.unitId || ''),
           jenisBelanja,
           akunBelanja,
           nominalRealisasi: Number(payload.nominalRealisasi),
@@ -1862,6 +1915,9 @@ export class PintuEngine {
         if (docIdx === -1) throw new Error('Dokumen riwayat pagu tidak ditemukan.');
         const [removedDoc] = docs.splice(docIdx, 1);
         this.state.snapshot.paguDokumen = docs;
+        this.state.snapshot.paguBelanja = (this.state.snapshot.paguBelanja || []).filter(
+          (p) => p.batchId !== dokumenId,
+        );
         this.state.snapshot.rencanaBelanja = this.state.snapshot.rencanaBelanja.filter(
           (r) => r.batchId !== dokumenId,
         );
@@ -1945,11 +2001,85 @@ export class PintuEngine {
         if (!Array.isArray(this.state.snapshot.paguDokumen)) {
           this.state.snapshot.paguDokumen = [];
         }
+        if (!Array.isArray(this.state.snapshot.paguBelanja)) {
+          this.state.snapshot.paguBelanja = [];
+        }
         let insertedCount = 0;
         let updatedCount = 0;
         let totalNominal = 0;
 
         if (importMode === 'rencana') {
+          if (sourceType === 'fa-detail-16') {
+            const createdPaguItems: PaguBelanjaItem[] = [];
+            for (let i = 0; i < rawItems.length; i++) {
+              const row = rawItems[i] as Record<string, unknown>;
+              const akunStr = String(row.akunBelanja || '').trim();
+              const uraianStr = String(row.uraian || '').trim();
+              const paguVal = Math.round(Number(row.pagu) || 0);
+              if (!akunStr || !uraianStr || paguVal <= 0) continue;
+
+              const inferredJenis = /^5[123]/.test(akunStr) ? akunStr.slice(0, 2) : '52';
+              const jenisBelanja = String(row.jenisBelanja || inferredJenis);
+              const rowUnitId = String(row.unitId || payload.defaultUnitId || 'UNIT-UMUM');
+
+              createdPaguItems.push({
+                paguId: `PAGU-${ts}-${i}`,
+                tahun,
+                triwulan,
+                ...(bulan ? { bulan } : {}),
+                unitId: rowUnitId,
+                jenisBelanja,
+                akunBelanja: akunStr,
+                uraian: uraianStr,
+                pagu: paguVal,
+                ...(tanggalDokumen ? { tanggalDokumen } : {}),
+                ...(nomorDokumen ? { nomorDokumen } : {}),
+                batchId: dokumenId,
+                sourceType: 'fa-detail-16',
+                updatedAt: nowIso,
+              });
+              insertedCount++;
+              totalNominal += paguVal;
+            }
+
+            if (insertedCount === 0) {
+              throw new Error('Tidak ada baris FA Detail 16 yang valid untuk disimpan ke Daftar Pagu Belanja.');
+            }
+
+            this.state.snapshot.paguBelanja.unshift(...createdPaguItems.reverse());
+            const createdDoc: PaguDokumenRecord = {
+              dokumenId,
+              tahun,
+              bulan: bulan || (triwulan - 1) * 3 + 1,
+              tanggal: tanggalDokumen || nowIso.slice(0, 10),
+              nomorDokumen: nomorDokumen || '-',
+              jenisData: 'Pagu Awal',
+              jenisRevisi: '-',
+              paguTotal: Math.round(Number(payload.paguTotalDokumen) || totalNominal),
+              jumlahAkun: insertedCount,
+              createdBy: user.userId,
+              createdAt: nowIso,
+            };
+            this.state.snapshot.paguDokumen.unshift(createdDoc);
+            this.addAudit(
+              user,
+              'PaguBelanja',
+              'IMPORT_FA_DETAIL',
+              `FA-PAGU-${tahun}-TW${triwulan}`,
+              `Impor FA Detail 16 (Pagu Awal) TA ${tahun}${nomorDokumen ? ` (${nomorDokumen})` : ''}: ${insertedCount} akun masuk ke Daftar Pagu Belanja (Total Rp ${totalNominal})`,
+            );
+            this.persist();
+            return {
+              importMode,
+              sourceType,
+              insertedCount,
+              updatedCount: 0,
+              totalNominal,
+              dokumen: createdDoc,
+              createdPagu: createdPaguItems,
+            };
+          }
+
           const normKey = (v: unknown) =>
             String(v || '')
               .toLowerCase()
@@ -1974,7 +2104,7 @@ export class PintuEngine {
             const targetVal = Math.round(Number(row.targetRealisasi) || paguVal);
 
             let matchedExisting: RencanaBelanja | undefined;
-            if (duplicateStrategy === 'upsert' && sourceType !== 'fa-detail-16') {
+            if (duplicateStrategy === 'upsert') {
               const rowAkunKey = extractCode(akunStr);
               const rowUraianKey = normKey(uraianStr);
               matchedExisting = this.state.snapshot.rencanaBelanja.find((existing) => {
@@ -2012,7 +2142,7 @@ export class PintuEngine {
                 targetRealisasi: targetVal,
                 ...(tanggalDokumen ? { tanggalDokumen } : {}),
                 ...(nomorDokumen ? { nomorDokumen } : {}),
-                batchId: sourceType === 'fa-detail-16' ? dokumenId : undefined,
+                sourceType: 'pok',
                 updatedAt: nowIso,
               };
               createdItems.push(item);
@@ -2027,30 +2157,12 @@ export class PintuEngine {
           if (createdItems.length > 0) {
             this.state.snapshot.rencanaBelanja.unshift(...createdItems.reverse());
           }
-          let createdDoc: PaguDokumenRecord | undefined;
-          if (sourceType === 'fa-detail-16') {
-            createdDoc = {
-              dokumenId,
-              tahun,
-              bulan: bulan || (triwulan - 1) * 3 + 1,
-              tanggal: tanggalDokumen || nowIso.slice(0, 10),
-              nomorDokumen: nomorDokumen || '-',
-              jenisData: 'Pagu Awal',
-              jenisRevisi: '-',
-              paguTotal: Math.round(Number(payload.paguTotalDokumen) || totalNominal),
-              jumlahAkun: insertedCount + updatedCount,
-              createdBy: user.userId,
-              createdAt: nowIso,
-            };
-            this.state.snapshot.paguDokumen.unshift(createdDoc);
-          }
-          const sourceLabel = sourceType === 'fa-detail-16' ? 'FA Detail 16 (Pagu Awal)' : 'POK Rencana';
           this.addAudit(
             user,
             'RencanaBelanja',
             'IMPORT_POK',
             `POK-RNC-${tahun}-TW${triwulan}`,
-            `Impor ${sourceLabel} TA ${tahun} TW ${triwulan}${nomorDokumen ? ` (${nomorDokumen})` : ''}: ${insertedCount} baru, ${updatedCount} diperbarui (Total Rp ${totalNominal})`,
+            `Impor POK Rencana TA ${tahun} TW ${triwulan}${nomorDokumen ? ` (${nomorDokumen})` : ''}: ${insertedCount} baru, ${updatedCount} diperbarui (Total Rp ${totalNominal})`,
           );
           this.persist();
           return {
@@ -2058,7 +2170,6 @@ export class PintuEngine {
             insertedCount,
             updatedCount,
             totalNominal,
-            dokumen: createdDoc,
             createdRencana: createdItems,
           };
         }

@@ -7,6 +7,7 @@ import {
   computeMonthlyEffectivePagu,
   formatBulanNama,
   getAvailableBudgetYears,
+  isFaDetailRencanaRecord,
   resolveActiveBudgetSlice,
   resolveJenisBelanjaKode,
   TRIWULAN_ROMAN,
@@ -35,6 +36,7 @@ export const CetakLaporanView: React.FC = () => {
   const [dateEnd, setDateEnd] = useState(addDaysIso(today, 14));
 
   const revisiList = useMemo(() => snapshot.revisiBelanja || [], [snapshot.revisiBelanja]);
+  const paguBelanjaList = useMemo(() => snapshot.paguBelanja || [], [snapshot.paguBelanja]);
   const availableBudgetYears = useMemo(
     () =>
       getAvailableBudgetYears(
@@ -42,8 +44,9 @@ export const CetakLaporanView: React.FC = () => {
         snapshot.realisasiBelanja,
         revisiList,
         snapshot.paguDokumen,
+        paguBelanjaList,
       ),
-    [snapshot.rencanaBelanja, snapshot.realisasiBelanja, revisiList, snapshot.paguDokumen],
+    [snapshot.rencanaBelanja, snapshot.realisasiBelanja, revisiList, snapshot.paguDokumen, paguBelanjaList],
   );
   const [selectedTahun, setSelectedTahun] = useState<number | null>(null);
   const [bulanFilter, setBulanFilter] = useState<'ALL' | number>('ALL');
@@ -103,12 +106,14 @@ export const CetakLaporanView: React.FC = () => {
     if (reportType === 'rencana-belanja') {
       const activeSlice = resolveActiveBudgetSlice({
         rencanaBelanja: snapshot.rencanaBelanja,
+        paguBelanja: paguBelanjaList,
         revisiBelanja: revisiList,
         paguDokumen: snapshot.paguDokumen,
         defaultPaguByYear: snapshot.config.defaultPaguByYear,
         tahun: Number(activeBudgetYear),
       });
       const yearUnitFiltered = activeSlice.rencanaBelanja.filter((r) => {
+        if (isFaDetailRencanaRecord(r, snapshot.paguDokumen)) return false;
         if (Number(r.tahun) !== Number(activeBudgetYear)) return false;
         if (unitFilter !== 'ALL' && r.unitId !== unitFilter) return false;
         if (bulanFilter !== 'ALL' && Number(r.bulan) !== bulanFilter) return false;
@@ -137,6 +142,7 @@ export const CetakLaporanView: React.FC = () => {
           if (hasMonth && r.bulan) {
             const info = computeMonthlyEffectivePagu({
               rencanaBelanja: snapshot.rencanaBelanja,
+              paguBelanja: paguBelanjaList,
               revisiBelanja: revisiList,
               realisasiBelanja: snapshot.realisasiBelanja,
               paguDokumen: snapshot.paguDokumen,
@@ -181,7 +187,7 @@ export const CetakLaporanView: React.FC = () => {
         col6: 'Tercatat',
       };
     });
-  }, [reportType, dateStart, dateEnd, snapshot, activeBudgetYear, bulanFilter, unitFilter, revisiList]);
+  }, [reportType, dateStart, dateEnd, snapshot, activeBudgetYear, bulanFilter, unitFilter, revisiList, paguBelanjaList]);
 
   const totalNominalRencana = useMemo(() => {
     if (reportType !== 'rencana-belanja') return 0;

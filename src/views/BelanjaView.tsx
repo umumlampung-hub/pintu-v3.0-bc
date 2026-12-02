@@ -32,6 +32,7 @@ import {
   formatBulanNama,
   formatJenisBelanjaLabel,
   getAvailableBudgetYears,
+  isFaDetailRencanaRecord,
   JENIS_BELANJA_META,
   resolveActiveBudgetSlice,
   resolveJenisBelanjaKode,
@@ -175,6 +176,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   const canViewRealisasiTab = canAccessMenu(currentUser, 'belanja-realisasi');
   const unit2List = snapshot.unitKerja.filter((u) => u.tingkatPimpinan === 2);
   const revisiList = useMemo(() => snapshot.revisiBelanja || [], [snapshot.revisiBelanja]);
+  const paguBelanjaList = useMemo(() => snapshot.paguBelanja || [], [snapshot.paguBelanja]);
   const paguDokumenList = useMemo(() => snapshot.paguDokumen || [], [snapshot.paguDokumen]);
   const defaultPaguByYear = useMemo(
     () => snapshot.config.defaultPaguByYear || {},
@@ -188,8 +190,9 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
         snapshot.realisasiBelanja,
         revisiList,
         paguDokumenList,
+        paguBelanjaList,
       ),
-    [snapshot.rencanaBelanja, snapshot.realisasiBelanja, revisiList, paguDokumenList],
+    [snapshot.rencanaBelanja, snapshot.realisasiBelanja, revisiList, paguDokumenList, paguBelanjaList],
   );
 
   const activeBudgetYear =
@@ -207,42 +210,46 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     return buildPaguHistoryList({
       paguDokumen: paguDokumenList,
       rencanaBelanja: snapshot.rencanaBelanja,
+      paguBelanja: paguBelanjaList,
       revisiBelanja: revisiList,
     }).filter((doc) => {
       if (Number(doc.tahun) !== Number(activeBudgetYear)) return false;
       if (bulanFilter !== 'ALL' && Number(doc.bulan) !== bulanFilter) return false;
       return true;
     });
-  }, [paguDokumenList, snapshot.rencanaBelanja, revisiList, activeBudgetYear, bulanFilter]);
+  }, [paguDokumenList, snapshot.rencanaBelanja, paguBelanjaList, revisiList, activeBudgetYear, bulanFilter]);
 
   const activeBudgetSliceForForm = useMemo(
     () =>
       resolveActiveBudgetSlice({
         rencanaBelanja: snapshot.rencanaBelanja,
+        paguBelanja: paguBelanjaList,
         revisiBelanja: revisiList,
         paguDokumen: paguDokumenList,
         defaultPaguByYear,
         tahun,
       }),
-    [snapshot.rencanaBelanja, revisiList, paguDokumenList, defaultPaguByYear, tahun],
+    [snapshot.rencanaBelanja, paguBelanjaList, revisiList, paguDokumenList, defaultPaguByYear, tahun],
   );
 
   const activeBudgetSliceForYear = useMemo(
     () =>
       resolveActiveBudgetSlice({
         rencanaBelanja: snapshot.rencanaBelanja,
+        paguBelanja: paguBelanjaList,
         revisiBelanja: revisiList,
         paguDokumen: paguDokumenList,
         defaultPaguByYear,
         tahun: activeBudgetYear,
       }),
-    [snapshot.rencanaBelanja, revisiList, paguDokumenList, defaultPaguByYear, activeBudgetYear],
+    [snapshot.rencanaBelanja, paguBelanjaList, revisiList, paguDokumenList, defaultPaguByYear, activeBudgetYear],
   );
 
   const monthlyBudgetReport = useMemo(
     () =>
       computeMonthlyBudgetReport({
         rencanaBelanja: snapshot.rencanaBelanja,
+        paguBelanja: paguBelanjaList,
         revisiBelanja: revisiList,
         realisasiBelanja: snapshot.realisasiBelanja,
         paguDokumen: paguDokumenList,
@@ -253,6 +260,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       }),
     [
       snapshot.rencanaBelanja,
+      paguBelanjaList,
       revisiList,
       snapshot.realisasiBelanja,
       paguDokumenList,
@@ -308,11 +316,25 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
         }
       };
 
-      // 1. Prioritaskan POK Pagu yang diunggah (sesuai Pagu Default aktif)
+      // 1. Prioritaskan Daftar Pagu Belanja (FA Detail / POK Pagu Awal sesuai Pagu Default aktif)
+      for (const p of activeBudgetSliceForForm.paguBelanja) {
+        const rowTahun = Number(p.tahun) || tahun;
+        if (filterByYear && rowTahun !== Number(tahun)) continue;
+        addItem({
+          tahun: rowTahun,
+          unitId: p.unitId,
+          jenisBelanja: resolveJenisBelanjaKode(p.akunBelanja, p.jenisBelanja),
+          akunBelanja: p.akunBelanja || '',
+          uraian: p.uraian || '',
+          sourceLabel: 'POK Pagu',
+        });
+      }
+
+      // 1b. Fallback legacy POK Pagu pada RencanaBelanja
       for (const r of activeBudgetSliceForForm.rencanaBelanja) {
         const rowTahun = Number(r.tahun) || tahun;
         if (filterByYear && rowTahun !== Number(tahun)) continue;
-        const isPok = r.rencanaId.startsWith('RNC-POK-');
+        const isPok = r.rencanaId.startsWith('RNC-POK-') || isFaDetailRencanaRecord(r, paguDokumenList);
         if (!isPok && r.bulan) continue;
         addItem({
           tahun: rowTahun,
@@ -364,12 +386,13 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
 
     const yearScoped = buildList(true);
     return yearScoped.length > 0 ? yearScoped : buildList(false);
-  }, [activeBudgetSliceForForm, snapshot.unitKerja, tahun, unitId]);
+  }, [activeBudgetSliceForForm, paguDokumenList, snapshot.unitKerja, tahun, unitId]);
 
   const monthlyPaguInfo = useMemo(
     () =>
       computeMonthlyEffectivePagu({
         rencanaBelanja: snapshot.rencanaBelanja,
+        paguBelanja: paguBelanjaList,
         revisiBelanja: revisiList,
         realisasiBelanja: snapshot.realisasiBelanja,
         paguDokumen: paguDokumenList,
@@ -383,6 +406,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       }),
     [
       snapshot.rencanaBelanja,
+      paguBelanjaList,
       revisiList,
       snapshot.realisasiBelanja,
       paguDokumenList,
@@ -405,6 +429,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   const revisiSimulation = useMemo(() => {
     const summary = computeJenisBelanjaTriwulanSummary({
       rencanaBelanja: snapshot.rencanaBelanja,
+      paguBelanja: paguBelanjaList,
       revisiBelanja: revisiList,
       realisasiBelanja: snapshot.realisasiBelanja,
       paguDokumen: paguDokumenList,
@@ -423,6 +448,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     };
   }, [
     snapshot.rencanaBelanja,
+    paguBelanjaList,
     revisiList,
     snapshot.realisasiBelanja,
     paguDokumenList,
@@ -437,6 +463,12 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
 
   const suggestedAkunOptions = useMemo(() => {
     const seen = new Set<string>();
+    for (const p of activeBudgetSliceForYear.paguBelanja) {
+      const kode = resolveJenisBelanjaKode(p.akunBelanja, p.jenisBelanja);
+      if (kode === revJenisBelanja && (p.unitId === revUnitId || unitFilter === 'ALL')) {
+        if (p.akunBelanja) seen.add(p.akunBelanja);
+      }
+    }
     for (const r of activeBudgetSliceForYear.rencanaBelanja) {
       const kode = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
       if (kode === revJenisBelanja && (r.unitId === revUnitId || unitFilter === 'ALL')) {
@@ -444,16 +476,17 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       }
     }
     return Array.from(seen);
-  }, [activeBudgetSliceForYear.rencanaBelanja, revJenisBelanja, revUnitId, unitFilter]);
+  }, [activeBudgetSliceForYear.paguBelanja, activeBudgetSliceForYear.rencanaBelanja, revJenisBelanja, revUnitId, unitFilter]);
 
   const filteredRencana = useMemo(() => {
     return activeBudgetSliceForYear.rencanaBelanja.filter((r) => {
+      if (isFaDetailRencanaRecord(r, paguDokumenList)) return false;
       if (Number(r.tahun) !== Number(activeBudgetYear)) return false;
       if (unitFilter !== 'ALL' && r.unitId !== unitFilter) return false;
       if (bulanFilter !== 'ALL' && Number(r.bulan) !== bulanFilter) return false;
       return true;
     });
-  }, [activeBudgetSliceForYear.rencanaBelanja, activeBudgetYear, unitFilter, bulanFilter]);
+  }, [activeBudgetSliceForYear.rencanaBelanja, paguDokumenList, activeBudgetYear, unitFilter, bulanFilter]);
 
   const filteredRealisasi = useMemo(() => {
     return snapshot.realisasiBelanja.filter((r) => {
@@ -474,12 +507,13 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     () =>
       buildDaftarPaguBelanja({
         rencanaBelanja: snapshot.rencanaBelanja,
+        paguBelanja: paguBelanjaList,
         revisiBelanja: revisiList,
         paguDokumen: paguDokumenList,
         defaultPaguByYear,
         tahun: activeBudgetYear,
       }),
-    [snapshot.rencanaBelanja, revisiList, paguDokumenList, defaultPaguByYear, activeBudgetYear],
+    [snapshot.rencanaBelanja, paguBelanjaList, revisiList, paguDokumenList, defaultPaguByYear, activeBudgetYear],
   );
 
   const filteredDaftarPagu = useMemo(() => {
@@ -508,11 +542,55 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   const selectedRevJenisMeta =
     JENIS_BELANJA_META.find((j) => j.kode === revJenisBelanja) || JENIS_BELANJA_META[1];
 
+  const realisasiReferenceOptions = useMemo(() => {
+    const items: Array<{
+      id: string;
+      tahun: number;
+      triwulan: 1 | 2 | 3 | 4;
+      bulan?: number;
+      unitId: string;
+      jenisBelanja?: JenisBelanjaKode;
+      akunBelanja: string;
+      uraian: string;
+      sourceTag: string;
+    }> = [];
+
+    for (const r of snapshot.rencanaBelanja) {
+      if (isFaDetailRencanaRecord(r, paguDokumenList)) continue;
+      const bulanText = r.bulan ? `${formatBulanNama(r.bulan)} ` : '';
+      items.push({
+        id: r.rencanaId,
+        tahun: r.tahun,
+        triwulan: r.triwulan,
+        bulan: r.bulan,
+        unitId: r.unitId,
+        jenisBelanja: resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja),
+        akunBelanja: r.akunBelanja,
+        uraian: r.uraian,
+        sourceTag: `${bulanText}TW ${r.triwulan} ${r.tahun}`,
+      });
+    }
+
+    for (const p of paguBelanjaList) {
+      items.push({
+        id: p.paguId,
+        tahun: p.tahun,
+        triwulan: p.triwulan,
+        bulan: p.bulan,
+        unitId: p.unitId,
+        jenisBelanja: resolveJenisBelanjaKode(p.akunBelanja, p.jenisBelanja),
+        akunBelanja: p.akunBelanja,
+        uraian: p.uraian,
+        sourceTag: `Pagu POK ${p.tahun}`,
+      });
+    }
+
+    return items;
+  }, [snapshot.rencanaBelanja, paguBelanjaList, paguDokumenList]);
+
   const handleSelectReferensiRencana = (nextRencanaId: string) => {
     setRencanaId(nextRencanaId);
-    const found: RencanaBelanja | undefined = snapshot.rencanaBelanja.find(
-      (r) => r.rencanaId === nextRencanaId,
-    );
+    const found = realisasiReferenceOptions.find((r) => r.id === nextRencanaId);
     if (found) {
       const kode = resolveJenisBelanjaKode(found.akunBelanja, found.jenisBelanja);
       setRealisasiJenisBelanja(formatJenisBelanjaLabel(kode));
@@ -651,6 +729,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
         tahun: overrides?.tahun ?? pokTahun,
         unitKerja: snapshot.unitKerja,
         existingRencana: snapshot.rencanaBelanja,
+        existingPagu: paguBelanjaList,
         existingRevisi: revisiList,
       });
       if (overrides?.syncDetectedYear && result.detectedTahun) {
@@ -817,8 +896,11 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               keterangan: r.keterangan,
             }));
 
+      const isFaDetailUpload =
+        pokFileName.toLowerCase().endsWith('.pdf') || Boolean(pokParseResult?.sheetName.startsWith('PDF'));
       const res = (await performAction('importPokBelanja', {
         importMode: pokImportMode,
+        sourceType: isFaDetailUpload ? 'fa-detail-16' : 'pok',
         tahun: pokTahun,
         triwulan: pokTriwulan,
         tanggalRevisi: pokTanggalRevisi,
@@ -829,10 +911,17 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       })) as { insertedCount?: number; updatedCount?: number; netNominal?: number } | undefined;
 
       if (pokImportMode === 'rencana') {
-        notify(
-          'success',
-          `Impor POK Rencana TW ${TRIWULAN_ROMAN[pokTriwulan]} TA ${pokTahun} selesai: ${res?.insertedCount ?? selectedRows.length} baru, ${res?.updatedCount ?? 0} diperbarui.`,
-        );
+        if (isFaDetailUpload) {
+          notify(
+            'success',
+            `Data FA Detail TA ${pokTahun} berhasil dimasukkan ke Daftar Pagu Belanja: ${res?.insertedCount ?? selectedRows.length} baru, ${res?.updatedCount ?? 0} diperbarui.`,
+          );
+        } else {
+          notify(
+            'success',
+            `Impor POK Rencana TW ${TRIWULAN_ROMAN[pokTriwulan]} TA ${pokTahun} selesai: ${res?.insertedCount ?? selectedRows.length} baru, ${res?.updatedCount ?? 0} diperbarui.`,
+          );
+        }
         setActiveMenu('belanja-rencana');
       } else {
         notify(
@@ -933,6 +1022,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     setSavingPaguItemKey(item.key);
     try {
       await performAction('updatePaguBelanjaUnit', {
+        paguIds: item.paguIds,
         rencanaIds: item.rencanaIds,
         revisiIds: mergedRevisiIds,
         unitId: nextUnitId,
@@ -1031,6 +1121,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     const targetRevisiKe = overrides?.revisiKe ?? faRevisiKe;
     const activeSliceForUpload = resolveActiveBudgetSlice({
       rencanaBelanja: snapshot.rencanaBelanja,
+      paguBelanja: paguBelanjaList,
       revisiBelanja: revisiList,
       paguDokumen: paguDokumenList,
       defaultPaguByYear,
@@ -1052,6 +1143,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
         tahun: targetTahun,
         unitKerja: snapshot.unitKerja,
         existingRencana: activeSliceForUpload.rencanaBelanja,
+        existingPagu: activeSliceForUpload.paguBelanja,
         existingRevisi: priorRevisiForCompare,
       });
       if (overrides?.syncDetectedMeta) {
@@ -1339,16 +1431,16 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
 
   const handleSaveRealisasi = async (e: React.FormEvent) => {
     e.preventDefault();
-    const rnc = snapshot.rencanaBelanja.find((r) => r.rencanaId === rencanaId);
+    const rnc = realisasiReferenceOptions.find((r) => r.id === rencanaId);
     if (!rnc) {
-      notify('error', 'Pilih Referensi Rencana Belanja terlebih dahulu.');
+      notify('error', 'Pilih Referensi Rencana / Pagu Belanja terlebih dahulu.');
       return;
     }
     const kodeJenis = resolveJenisBelanjaKode(rnc.akunBelanja, rnc.jenisBelanja);
     setSubmitting(true);
     try {
       await performAction('saveRealisasiBelanja', {
-        rencanaId: rnc.rencanaId,
+        rencanaId: rnc.id,
         tahun: rnc.tahun || currentYear,
         triwulan: realisasiTriwulan,
         bulan,
@@ -2829,7 +2921,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
             ) : (
               pagedRealisasi.rows.map((r) => {
                 const unit = snapshot.unitKerja.find((u) => u.unitId === r.unitId);
-                const refRnc = snapshot.rencanaBelanja.find((x) => x.rencanaId === r.rencanaId);
+                const refRnc = realisasiReferenceOptions.find((x) => x.id === r.rencanaId);
                 const akunText = r.akunBelanja || refRnc?.akunBelanja || '-';
                 const jenisKode = resolveJenisBelanjaKode(akunText, r.jenisBelanja || refRnc?.jenisBelanja);
                 return (
@@ -2889,7 +2981,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                 ) : (
                   pagedRealisasi.rows.map((r) => {
                     const unit = snapshot.unitKerja.find((u) => u.unitId === r.unitId);
-                    const refRnc = snapshot.rencanaBelanja.find((x) => x.rencanaId === r.rencanaId);
+                    const refRnc = realisasiReferenceOptions.find((x) => x.id === r.rencanaId);
                     const akunText = r.akunBelanja || refRnc?.akunBelanja || '-';
                     const jenisKode = resolveJenisBelanjaKode(akunText, r.jenisBelanja || refRnc?.jenisBelanja);
                     return (
@@ -3366,7 +3458,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
           <form onSubmit={handleSaveRealisasi} className="space-y-3.5">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Referensi Rencana Belanja
+                Referensi Rencana / Pagu Belanja
               </label>
               <select
                 required
@@ -3375,12 +3467,11 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                 className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               >
                 <option value="">-- Pilih Uraian Kegiatan / Output --</option>
-                {snapshot.rencanaBelanja.map((r) => {
+                {realisasiReferenceOptions.map((r) => {
                   const unitCode = snapshot.unitKerja.find((u) => u.unitId === r.unitId)?.kodeUnit || r.unitId;
-                  const bulanText = r.bulan ? `${formatBulanNama(r.bulan)} ` : '';
                   return (
-                    <option key={r.rencanaId} value={r.rencanaId}>
-                      {r.uraian} ({unitCode} · {bulanText}TW {r.triwulan} {r.tahun})
+                    <option key={r.id} value={r.id}>
+                      {r.uraian} ({unitCode} · {r.sourceTag})
                     </option>
                   );
                 })}
@@ -3514,7 +3605,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                   Rekam Pagu Awal / Rencana Belanja
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Memasukkan daftar nama kegiatan, akun, dan pagu dari POK ke data Rencana Belanja (default TW I).
+                  File PDF FA Detail 16 dimasukkan ke tabel Daftar Pagu Belanja; Excel/CSV ke Rencana Belanja.
                 </p>
               </div>
             </button>

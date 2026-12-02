@@ -68,7 +68,8 @@ var SHEET_SCHEMAS = {
   DB_SUPPORT: {
     ATKMaster: ['atkId', 'kode', 'namaBarang', 'satuan', 'stokSaatIni', 'stokMinimal'],
     PermintaanATK: ['reqId', 'pemohonId', 'namaPemohon', 'unitId', 'tanggal', 'itemsJson', 'keperluan', 'status', 'approverId', 'catatanApprover', 'createdAt'],
-    RencanaBelanja: ['rencanaId', 'tahun', 'triwulan', 'bulan', 'unitId', 'akunBelanja', 'uraian', 'pagu', 'targetRealisasi', 'updatedAt', 'jenisBelanja', 'tanggalDokumen', 'nomorDokumen', 'batchId'],
+    RencanaBelanja: ['rencanaId', 'tahun', 'triwulan', 'bulan', 'unitId', 'akunBelanja', 'uraian', 'pagu', 'targetRealisasi', 'updatedAt', 'jenisBelanja', 'tanggalDokumen', 'nomorDokumen', 'batchId', 'sourceType'],
+    PaguBelanja: ['paguId', 'tahun', 'triwulan', 'bulan', 'unitId', 'jenisBelanja', 'akunBelanja', 'uraian', 'pagu', 'tanggalDokumen', 'nomorDokumen', 'batchId', 'sourceType', 'updatedAt'],
     RevisiBelanja: ['revisiId', 'tahun', 'triwulan', 'tanggalRevisi', 'unitId', 'jenisBelanja', 'akunBelanja', 'uraian', 'jenisRevisi', 'nominalRevisi', 'nomorDokumen', 'keterangan', 'createdBy', 'createdAt', 'bulan', 'revisiKe', 'kategoriRevisi', 'batchId'],
     PaguDokumen: ['dokumenId', 'tahun', 'bulan', 'tanggal', 'nomorDokumen', 'jenisData', 'jenisRevisi', 'revisiKe', 'paguTotal', 'netRevisi', 'jumlahAkun', 'createdBy', 'createdAt'],
     RealisasiBelanja: ['realisasiId', 'rencanaId', 'tahun', 'triwulan', 'bulan', 'unitId', 'nominalRealisasi', 'keterangan', 'createdBy', 'createdAt', 'jenisBelanja', 'akunBelanja']

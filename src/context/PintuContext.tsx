@@ -193,6 +193,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     atkMaster: arr(data.atkMaster),
     permintaanAtk: arr(data.permintaanAtk),
     rencanaBelanja: arr(data.rencanaBelanja),
+    paguBelanja: arr(data.paguBelanja),
     revisiBelanja: arr(data.revisiBelanja),
     paguDokumen: arr(data.paguDokumen),
     realisasiBelanja: arr(data.realisasiBelanja),
@@ -240,7 +241,9 @@ function sanitizeSnapshotForSekelik(snap: PintuDatabaseSnapshot): PintuDatabaseS
     atkMaster: [],
     permintaanAtk: [],
     rencanaBelanja: [],
+    paguBelanja: [],
     revisiBelanja: [],
+    paguDokumen: [],
     realisasiBelanja: [],
     ketidakhadiran: [],
     penunjukanPlh: [],
@@ -493,12 +496,17 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             result && typeof result === 'object'
               ? (result as {
                   unitId?: string;
+                  updatedPaguIds?: string[];
                   updatedRencanaIds?: string[];
                   updatedRevisiIds?: string[];
                   updatedAt?: string;
                 })
               : null;
           const resolvedUnitId = resObj?.unitId || nextUnitId;
+          const paguSet = new Set(
+            resObj?.updatedPaguIds ||
+              (Array.isArray(payload.paguIds) ? payload.paguIds.map(String) : []),
+          );
           const rncSet = new Set(
             resObj?.updatedRencanaIds ||
               (Array.isArray(payload.rencanaIds) ? payload.rencanaIds.map(String) : []),
@@ -509,6 +517,11 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           );
           return {
             ...prev,
+            paguBelanja: (prev.paguBelanja || []).map((p) =>
+              paguSet.has(p.paguId)
+                ? { ...p, unitId: resolvedUnitId, updatedAt: resObj?.updatedAt || nowIso }
+                : p,
+            ),
             rencanaBelanja: prev.rencanaBelanja.map((r) =>
               rncSet.has(r.rencanaId)
                 ? { ...r, unitId: resolvedUnitId, updatedAt: resObj?.updatedAt || nowIso }
@@ -518,7 +531,9 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               revSet.has(rev.revisiId) ? { ...rev, unitId: resolvedUnitId } : rev,
             ),
             realisasiBelanja: prev.realisasiBelanja.map((rls) =>
-              rncSet.has(rls.rencanaId) ? { ...rls, unitId: resolvedUnitId } : rls,
+              rncSet.has(rls.rencanaId) || paguSet.has(rls.rencanaId)
+                ? { ...rls, unitId: resolvedUnitId }
+                : rls,
             ),
             lastSyncedAt: nowIso,
           };
@@ -556,11 +571,16 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             result && typeof result === 'object'
               ? (result as {
                   dokumen?: NonNullable<PintuDatabaseSnapshot['paguDokumen']>[number];
+                  createdPagu?: NonNullable<PintuDatabaseSnapshot['paguBelanja']>;
                   createdRencana?: PintuDatabaseSnapshot['rencanaBelanja'];
                   createdRevisi?: NonNullable<PintuDatabaseSnapshot['revisiBelanja']>;
                 })
               : null;
           if (!resObj) return prev;
+          const nextPagu =
+            Array.isArray(resObj.createdPagu) && resObj.createdPagu.length > 0
+              ? [...resObj.createdPagu.slice().reverse(), ...(prev.paguBelanja || [])]
+              : prev.paguBelanja || [];
           const nextRencana =
             Array.isArray(resObj.createdRencana) && resObj.createdRencana.length > 0
               ? [...resObj.createdRencana.slice().reverse(), ...prev.rencanaBelanja]
@@ -577,6 +597,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             : prev.paguDokumen || [];
           return {
             ...prev,
+            paguBelanja: nextPagu,
             rencanaBelanja: nextRencana,
             revisiBelanja: nextRevisi,
             paguDokumen: nextDocs,
@@ -615,6 +636,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           return {
             ...prev,
             paguDokumen: (prev.paguDokumen || []).filter((d) => d.dokumenId !== dokumenId),
+            paguBelanja: (prev.paguBelanja || []).filter((p) => p.batchId !== dokumenId),
             rencanaBelanja: prev.rencanaBelanja.filter((r) => r.batchId !== dokumenId),
             revisiBelanja: (prev.revisiBelanja || []).filter((r) => r.batchId !== dokumenId),
             ...(resObj?.defaultPaguByYear

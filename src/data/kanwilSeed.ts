@@ -106,6 +106,7 @@ export function createKanwilSeedData(): PintuDatabaseSnapshot {
     atkMaster: [],
     permintaanAtk: [],
     rencanaBelanja: [],
+    paguBelanja: [],
     revisiBelanja: [],
     paguDokumen: [],
     realisasiBelanja: [],

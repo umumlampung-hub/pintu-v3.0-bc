@@ -116,6 +116,7 @@ function getBootstrapSnapshot_(actor) {
       return r;
     }),
     rencanaBelanja: isPublicOnly ? [] : readTable_('DB_SUPPORT', 'RencanaBelanja'),
+    paguBelanja: isPublicOnly ? [] : readTable_('DB_SUPPORT', 'PaguBelanja'),
     revisiBelanja: isPublicOnly ? [] : readTable_('DB_SUPPORT', 'RevisiBelanja'),
     paguDokumen: isPublicOnly ? [] : readTable_('DB_SUPPORT', 'PaguDokumen'),
     realisasiBelanja: isPublicOnly ? [] : readTable_('DB_SUPPORT', 'RealisasiBelanja'),

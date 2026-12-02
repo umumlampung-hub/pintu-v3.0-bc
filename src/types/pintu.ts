@@ -263,6 +263,24 @@ export interface RencanaBelanja {
   tanggalDokumen?: string; // YYYY-MM-DD
   nomorDokumen?: string; // Nomor SP DIPA
   batchId?: string; // ID dokumen perekaman FA Detail 16 / POK
+  sourceType?: 'fa-detail-16' | 'pok' | 'manual';
+  updatedAt: string;
+}
+
+export interface PaguBelanjaItem {
+  paguId: string;
+  tahun: number;
+  triwulan: 1 | 2 | 3 | 4;
+  bulan?: number; // 1-12
+  unitId: string;
+  jenisBelanja?: JenisBelanjaKode | string;
+  akunBelanja: string;
+  uraian: string;
+  pagu: number;
+  tanggalDokumen?: string; // YYYY-MM-DD
+  nomorDokumen?: string; // Nomor SP DIPA
+  batchId?: string; // ID dokumen perekaman FA Detail 16 / POK
+  sourceType?: 'fa-detail-16' | 'pok';
   updatedAt: string;
 }
 
@@ -505,6 +523,7 @@ export interface PintuDatabaseSnapshot {
   atkMaster: ATKMasterItem[];
   permintaanAtk: PermintaanATK[];
   rencanaBelanja: RencanaBelanja[];
+  paguBelanja?: PaguBelanjaItem[];
   revisiBelanja?: RevisiBelanja[];
   paguDokumen?: PaguDokumenRecord[];
   realisasiBelanja: RealisasiBelanja[];

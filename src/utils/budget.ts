@@ -1,5 +1,6 @@
 import type {
   JenisBelanjaKode,
+  PaguBelanjaItem,
   PaguDokumenRecord,
   RealisasiBelanja,
   RencanaBelanja,
@@ -157,8 +158,78 @@ export interface PaguDokumenDisplayItem extends PaguDokumenRecord {
   legacyKey?: string;
 }
 
-function makeLegacyAwalKey(r: Pick<RencanaBelanja, 'tahun' | 'nomorDokumen' | 'tanggalDokumen'>): string {
+function makeLegacyAwalKey(
+  r: Pick<RencanaBelanja | PaguBelanjaItem, 'tahun' | 'nomorDokumen' | 'tanggalDokumen'>,
+): string {
   return `${Number(r.tahun) || 0}::${String(r.nomorDokumen || '').trim().toLowerCase()}::${String(r.tanggalDokumen || '').trim()}`;
+}
+
+export function isFaDetailRencanaRecord(
+  r: Pick<RencanaBelanja, 'sourceType' | 'batchId'>,
+  paguDokumen: PaguDokumenRecord[] = [],
+): boolean {
+  if (r.sourceType === 'fa-detail-16') return true;
+  if (!r.batchId) return false;
+  if (r.batchId.startsWith('PAGU-DOC-')) return true;
+  return paguDokumen.some((d) => d.dokumenId === r.batchId);
+}
+
+interface MergedPaguBelanjaItem extends PaguBelanjaItem {
+  legacyRencanaId?: string;
+}
+
+export function splitMonthlyRencanaAndLegacyPagu(
+  rencanaBelanja: RencanaBelanja[] = [],
+  paguDokumen: PaguDokumenRecord[] = [],
+): {
+  monthlyRencana: RencanaBelanja[];
+  legacyFaPagu: MergedPaguBelanjaItem[];
+} {
+  const monthlyRencana: RencanaBelanja[] = [];
+  const legacyFaPagu: MergedPaguBelanjaItem[] = [];
+  for (const r of rencanaBelanja) {
+    if (isFaDetailRencanaRecord(r, paguDokumen)) {
+      legacyFaPagu.push({
+        paguId: r.rencanaId,
+        legacyRencanaId: r.rencanaId,
+        tahun: r.tahun,
+        triwulan: r.triwulan,
+        bulan: r.bulan,
+        unitId: r.unitId,
+        jenisBelanja: r.jenisBelanja,
+        akunBelanja: r.akunBelanja,
+        uraian: r.uraian,
+        pagu: r.pagu,
+        tanggalDokumen: r.tanggalDokumen,
+        nomorDokumen: r.nomorDokumen,
+        batchId: r.batchId,
+        sourceType: 'fa-detail-16',
+        updatedAt: r.updatedAt,
+      });
+    } else {
+      monthlyRencana.push(r);
+    }
+  }
+  return { monthlyRencana, legacyFaPagu };
+}
+
+function mergePaguBelanjaSources(
+  paguBelanja: PaguBelanjaItem[] = [],
+  legacyFaPagu: MergedPaguBelanjaItem[] = [],
+): MergedPaguBelanjaItem[] {
+  const seenIds = new Set<string>();
+  const merged: MergedPaguBelanjaItem[] = [];
+  for (const p of paguBelanja) {
+    if (!p?.paguId || seenIds.has(p.paguId)) continue;
+    seenIds.add(p.paguId);
+    merged.push(p);
+  }
+  for (const leg of legacyFaPagu) {
+    if (!leg?.paguId || seenIds.has(leg.paguId)) continue;
+    seenIds.add(leg.paguId);
+    merged.push(leg);
+  }
+  return merged;
 }
 
 function makeLegacyRevKey(
@@ -190,10 +261,11 @@ function comparePaguDocsChronological(a: PaguDokumenDisplayItem, b: PaguDokumenD
 
 export function buildPaguHistoryList(params: {
   paguDokumen?: PaguDokumenRecord[];
+  paguBelanja?: PaguBelanjaItem[];
   rencanaBelanja?: RencanaBelanja[];
   revisiBelanja?: RevisiBelanja[];
 }): PaguDokumenDisplayItem[] {
-  const { paguDokumen = [], rencanaBelanja = [], revisiBelanja = [] } = params;
+  const { paguDokumen = [], paguBelanja = [], rencanaBelanja = [], revisiBelanja = [] } = params;
   const items: PaguDokumenDisplayItem[] = [];
   const persistedIds = new Set<string>();
 
@@ -211,10 +283,17 @@ export function buildPaguHistoryList(params: {
     });
   }
 
-  // Synthesize legacy RNC-POK-* Pagu Awal rows that are not covered by paguDokumen
-  const legacyAwalGroups = new Map<string, RencanaBelanja[]>();
+  // Synthesize legacy PaguBelanja / RNC-POK-* Pagu Awal rows that are not covered by paguDokumen
+  const legacyAwalGroups = new Map<string, Array<PaguBelanjaItem | RencanaBelanja>>();
+  for (const p of paguBelanja) {
+    if (p.batchId && persistedIds.has(p.batchId)) continue;
+    const key = p.batchId ? `BATCH::${p.batchId}` : makeLegacyAwalKey(p);
+    const list = legacyAwalGroups.get(key);
+    if (list) list.push(p);
+    else legacyAwalGroups.set(key, [p]);
+  }
   for (const r of rencanaBelanja) {
-    if (!r.rencanaId.startsWith('RNC-POK-')) continue;
+    if (!r.rencanaId.startsWith('RNC-POK-') && !isFaDetailRencanaRecord(r, paguDokumen)) continue;
     if (r.batchId && persistedIds.has(r.batchId)) continue;
     const key = r.batchId ? `BATCH::${r.batchId}` : makeLegacyAwalKey(r);
     const list = legacyAwalGroups.get(key);
@@ -305,30 +384,37 @@ export function buildPaguHistoryList(params: {
 
 export function resolveActiveBudgetSlice(params: {
   rencanaBelanja: RencanaBelanja[];
+  paguBelanja?: PaguBelanjaItem[];
   revisiBelanja?: RevisiBelanja[];
   paguDokumen?: PaguDokumenRecord[];
   defaultPaguByYear?: Record<string, string>;
   tahun: number;
 }): {
   rencanaBelanja: RencanaBelanja[];
+  paguBelanja: MergedPaguBelanjaItem[];
   revisiBelanja: RevisiBelanja[];
   activeDoc: PaguDokumenDisplayItem | null;
 } {
   const {
     rencanaBelanja,
+    paguBelanja = [],
     revisiBelanja = [],
     paguDokumen = [],
     defaultPaguByYear,
     tahun,
   } = params;
   const targetYear = Number(tahun);
+  const { monthlyRencana, legacyFaPagu } = splitMonthlyRencanaAndLegacyPagu(rencanaBelanja, paguDokumen);
+  const allPagu = mergePaguBelanjaSources(paguBelanja, legacyFaPagu);
+
   const activeDocId = defaultPaguByYear?.[String(targetYear)];
   if (!activeDocId) {
-    return { rencanaBelanja, revisiBelanja, activeDoc: null };
+    return { rencanaBelanja: monthlyRencana, paguBelanja: allPagu, revisiBelanja, activeDoc: null };
   }
 
   const yearDocs = buildPaguHistoryList({
     paguDokumen,
+    paguBelanja,
     rencanaBelanja,
     revisiBelanja,
   })
@@ -337,7 +423,7 @@ export function resolveActiveBudgetSlice(params: {
 
   const targetIdx = yearDocs.findIndex((d) => d.dokumenId === activeDocId);
   if (targetIdx === -1) {
-    return { rencanaBelanja, revisiBelanja, activeDoc: null };
+    return { rencanaBelanja: monthlyRencana, paguBelanja: allPagu, revisiBelanja, activeDoc: null };
   }
 
   const targetDoc = yearDocs[targetIdx];
@@ -353,15 +439,24 @@ export function resolveActiveBudgetSlice(params: {
   }
   const baseAwalDoc = baseAwalIdx !== -1 ? yearDocs[baseAwalIdx] : null;
 
-  const filteredRencana = rencanaBelanja.filter((r) => {
-    if (Number(r.tahun) !== targetYear) return true;
-    if (!r.rencanaId.startsWith('RNC-POK-')) return true;
+  const matchesBaseAwal = (item: Pick<RencanaBelanja | PaguBelanjaItem, 'tahun' | 'batchId' | 'nomorDokumen' | 'tanggalDokumen'>) => {
     if (!baseAwalDoc) return false;
     if (baseAwalDoc.isPersisted) {
-      return r.batchId === baseAwalDoc.dokumenId;
+      return item.batchId === baseAwalDoc.dokumenId;
     }
-    const key = r.batchId ? `BATCH::${r.batchId}` : makeLegacyAwalKey(r);
+    const key = item.batchId ? `BATCH::${item.batchId}` : makeLegacyAwalKey(item);
     return key === baseAwalDoc.legacyKey;
+  };
+
+  const filteredPagu = allPagu.filter((p) => {
+    if (Number(p.tahun) !== targetYear) return true;
+    return matchesBaseAwal(p);
+  });
+
+  const filteredRencana = monthlyRencana.filter((r) => {
+    if (Number(r.tahun) !== targetYear) return true;
+    if (!r.rencanaId.startsWith('RNC-POK-')) return true;
+    return matchesBaseAwal(r);
   });
 
   let filteredRevisi: RevisiBelanja[];
@@ -392,6 +487,7 @@ export function resolveActiveBudgetSlice(params: {
 
   return {
     rencanaBelanja: filteredRencana,
+    paguBelanja: filteredPagu,
     revisiBelanja: filteredRevisi,
     activeDoc: targetDoc,
   };
@@ -402,10 +498,14 @@ export function getAvailableBudgetYears(
   realisasiBelanja: RealisasiBelanja[],
   revisiBelanja: RevisiBelanja[] = [],
   paguDokumen: PaguDokumenRecord[] = [],
+  paguBelanja: PaguBelanjaItem[] = [],
 ): number[] {
   const years = new Set<number>();
   for (const r of rencanaBelanja) {
     if (r.tahun) years.add(Number(r.tahun));
+  }
+  for (const p of paguBelanja) {
+    if (p.tahun) years.add(Number(p.tahun));
   }
   for (const r of realisasiBelanja) {
     if (r.tahun) years.add(Number(r.tahun));
@@ -447,6 +547,7 @@ function makeEmptyCell(): TriwulanCellStat {
  */
 export function computeJenisBelanjaTriwulanSummary(params: {
   rencanaBelanja: RencanaBelanja[];
+  paguBelanja?: PaguBelanjaItem[];
   realisasiBelanja: RealisasiBelanja[];
   revisiBelanja?: RevisiBelanja[];
   paguDokumen?: PaguDokumenRecord[];
@@ -456,6 +557,7 @@ export function computeJenisBelanjaTriwulanSummary(params: {
 }): JenisBelanjaTriwulanSummary {
   const {
     rencanaBelanja: rawRencana,
+    paguBelanja: rawPagu = [],
     realisasiBelanja,
     revisiBelanja: rawRevisi = [],
     paguDokumen,
@@ -463,20 +565,29 @@ export function computeJenisBelanjaTriwulanSummary(params: {
     tahun,
     unitId,
   } = params;
-  const { rencanaBelanja, revisiBelanja } = resolveActiveBudgetSlice({
+  const { rencanaBelanja, paguBelanja, revisiBelanja } = resolveActiveBudgetSlice({
     rencanaBelanja: rawRencana,
+    paguBelanja: rawPagu,
     revisiBelanja: rawRevisi,
     paguDokumen,
     defaultPaguByYear,
     tahun,
   });
-  const rencanaById = new Map<string, RencanaBelanja>();
+  const refById = new Map<string, Pick<RencanaBelanja, 'akunBelanja' | 'jenisBelanja' | 'uraian'>>();
   for (const r of rawRencana) {
-    rencanaById.set(r.rencanaId, r);
+    refById.set(r.rencanaId, r);
+  }
+  for (const p of rawPagu) {
+    if (!refById.has(p.paguId)) {
+      refById.set(p.paguId, p);
+    }
   }
 
   const matchesUnit = (itemUnitId?: string) => !unitId || unitId === 'ALL' || itemUnitId === unitId;
 
+  const paguYear = paguBelanja.filter(
+    (p) => Number(p.tahun) === tahun && matchesUnit(p.unitId),
+  );
   const rencanaYear = rencanaBelanja.filter(
     (r) => Number(r.tahun) === tahun && matchesUnit(r.unitId),
   );
@@ -487,14 +598,18 @@ export function computeJenisBelanjaTriwulanSummary(params: {
     (r) => Number(r.tahun) === tahun && matchesUnit(r.unitId),
   );
 
-  const { baselineItems: baselineRencana } = selectBaselineRencanaRows(rencanaYear);
+  const { baselineItems: legacyBaseline } = selectBaselineRencanaRows(rencanaYear, paguYear);
   const paguAwalByJenis: Record<JenisBelanjaKode, number> = {
     '51': 0,
     '52': 0,
     '53': 0,
   };
 
-  for (const r of baselineRencana) {
+  for (const p of paguYear) {
+    const kode = resolveJenisBelanjaKode(p.akunBelanja, p.jenisBelanja);
+    paguAwalByJenis[kode] += Number(p.pagu) || 0;
+  }
+  for (const r of legacyBaseline) {
     const kode = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
     paguAwalByJenis[kode] += Number(r.pagu) || 0;
   }
@@ -519,7 +634,7 @@ export function computeJenisBelanjaTriwulanSummary(params: {
   };
 
   for (const r of realisasiYear) {
-    const linked = rencanaById.get(r.rencanaId);
+    const linked = refById.get(r.rencanaId);
     const kode = resolveJenisBelanjaKode(
       r.akunBelanja || linked?.akunBelanja,
       r.jenisBelanja || linked?.jenisBelanja,
@@ -647,22 +762,33 @@ function normalizeTextForMatch(val?: string): string {
     .trim();
 }
 
-function makeBaselineScopeKey(r: RencanaBelanja): string {
+function makeBaselineScopeKey(
+  r: Pick<RencanaBelanja | PaguBelanjaItem, 'unitId' | 'akunBelanja' | 'jenisBelanja' | 'uraian'>,
+): string {
   return `${r.unitId}::${resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja)}::${extractAkunCodeForMatch(r.akunBelanja)}::${normalizeTextForMatch(r.uraian)}`;
 }
 
 /**
- * Memilih baris baseline Pagu Awal dari daftar rencana belanja tahun berjalan:
- * - Memprioritaskan baris POK/legacy (!bulan atau RNC-POK-*) pada triwulan paling awal per scope
- *   sehingga POK yang diunggah pada TW I maupun TW II–IV tetap terbaca sebagai Pagu Awal tanpa duplikasi.
- * - Jika suatu scope belum punya baseline POK/legacy, fallback ke rencana manual bulan Januari (TW I).
+ * Memilih baris baseline Pagu Awal dari daftar rencana belanja tahun berjalan (hanya untuk fallback/legacy):
+ * - Jika sudah ada baris pada tabel PaguBelanja (FA Detail), rencana bulanan manual tidak dijumlahkan ulang sebagai Pagu Awal.
+ * - Memprioritaskan baris POK/legacy (!bulan atau RNC-POK-*) pada triwulan paling awal per scope yang belum ada di PaguBelanja.
+ * - Jika belum ada PaguBelanja maupun POK/legacy sama sekali, fallback ke rencana manual bulan Januari (TW I).
  */
-function selectBaselineRencanaRows(rencanaList: RencanaBelanja[]): {
+function selectBaselineRencanaRows(
+  rencanaList: RencanaBelanja[],
+  paguBelanjaList: PaguBelanjaItem[] = [],
+): {
   baselineItems: RencanaBelanja[];
   hasPokForUnitJenis: Set<string>;
 } {
   const byScope = new Map<string, RencanaBelanja[]>();
   const hasPokForUnitJenis = new Set<string>();
+  const paguScopes = new Set<string>();
+
+  for (const p of paguBelanjaList) {
+    hasPokForUnitJenis.add(`${p.unitId}::${resolveJenisBelanjaKode(p.akunBelanja, p.jenisBelanja)}`);
+    paguScopes.add(makeBaselineScopeKey(p));
+  }
 
   for (const r of rencanaList) {
     if (r.rencanaId.startsWith('RNC-POK-')) {
@@ -679,7 +805,10 @@ function selectBaselineRencanaRows(rencanaList: RencanaBelanja[]): {
 
   const baselineItems: RencanaBelanja[] = [];
 
-  for (const rows of byScope.values()) {
+  for (const [scopeKey, rows] of byScope.entries()) {
+    if (paguScopes.has(scopeKey)) {
+      continue;
+    }
     const pokOrLegacy = rows.filter((r) => !r.bulan || r.rencanaId.startsWith('RNC-POK-'));
     if (pokOrLegacy.length > 0) {
       let minTw = 4;
@@ -698,9 +827,11 @@ function selectBaselineRencanaRows(rencanaList: RencanaBelanja[]): {
       continue;
     }
 
-    const manualJan = rows.find((r) => Number(r.triwulan) === 1 && Number(r.bulan) === 1);
-    if (manualJan) {
-      baselineItems.push(manualJan);
+    if (paguBelanjaList.length === 0) {
+      const manualJan = rows.find((r) => Number(r.triwulan) === 1 && Number(r.bulan) === 1);
+      if (manualJan) {
+        baselineItems.push(manualJan);
+      }
     }
   }
 
@@ -740,16 +871,18 @@ export interface DaftarPaguBelanjaItem {
   paguAwal: number;
   netRevisi: number;
   pagu: number;
+  paguIds: string[];
   rencanaIds: string[];
   revisiIds: string[];
 }
 
 /**
  * Menyusun Daftar Pagu Belanja per Unit Kerja, Jenis/Akun & Uraian
- * berdasarkan dokumen Pagu Awal + akumulasi revisi yang aktif sesuai pilihan Pagu Default.
+ * berdasarkan dokumen Pagu Awal (FA Detail / PaguBelanja) + akumulasi revisi yang aktif sesuai pilihan Pagu Default.
  */
 export function buildDaftarPaguBelanja(params: {
   rencanaBelanja: RencanaBelanja[];
+  paguBelanja?: PaguBelanjaItem[];
   revisiBelanja?: RevisiBelanja[];
   paguDokumen?: PaguDokumenRecord[];
   defaultPaguByYear?: Record<string, string>;
@@ -760,6 +893,7 @@ export function buildDaftarPaguBelanja(params: {
 } {
   const {
     rencanaBelanja: rawRencana,
+    paguBelanja: rawPagu = [],
     revisiBelanja: rawRevisi = [],
     paguDokumen,
     defaultPaguByYear,
@@ -769,46 +903,83 @@ export function buildDaftarPaguBelanja(params: {
   const targetYear = Number(tahun);
   const activeSlice = resolveActiveBudgetSlice({
     rencanaBelanja: rawRencana,
+    paguBelanja: rawPagu,
     revisiBelanja: rawRevisi,
     paguDokumen,
     defaultPaguByYear,
     tahun: targetYear,
   });
 
+  const yearPagu = activeSlice.paguBelanja.filter((p) => Number(p.tahun) === targetYear);
   const yearRencana = activeSlice.rencanaBelanja.filter((r) => Number(r.tahun) === targetYear);
   const yearRevisi = activeSlice.revisiBelanja.filter((rev) => Number(rev.tahun) === targetYear);
-  const { baselineItems } = selectBaselineRencanaRows(yearRencana);
+  const { baselineItems: legacyBaseline } = selectBaselineRencanaRows(yearRencana, yearPagu);
 
   const rowMap = new Map<string, DaftarPaguBelanjaItem & { uraianNorm: string }>();
 
-  for (const r of baselineItems) {
-    const jenis = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
-    const akunKode = extractAkunCodeForMatch(r.akunBelanja);
-    const uraianNorm = normalizeTextForMatch(r.uraian);
-    const key = `${r.unitId}::${jenis}::${akunKode}::${uraianNorm}`;
+  const upsertBaselineRow = (row: {
+    unitId: string;
+    jenisBelanja?: JenisBelanjaKode | string;
+    akunBelanja: string;
+    uraian: string;
+    pagu: number;
+    paguId?: string;
+    rencanaId?: string;
+  }) => {
+    const jenis = resolveJenisBelanjaKode(row.akunBelanja, row.jenisBelanja);
+    const akunKode = extractAkunCodeForMatch(row.akunBelanja);
+    const uraianNorm = normalizeTextForMatch(row.uraian);
+    const key = `${row.unitId}::${jenis}::${akunKode}::${uraianNorm}`;
     const existing = rowMap.get(key);
     if (existing) {
-      existing.paguAwal += Number(r.pagu) || 0;
-      if (!existing.rencanaIds.includes(r.rencanaId)) {
-        existing.rencanaIds.push(r.rencanaId);
+      existing.paguAwal += Number(row.pagu) || 0;
+      if (row.paguId && !existing.paguIds.includes(row.paguId)) {
+        existing.paguIds.push(row.paguId);
+      }
+      if (row.rencanaId && !existing.rencanaIds.includes(row.rencanaId)) {
+        existing.rencanaIds.push(row.rencanaId);
       }
     } else {
       rowMap.set(key, {
         key,
         tahun: targetYear,
-        unitId: r.unitId,
+        unitId: row.unitId,
         jenisBelanja: jenis,
-        akunBelanja: r.akunBelanja || '-',
+        akunBelanja: row.akunBelanja || '-',
         akunKode,
-        uraian: r.uraian || r.akunBelanja || '-',
+        uraian: row.uraian || row.akunBelanja || '-',
         uraianNorm,
-        paguAwal: Number(r.pagu) || 0,
+        paguAwal: Number(row.pagu) || 0,
         netRevisi: 0,
-        pagu: Number(r.pagu) || 0,
-        rencanaIds: [r.rencanaId],
+        pagu: Number(row.pagu) || 0,
+        paguIds: row.paguId ? [row.paguId] : [],
+        rencanaIds: row.rencanaId ? [row.rencanaId] : [],
         revisiIds: [],
       });
     }
+  };
+
+  for (const p of yearPagu) {
+    upsertBaselineRow({
+      unitId: p.unitId,
+      jenisBelanja: p.jenisBelanja,
+      akunBelanja: p.akunBelanja,
+      uraian: p.uraian,
+      pagu: p.pagu,
+      paguId: p.legacyRencanaId ? undefined : p.paguId,
+      rencanaId: p.legacyRencanaId,
+    });
+  }
+
+  for (const r of legacyBaseline) {
+    upsertBaselineRow({
+      unitId: r.unitId,
+      jenisBelanja: r.jenisBelanja,
+      akunBelanja: r.akunBelanja,
+      uraian: r.uraian,
+      pagu: r.pagu,
+      rencanaId: r.rencanaId,
+    });
   }
 
   for (const rev of yearRevisi) {
@@ -847,6 +1018,7 @@ export function buildDaftarPaguBelanja(params: {
           paguAwal: 0,
           netRevisi: 0,
           pagu: 0,
+          paguIds: [],
           rencanaIds: [],
           revisiIds: [],
         };
@@ -889,6 +1061,7 @@ export function buildDaftarPaguBelanja(params: {
  */
 export function computeMonthlyEffectivePagu(params: {
   rencanaBelanja: RencanaBelanja[];
+  paguBelanja?: PaguBelanjaItem[];
   revisiBelanja?: RevisiBelanja[];
   realisasiBelanja: RealisasiBelanja[];
   paguDokumen?: PaguDokumenRecord[];
@@ -902,6 +1075,7 @@ export function computeMonthlyEffectivePagu(params: {
 }): MonthlyEffectivePaguResult {
   const {
     rencanaBelanja: rawRencana,
+    paguBelanja: rawPagu = [],
     revisiBelanja: rawRevisi = [],
     realisasiBelanja,
     paguDokumen,
@@ -916,6 +1090,7 @@ export function computeMonthlyEffectivePagu(params: {
 
   const { items: daftarPaguItems } = buildDaftarPaguBelanja({
     rencanaBelanja: rawRencana,
+    paguBelanja: rawPagu,
     revisiBelanja: rawRevisi,
     paguDokumen,
     defaultPaguByYear,
@@ -927,9 +1102,14 @@ export function computeMonthlyEffectivePagu(params: {
   const targetAkunCode = extractAkunCodeForMatch(akunBelanja);
   const targetUraianNorm = normalizeTextForMatch(uraian);
 
-  const rencanaById = new Map<string, RencanaBelanja>();
+  const refById = new Map<string, Pick<RencanaBelanja, 'akunBelanja' | 'jenisBelanja' | 'uraian'>>();
   for (const r of rawRencana) {
-    rencanaById.set(r.rencanaId, r);
+    refById.set(r.rencanaId, r);
+  }
+  for (const p of rawPagu) {
+    if (!refById.has(p.paguId)) {
+      refById.set(p.paguId, p);
+    }
   }
 
   const unitJenisItems = daftarPaguItems.filter(
@@ -967,7 +1147,7 @@ export function computeMonthlyEffectivePagu(params: {
   const realisasiMatching = realisasiBelanja.filter((r) => {
     if (Number(r.tahun) !== Number(tahun)) return false;
     if (r.unitId !== unitId) return false;
-    const linked = rencanaById.get(r.rencanaId);
+    const linked = refById.get(r.rencanaId);
     const rKode = resolveJenisBelanjaKode(r.akunBelanja || linked?.akunBelanja, r.jenisBelanja || linked?.jenisBelanja);
     if (rKode !== targetKode) return false;
     if (scopeLabel === 'Output & Akun POK') {
@@ -1076,6 +1256,7 @@ export interface MonthlyBudgetReport {
  */
 export function computeMonthlyBudgetReport(params: {
   rencanaBelanja: RencanaBelanja[];
+  paguBelanja?: PaguBelanjaItem[];
   realisasiBelanja: RealisasiBelanja[];
   revisiBelanja?: RevisiBelanja[];
   paguDokumen?: PaguDokumenRecord[];
@@ -1086,6 +1267,7 @@ export function computeMonthlyBudgetReport(params: {
 }): MonthlyBudgetReport {
   const {
     rencanaBelanja: rawRencana,
+    paguBelanja: rawPagu = [],
     realisasiBelanja,
     revisiBelanja: rawRevisi = [],
     paguDokumen,
@@ -1094,8 +1276,9 @@ export function computeMonthlyBudgetReport(params: {
     bulan,
     unitId,
   } = params;
-  const { rencanaBelanja, revisiBelanja } = resolveActiveBudgetSlice({
+  const { rencanaBelanja, paguBelanja, revisiBelanja } = resolveActiveBudgetSlice({
     rencanaBelanja: rawRencana,
+    paguBelanja: rawPagu,
     revisiBelanja: rawRevisi,
     paguDokumen,
     defaultPaguByYear,
@@ -1104,20 +1287,30 @@ export function computeMonthlyBudgetReport(params: {
   const targetBulan = Math.min(12, Math.max(1, Math.round(Number(bulan) || 1)));
   const matchesUnit = (itemUnitId?: string) => !unitId || unitId === 'ALL' || itemUnitId === unitId;
 
-  const rencanaById = new Map<string, RencanaBelanja>();
+  const refById = new Map<string, Pick<RencanaBelanja, 'akunBelanja' | 'jenisBelanja' | 'uraian'>>();
   for (const r of rawRencana) {
-    rencanaById.set(r.rencanaId, r);
+    refById.set(r.rencanaId, r);
+  }
+  for (const p of rawPagu) {
+    if (!refById.has(p.paguId)) {
+      refById.set(p.paguId, p);
+    }
   }
 
+  const paguYear = paguBelanja.filter((p) => Number(p.tahun) === Number(tahun) && matchesUnit(p.unitId));
   const rencanaYear = rencanaBelanja.filter((r) => Number(r.tahun) === Number(tahun) && matchesUnit(r.unitId));
   const revisiYear = revisiBelanja.filter((r) => Number(r.tahun) === Number(tahun) && matchesUnit(r.unitId));
   const realisasiYear = realisasiBelanja.filter((r) => Number(r.tahun) === Number(tahun) && matchesUnit(r.unitId));
 
   // 1. Deduplicate baseline Pagu Awal
-  const { baselineItems: baselineRencana, hasPokForUnitJenis } = selectBaselineRencanaRows(rencanaYear);
+  const { baselineItems: legacyBaseline, hasPokForUnitJenis } = selectBaselineRencanaRows(rencanaYear, paguYear);
   const paguAwalByJenis: Record<JenisBelanjaKode, number> = { '51': 0, '52': 0, '53': 0 };
 
-  for (const r of baselineRencana) {
+  for (const p of paguYear) {
+    const kode = resolveJenisBelanjaKode(p.akunBelanja, p.jenisBelanja);
+    paguAwalByJenis[kode] += Number(p.pagu) || 0;
+  }
+  for (const r of legacyBaseline) {
     const kode = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
     paguAwalByJenis[kode] += Number(r.pagu) || 0;
   }
@@ -1138,7 +1331,7 @@ export function computeMonthlyBudgetReport(params: {
   }
 
   for (const r of realisasiYear) {
-    const linked = rencanaById.get(r.rencanaId);
+    const linked = refById.get(r.rencanaId);
     const kode = resolveJenisBelanjaKode(
       r.akunBelanja || linked?.akunBelanja,
       r.jenisBelanja || linked?.jenisBelanja,
@@ -1236,7 +1429,13 @@ export function computeMonthlyBudgetReport(params: {
     }
   >();
 
-  for (const r of baselineRencana) {
+  const addBaselineDetailRow = (r: {
+    unitId: string;
+    jenisBelanja?: JenisBelanjaKode | string;
+    akunBelanja: string;
+    uraian: string;
+    pagu: number;
+  }) => {
     const jenis = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
     const akunCode = extractAkunCodeForMatch(r.akunBelanja);
     const uraianNorm = normalizeTextForMatch(r.uraian);
@@ -1259,6 +1458,13 @@ export function computeMonthlyBudgetReport(params: {
         realisasiBulanIni: 0,
       });
     }
+  };
+
+  for (const p of paguYear) {
+    addBaselineDetailRow(p);
+  }
+  for (const r of legacyBaseline) {
+    addBaselineDetailRow(r);
   }
 
   const findTargetRow = (
@@ -1323,7 +1529,7 @@ export function computeMonthlyBudgetReport(params: {
   for (const r of realisasiYear) {
     const bln = resolveRealisasiBulan(r);
     if (bln > targetBulan) continue;
-    const linked = rencanaById.get(r.rencanaId);
+    const linked = refById.get(r.rencanaId);
     const akunStr = r.akunBelanja || linked?.akunBelanja || '';
     const jenis = resolveJenisBelanjaKode(akunStr, r.jenisBelanja || linked?.jenisBelanja);
     const uraianStr = linked?.uraian || '';

@@ -3,6 +3,7 @@ import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type {
   JenisBelanjaKode,
   JenisRevisiBelanja,
+  PaguBelanjaItem,
   RencanaBelanja,
   RevisiBelanja,
   UnitKerja,
@@ -73,6 +74,7 @@ export interface PokParseOptions {
   tahun: number;
   unitKerja: UnitKerja[];
   existingRencana: RencanaBelanja[];
+  existingPagu?: PaguBelanjaItem[];
   existingRevisi?: RevisiBelanja[];
 }
 
@@ -423,16 +425,12 @@ function lookupExistingPaguForAccount(params: {
   unitId: string;
   tahun: number;
   existingRencana: RencanaBelanja[];
+  existingPagu?: PaguBelanjaItem[];
   existingRevisi: RevisiBelanja[];
 }): number | null {
-  const { akunKode, akunFull, uraian, unitId, tahun, existingRencana, existingRevisi } = params;
+  const { akunKode, akunFull, uraian, unitId, tahun, existingRencana, existingPagu = [], existingRevisi } = params;
   const normUraian = normalizeHeader(uraian);
   const normAkunFull = normalizeHeader(akunFull);
-
-  const yearRencana = existingRencana.filter(
-    (r) => Number(r.tahun) === tahun && r.unitId === unitId,
-  );
-  if (yearRencana.length === 0) return null;
 
   const matchesAccount = (itemAkun: string) => {
     const itemCode = extractAccountCode(itemAkun);
@@ -440,17 +438,51 @@ function lookupExistingPaguForAccount(params: {
     return normalizeHeader(itemAkun) === normAkunFull;
   };
 
+  const yearPagu = existingPagu.filter(
+    (p) => Number(p.tahun) === tahun && p.unitId === unitId,
+  );
+  const yearRencana = existingRencana.filter(
+    (r) => Number(r.tahun) === tahun && r.unitId === unitId,
+  );
+  if (yearPagu.length === 0 && yearRencana.length === 0) return null;
+
+  const paguAccountMatches = yearPagu.filter((p) => matchesAccount(p.akunBelanja));
   const allAccountMatches = yearRencana.filter((r) => matchesAccount(r.akunBelanja));
   const pokBaselineMatches = allAccountMatches.filter(
     (r) => r.rencanaId.startsWith('RNC-POK-') || !r.bulan,
   );
   const tw1Matches = allAccountMatches.filter((r) => Number(r.triwulan) === 1);
-  const candidates =
-    pokBaselineMatches.length > 0
-      ? pokBaselineMatches
-      : tw1Matches.length > 0
-        ? tw1Matches
-        : allAccountMatches;
+
+  type CandidateItem = { uraian: string; triwulan: number; pagu: number };
+  let candidates: CandidateItem[];
+  let usingPokBaseline = false;
+
+  if (paguAccountMatches.length > 0) {
+    candidates = paguAccountMatches.map((p) => ({
+      uraian: p.uraian,
+      triwulan: Number(p.triwulan) || 1,
+      pagu: Number(p.pagu) || 0,
+    }));
+  } else if (pokBaselineMatches.length > 0) {
+    usingPokBaseline = true;
+    candidates = pokBaselineMatches.map((r) => ({
+      uraian: r.uraian,
+      triwulan: Number(r.triwulan) || 1,
+      pagu: Number(r.pagu) || 0,
+    }));
+  } else if (tw1Matches.length > 0) {
+    candidates = tw1Matches.map((r) => ({
+      uraian: r.uraian,
+      triwulan: Number(r.triwulan) || 1,
+      pagu: Number(r.pagu) || 0,
+    }));
+  } else {
+    candidates = allAccountMatches.map((r) => ({
+      uraian: r.uraian,
+      triwulan: Number(r.triwulan) || 1,
+      pagu: Number(r.pagu) || 0,
+    }));
+  }
 
   if (candidates.length === 0) return null;
 
@@ -464,7 +496,7 @@ function lookupExistingPaguForAccount(params: {
   }
 
   let matchedRows = exactUraian.length > 0 ? exactUraian : candidates;
-  if (pokBaselineMatches.length > 0 && matchedRows.length > 1) {
+  if (usingPokBaseline && matchedRows.length > 1) {
     const minTw = Math.min(...matchedRows.map((r) => Math.max(1, Math.min(4, Number(r.triwulan) || 1))));
     matchedRows = matchedRows.filter((r) => Math.max(1, Math.min(4, Number(r.triwulan) || 1)) === minTw);
   }
@@ -691,6 +723,7 @@ function buildFinalRow(params: {
         unitId,
         tahun: options.tahun,
         existingRencana: options.existingRencana,
+        existingPagu: options.existingPagu,
         existingRevisi: options.existingRevisi || [],
       });
       paguAwal = matchedExisting ?? 0;
@@ -956,6 +989,11 @@ export async function parsePokPdf(
         const targetYear = rowYearOptions.tahun;
 
         const normNamaKegiatan = normalizeHeader(namaKegiatan);
+        const matchedPaguExisting = (options.existingPagu || []).filter((item) => {
+          if (Number(item.tahun) !== Number(targetYear)) return false;
+          if (extractAccountCode(item.akunBelanja) !== akunKode) return false;
+          return !normNamaKegiatan || normalizeHeader(item.uraian) === normNamaKegiatan;
+        });
         const matchedExisting = options.existingRencana.filter((item) => {
           if (Number(item.tahun) !== Number(targetYear)) return false;
           if (extractAccountCode(item.akunBelanja) !== akunKode) return false;
@@ -964,7 +1002,12 @@ export async function parsePokPdf(
         const pokMatches = matchedExisting.filter(
           (item) => item.rencanaId.startsWith('RNC-POK-') || !item.bulan,
         );
-        const unitPool = pokMatches.length > 0 ? pokMatches : matchedExisting;
+        const unitPool =
+          matchedPaguExisting.length > 0
+            ? matchedPaguExisting
+            : pokMatches.length > 0
+              ? pokMatches
+              : matchedExisting;
         const distinctUnits = Array.from(new Set(unitPool.map((item) => item.unitId).filter(Boolean)));
         const resolvedUnitId = distinctUnits.length === 1 ? distinctUnits[0] : options.defaultUnitId;
         const resolvedUnitObj = options.unitKerja.find((u) => u.unitId === resolvedUnitId);

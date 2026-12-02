@@ -628,22 +628,43 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           };
         }
         case 'deletePaguDokumen': {
-          const dokumenId = String(payload.dokumenId || '');
+          const dokumenId = String(payload.dokumenId || '').trim();
+          const paguSet = new Set(Array.isArray(payload.paguIds) ? payload.paguIds.map(String) : []);
+          const rncSet = new Set(Array.isArray(payload.rencanaIds) ? payload.rencanaIds.map(String) : []);
+          const revSet = new Set(Array.isArray(payload.revisiIds) ? payload.revisiIds.map(String) : []);
           const resObj =
             result && typeof result === 'object'
               ? (result as { defaultPaguByYear?: Record<string, string> })
               : null;
+          let nextDefMap = resObj?.defaultPaguByYear;
+          if (!nextDefMap && dokumenId && prev.config.defaultPaguByYear) {
+            const cleaned = { ...prev.config.defaultPaguByYear };
+            let changed = false;
+            for (const [yr, idVal] of Object.entries(cleaned)) {
+              if (idVal === dokumenId) {
+                delete cleaned[yr];
+                changed = true;
+              }
+            }
+            if (changed) nextDefMap = cleaned;
+          }
           return {
             ...prev,
-            paguDokumen: (prev.paguDokumen || []).filter((d) => d.dokumenId !== dokumenId),
-            paguBelanja: (prev.paguBelanja || []).filter((p) => p.batchId !== dokumenId),
-            rencanaBelanja: prev.rencanaBelanja.filter((r) => r.batchId !== dokumenId),
-            revisiBelanja: (prev.revisiBelanja || []).filter((r) => r.batchId !== dokumenId),
-            ...(resObj?.defaultPaguByYear
+            paguDokumen: (prev.paguDokumen || []).filter((d) => String(d.dokumenId || '').trim() !== dokumenId),
+            paguBelanja: (prev.paguBelanja || []).filter(
+              (p) => String(p.batchId || '').trim() !== dokumenId && !paguSet.has(p.paguId),
+            ),
+            rencanaBelanja: prev.rencanaBelanja.filter(
+              (r) => String(r.batchId || '').trim() !== dokumenId && !rncSet.has(r.rencanaId),
+            ),
+            revisiBelanja: (prev.revisiBelanja || []).filter(
+              (r) => String(r.batchId || '').trim() !== dokumenId && !revSet.has(r.revisiId),
+            ),
+            ...(nextDefMap
               ? {
                   config: {
                     ...prev.config,
-                    defaultPaguByYear: resObj.defaultPaguByYear,
+                    defaultPaguByYear: nextDefMap,
                   },
                 }
               : {}),
@@ -983,6 +1004,9 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const run = (async () => {
         try {
           const rawData = await callPintuApi<PintuDatabaseSnapshot>('bootstrap', {}, token);
+          const rawHasPaguField = Boolean(
+            rawData && typeof rawData === 'object' && 'paguBelanja' in rawData,
+          );
           const data = normalizeSnapshot(rawData);
           let resolvedUser = currentUser;
           if (data.sessionValid === true && data.sessionUser) {
@@ -999,7 +1023,17 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             resolvedUser = null;
           }
           const finalSnapshot = isSekelikGuest(resolvedUser) ? sanitizeSnapshotForSekelik(data) : data;
-          setSnapshot(finalSnapshot);
+          setSnapshot((prev) => {
+            if (
+              !rawHasPaguField &&
+              data.sessionValid === true &&
+              !isSekelikGuest(resolvedUser) &&
+              (prev.paguBelanja || []).length > 0
+            ) {
+              return { ...finalSnapshot, paguBelanja: prev.paguBelanja };
+            }
+            return finalSnapshot;
+          });
           try {
             if (data.config?.warnaUtama && data.config?.warnaAksen) {
               localStorage.setItem(

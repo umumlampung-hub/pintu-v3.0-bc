@@ -1411,16 +1411,30 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
 
   const handleDeletePaguHistoryDoc = async (doc: PaguDokumenDisplayItem) => {
     if (!canManageKeuangan) return;
-    if (!doc.isPersisted) {
-      notify('info', 'Riwayat pagu bawaan / legacy dapat diganti dengan mengunggah dokumen FA Detail 16 baru.');
+    const paguIds = doc.paguIds || [];
+    const rencanaIds = doc.rencanaIds || [];
+    const revisiIds = doc.revisiIds || [];
+    const canDelete =
+      doc.isPersisted || paguIds.length > 0 || rencanaIds.length > 0 || revisiIds.length > 0;
+    if (!canDelete) {
+      notify('error', 'Data riwayat pagu ini tidak memiliki referensi baris yang dapat dihapus.');
       return;
     }
+    const label = `${doc.jenisData}${doc.revisiKe ? ` Ke-${doc.revisiKe}` : ''} (${doc.nomorDokumen || '-'})`;
     try {
-      await performAction('deletePaguDokumen', { dokumenId: doc.dokumenId });
+      await performAction('deletePaguDokumen', {
+        dokumenId: doc.dokumenId,
+        isPersisted: doc.isPersisted,
+        tahun: doc.tahun,
+        paguIds,
+        rencanaIds,
+        revisiIds,
+        label,
+      });
       if (selectedDefaultDocId === doc.dokumenId) {
         setSelectedDefaultDocId('');
       }
-      notify('success', `Riwayat ${doc.jenisData} (${doc.nomorDokumen}) berhasil dihapus.`);
+      notify('success', `Riwayat ${label} berhasil dihapus.`);
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal menghapus riwayat pagu.');
     }
@@ -1490,6 +1504,13 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       ? `Pagu Default aktif: ${activeDoc.jenisData}${activeDoc.revisiKe ? ` Ke-${activeDoc.revisiKe}` : ''} (${activeDoc.nomorDokumen || '-'})`
       : 'Belum ada Pagu Default dipilih (menampilkan pagu terkini hasil unggahan)';
 
+    const emptyDaftarPaguMessage =
+      daftarPaguResult.items.length > 0 && filteredDaftarPagu.length === 0
+        ? 'Tidak ada akun pagu yang cocok dengan filter unit kerja atau kata kunci pencarian.'
+        : activeDoc && (Number(activeDoc.jumlahAkun) > 0 || Number(activeDoc.paguTotal) > 0)
+          ? `Dokumen ${activeDoc.jenisData}${activeDoc.revisiKe ? ` Ke-${activeDoc.revisiKe}` : ''} (${activeDoc.nomorDokumen || '-'}) tercatat senilai ${formatRupiah(activeDoc.paguTotal)}, namun rincian per akunnya tidak ditemukan di tabel database PaguBelanja. Pastikan backend/Google Apps Script terbaru sudah diterapkan lalu unggah ulang PDF FA Detail 16 jika diperlukan.`
+          : `Belum ada data pagu belanja untuk TA ${activeBudgetYear}. Unggah PDF FA Detail 16 (Pagu Awal) untuk mengisi daftar pagu otomatis.`;
+
     return (
       <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
         <div className="mb-3 flex flex-col gap-3 border-b border-[#E5EAF1] pb-3 lg:flex-row lg:items-center lg:justify-between dark:border-[#1E3557]">
@@ -1530,7 +1551,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
         <div className="space-y-3 md:hidden">
           {pagedDaftarPagu.rows.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[#DFE4EC] px-4 py-8 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
-              Belum ada data pagu belanja untuk TA {activeBudgetYear}. Unggah PDF FA Detail 16 (Pagu Awal) untuk mengisi daftar pagu otomatis.
+              {emptyDaftarPaguMessage}
             </div>
           ) : (
             pagedDaftarPagu.rows.map((item) => {
@@ -1630,7 +1651,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               {pagedDaftarPagu.rows.length === 0 ? (
                 <tr>
                   <td colSpan={3} className="py-8 text-center text-slate-500 dark:text-slate-400">
-                    Belum ada data pagu belanja untuk TA {activeBudgetYear}. Unggah PDF FA Detail 16 (Pagu Awal) untuk mengisi daftar pagu otomatis.
+                    {emptyDaftarPaguMessage}
                   </td>
                 </tr>
               ) : (
@@ -2713,16 +2734,20 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                               Aktif
                             </span>
                           )}
-                          {canManageKeuangan && doc.isPersisted && (
-                            <button
-                              type="button"
-                              onClick={() => void handleDeletePaguHistoryDoc(doc)}
-                              className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-rose-200 px-3 py-1.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-800/60 dark:text-rose-300 dark:hover:bg-rose-950/40"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              Hapus
-                            </button>
-                          )}
+                          {canManageKeuangan &&
+                            (doc.isPersisted ||
+                              (doc.paguIds && doc.paguIds.length > 0) ||
+                              (doc.rencanaIds && doc.rencanaIds.length > 0) ||
+                              (doc.revisiIds && doc.revisiIds.length > 0)) && (
+                              <button
+                                type="button"
+                                onClick={() => void handleDeletePaguHistoryDoc(doc)}
+                                className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-rose-200 px-3 py-1.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-800/60 dark:text-rose-300 dark:hover:bg-rose-950/40"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Hapus
+                              </button>
+                            )}
                         </div>
                       </div>
                     </div>
@@ -2834,7 +2859,10 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                           </td>
                           {canManageKeuangan && (
                             <td className="py-3 text-right align-middle">
-                              {doc.isPersisted ? (
+                              {doc.isPersisted ||
+                              (doc.paguIds && doc.paguIds.length > 0) ||
+                              (doc.rencanaIds && doc.rencanaIds.length > 0) ||
+                              (doc.revisiIds && doc.revisiIds.length > 0) ? (
                                 <button
                                   type="button"
                                   onClick={() => void handleDeletePaguHistoryDoc(doc)}

@@ -1909,32 +1909,64 @@ export class PintuEngine {
       case 'deletePaguDokumen': {
         const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan']);
         const dokumenId = String(payload.dokumenId || '').trim();
-        if (!dokumenId) throw new Error('ID dokumen pagu wajib diisi.');
+        const paguIds = new Set(Array.isArray(payload.paguIds) ? payload.paguIds.map(String) : []);
+        const rencanaIds = new Set(
+          Array.isArray(payload.rencanaIds) ? payload.rencanaIds.map(String) : [],
+        );
+        const revisiIds = new Set(
+          Array.isArray(payload.revisiIds) ? payload.revisiIds.map(String) : [],
+        );
         const docs = this.state.snapshot.paguDokumen || [];
-        const docIdx = docs.findIndex((d) => d.dokumenId === dokumenId);
-        if (docIdx === -1) throw new Error('Dokumen riwayat pagu tidak ditemukan.');
-        const [removedDoc] = docs.splice(docIdx, 1);
+        const docIdx = dokumenId ? docs.findIndex((d) => String(d.dokumenId || '').trim() === dokumenId) : -1;
+        const hasMemberIds = paguIds.size > 0 || rencanaIds.size > 0 || revisiIds.size > 0;
+        if (docIdx === -1 && !hasMemberIds) {
+          throw new Error('Dokumen riwayat pagu tidak ditemukan.');
+        }
+
+        const removedDoc = docIdx !== -1 ? docs.splice(docIdx, 1)[0] : null;
         this.state.snapshot.paguDokumen = docs;
         this.state.snapshot.paguBelanja = (this.state.snapshot.paguBelanja || []).filter(
-          (p) => p.batchId !== dokumenId,
+          (p) =>
+            !(
+              (dokumenId && String(p.batchId || '').trim() === dokumenId) ||
+              paguIds.has(p.paguId)
+            ),
         );
         this.state.snapshot.rencanaBelanja = this.state.snapshot.rencanaBelanja.filter(
-          (r) => r.batchId !== dokumenId,
+          (r) =>
+            !(
+              (dokumenId && String(r.batchId || '').trim() === dokumenId) ||
+              rencanaIds.has(r.rencanaId)
+            ),
         );
         this.state.snapshot.revisiBelanja = (this.state.snapshot.revisiBelanja || []).filter(
-          (r) => r.batchId !== dokumenId,
+          (r) =>
+            !(
+              (dokumenId && String(r.batchId || '').trim() === dokumenId) ||
+              revisiIds.has(r.revisiId)
+            ),
         );
         const defMap = { ...(this.state.snapshot.config.defaultPaguByYear || {}) };
-        if (defMap[String(removedDoc.tahun)] === dokumenId) {
+        if (removedDoc && defMap[String(removedDoc.tahun)] === dokumenId) {
           delete defMap[String(removedDoc.tahun)];
           this.state.snapshot.config.defaultPaguByYear = defMap;
+        } else if (dokumenId) {
+          for (const [yrKey, valId] of Object.entries(defMap)) {
+            if (valId === dokumenId) {
+              delete defMap[yrKey];
+            }
+          }
+          this.state.snapshot.config.defaultPaguByYear = defMap;
         }
+        const auditLabel = removedDoc
+          ? `Hapus dokumen ${removedDoc.jenisData} TA ${removedDoc.tahun} (${removedDoc.nomorDokumen || '-'})`
+          : `Hapus riwayat pagu legacy (${String(payload.label || dokumenId || '-')})`;
         this.addAudit(
           user,
           'PaguDokumen',
           'DELETE',
-          dokumenId,
-          `Hapus dokumen ${removedDoc.jenisData} TA ${removedDoc.tahun} (${removedDoc.nomorDokumen || '-'})`,
+          dokumenId || Array.from(revisiIds)[0] || Array.from(paguIds)[0] || 'LEGACY',
+          auditLabel,
         );
         this.persist();
         return { dokumenId, defaultPaguByYear: defMap };

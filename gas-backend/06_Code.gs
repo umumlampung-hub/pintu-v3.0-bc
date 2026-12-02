@@ -926,35 +926,59 @@ function doPost(e) {
       case 'deletePaguDokumen':
         requireRoles(['Admin', 'Pelaksana Keuangan']);
         var delDocId = String(payload.dokumenId || '').trim();
-        if (!delDocId) return jsonResponse_(false, 'ID dokumen pagu wajib diisi.');
+        var delPaguIdsPayload = Array.isArray(payload.paguIds) ? payload.paguIds.map(String) : [];
+        var delRncIdsPayload = Array.isArray(payload.rencanaIds) ? payload.rencanaIds.map(String) : [];
+        var delRevIdsPayload = Array.isArray(payload.revisiIds) ? payload.revisiIds.map(String) : [];
         var allPaguDocs = readTable_('DB_SUPPORT', 'PaguDokumen');
         var targetPaguDoc = null;
-        for (var pdi = 0; pdi < allPaguDocs.length; pdi++) {
-          if (String(allPaguDocs[pdi].dokumenId) === delDocId) {
-            targetPaguDoc = allPaguDocs[pdi];
-            break;
+        if (delDocId) {
+          for (var pdi = 0; pdi < allPaguDocs.length; pdi++) {
+            if (String(allPaguDocs[pdi].dokumenId || '').trim() === delDocId) {
+              targetPaguDoc = allPaguDocs[pdi];
+              break;
+            }
           }
         }
-        if (!targetPaguDoc) return jsonResponse_(false, 'Dokumen riwayat pagu tidak ditemukan.');
-        deleteRecordById_('DB_SUPPORT', 'PaguDokumen', 'dokumenId', delDocId);
-        var paguToClean = readTable_('DB_SUPPORT', 'PaguBelanja');
-        for (var pci = 0; pci < paguToClean.length; pci++) {
-          if (String(paguToClean[pci].batchId || '') === delDocId) {
-            deleteRecordById_('DB_SUPPORT', 'PaguBelanja', 'paguId', String(paguToClean[pci].paguId));
-          }
+        var hasLegacyMemberIds = delPaguIdsPayload.length > 0 || delRncIdsPayload.length > 0 || delRevIdsPayload.length > 0;
+        if (!targetPaguDoc && !hasLegacyMemberIds) {
+          return jsonResponse_(false, 'Dokumen riwayat pagu tidak ditemukan.');
         }
-        var rncToClean = readTable_('DB_SUPPORT', 'RencanaBelanja');
-        for (var rci = 0; rci < rncToClean.length; rci++) {
-          if (String(rncToClean[rci].batchId || '') === delDocId) {
-            deleteRecordById_('DB_SUPPORT', 'RencanaBelanja', 'rencanaId', String(rncToClean[rci].rencanaId));
-          }
+        if (targetPaguDoc) {
+          deleteRecordById_('DB_SUPPORT', 'PaguDokumen', 'dokumenId', delDocId);
         }
-        var revToClean = readTable_('DB_SUPPORT', 'RevisiBelanja');
-        for (var vci = 0; vci < revToClean.length; vci++) {
-          if (String(revToClean[vci].batchId || '') === delDocId) {
-            deleteRecordById_('DB_SUPPORT', 'RevisiBelanja', 'revisiId', String(revToClean[vci].revisiId));
-          }
+        var paguDelMap = {};
+        delPaguIdsPayload.forEach(function (id) { if (id) paguDelMap[id] = true; });
+        if (delDocId) {
+          readTable_('DB_SUPPORT', 'PaguBelanja').forEach(function (row) {
+            if (String(row.batchId || '').trim() === delDocId && row.paguId) {
+              paguDelMap[String(row.paguId)] = true;
+            }
+          });
         }
+        deleteRecordsByIds_('DB_SUPPORT', 'PaguBelanja', 'paguId', Object.keys(paguDelMap));
+
+        var rncDelMap = {};
+        delRncIdsPayload.forEach(function (id) { if (id) rncDelMap[id] = true; });
+        if (delDocId) {
+          readTable_('DB_SUPPORT', 'RencanaBelanja').forEach(function (row) {
+            if (String(row.batchId || '').trim() === delDocId && row.rencanaId) {
+              rncDelMap[String(row.rencanaId)] = true;
+            }
+          });
+        }
+        deleteRecordsByIds_('DB_SUPPORT', 'RencanaBelanja', 'rencanaId', Object.keys(rncDelMap));
+
+        var revDelMap = {};
+        delRevIdsPayload.forEach(function (id) { if (id) revDelMap[id] = true; });
+        if (delDocId) {
+          readTable_('DB_SUPPORT', 'RevisiBelanja').forEach(function (row) {
+            if (String(row.batchId || '').trim() === delDocId && row.revisiId) {
+              revDelMap[String(row.revisiId)] = true;
+            }
+          });
+        }
+        deleteRecordsByIds_('DB_SUPPORT', 'RevisiBelanja', 'revisiId', Object.keys(revDelMap));
+
         var delCfgRows = readTable_('DB_CORE', 'Config');
         var delDefMap = {};
         var hasDefKey = false;
@@ -964,13 +988,22 @@ function doPost(e) {
             try { delDefMap = JSON.parse(r.value || '{}') || {}; } catch (e) { delDefMap = {}; }
           }
         });
-        if (delDefMap[String(targetPaguDoc.tahun)] === delDocId) {
-          delete delDefMap[String(targetPaguDoc.tahun)];
-          if (hasDefKey) {
-            updateRecordById_('DB_CORE', 'Config', 'key', 'defaultPaguByYearJson', { value: JSON.stringify(delDefMap) });
-          }
+        var defMapChanged = false;
+        if (delDocId) {
+          Object.keys(delDefMap).forEach(function (yrKey) {
+            if (String(delDefMap[yrKey]) === delDocId) {
+              delete delDefMap[yrKey];
+              defMapChanged = true;
+            }
+          });
         }
-        recordAudit_(actor.userId, actor.nama, 'PaguDokumen', 'DELETE', delDocId, 'Hapus dokumen ' + targetPaguDoc.jenisData + ' TA ' + targetPaguDoc.tahun);
+        if (defMapChanged && hasDefKey) {
+          updateRecordById_('DB_CORE', 'Config', 'key', 'defaultPaguByYearJson', { value: JSON.stringify(delDefMap) });
+        }
+        var delAuditMsg = targetPaguDoc
+          ? ('Hapus dokumen ' + targetPaguDoc.jenisData + ' TA ' + targetPaguDoc.tahun)
+          : ('Hapus riwayat pagu legacy (' + String(payload.label || delDocId || '-') + ')');
+        recordAudit_(actor.userId, actor.nama, 'PaguDokumen', 'DELETE', delDocId || 'LEGACY', delAuditMsg);
         return jsonResponse_(true, { dokumenId: delDocId, defaultPaguByYear: delDefMap });
 
       case 'setDefaultPagu':

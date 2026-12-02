@@ -38,17 +38,47 @@ function getSheet_(dbKey, sheetName) {
     }
   } else if (schemaCols) {
     var curLastCol = sheet.getLastColumn();
-    if (curLastCol < schemaCols.length) {
-      var missingCols = schemaCols.slice(curLastCol);
-      sheet.getRange(1, curLastCol + 1, 1, missingCols.length)
-        .setValues([missingCols])
+    if (curLastCol === 0) {
+      sheet.getRange(1, 1, 1, schemaCols.length)
+        .setValues([schemaCols])
         .setFontWeight('bold')
         .setBackground('#092653')
         .setFontColor('#FFFFFF');
+      sheet.setFrozenRows(1);
+    } else {
+      var curHeaders = sheet.getRange(1, 1, 1, curLastCol).getValues()[0].map(function (h) {
+        return String(h || '').trim();
+      });
+      var missingCols = [];
+      for (var si = 0; si < schemaCols.length; si++) {
+        if (curHeaders.indexOf(schemaCols[si]) === -1) {
+          missingCols.push(schemaCols[si]);
+        }
+      }
+      if (missingCols.length > 0) {
+        sheet.getRange(1, curLastCol + 1, 1, missingCols.length)
+          .setValues([missingCols])
+          .setFontWeight('bold')
+          .setBackground('#092653')
+          .setFontColor('#FFFFFF');
+      }
     }
   }
   _EXEC_SHEET_CACHE_[memKey] = sheet;
   return sheet;
+}
+
+function getSheetHeaders_(dbKey, sheetName, sheet) {
+  var schemaCols = SHEET_SCHEMAS[dbKey] && SHEET_SCHEMAS[dbKey][sheetName];
+  if (!sheet) return schemaCols || [];
+  var lastCol = sheet.getLastColumn();
+  if (lastCol <= 0) return schemaCols || [];
+  var rawHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var headers = [];
+  for (var i = 0; i < rawHeaders.length; i++) {
+    headers.push(String(rawHeaders[i] || '').trim());
+  }
+  return headers;
 }
 
 var _TIME_COLUMN_KEYS_ = {
@@ -205,9 +235,9 @@ function invalidateTableCache_(dbKey, sheetName) {
 
 function appendRecord_(dbKey, sheetName, recordObj) {
   var sheet = getSheet_(dbKey, sheetName);
-  var headers = SHEET_SCHEMAS[dbKey][sheetName];
+  var headers = getSheetHeaders_(dbKey, sheetName, sheet);
   var rowValues = headers.map(function (h) {
-    return formatWriteCellValue_(h, recordObj[h]);
+    return h ? formatWriteCellValue_(h, recordObj[h]) : '';
   });
   var nextRowIdx = Math.max(2, sheet.getLastRow() + 1);
   applyPlainTextFormatForTimeColumns_(sheet, headers, nextRowIdx, 1);
@@ -234,11 +264,11 @@ function appendRecord_(dbKey, sheetName, recordObj) {
 function appendRecordsBatch_(dbKey, sheetName, recordsArray) {
   if (!recordsArray || recordsArray.length === 0) return [];
   var sheet = getSheet_(dbKey, sheetName);
-  var headers = SHEET_SCHEMAS[dbKey][sheetName];
+  var headers = getSheetHeaders_(dbKey, sheetName, sheet);
   var startRow = Math.max(2, sheet.getLastRow() + 1);
   var matrix = recordsArray.map(function (rec) {
     return headers.map(function (h) {
-      return formatWriteCellValue_(h, rec[h]);
+      return h ? formatWriteCellValue_(h, rec[h]) : '';
     });
   });
   applyPlainTextFormatForTimeColumns_(sheet, headers, startRow, matrix.length);
@@ -265,13 +295,13 @@ function appendRecordsBatch_(dbKey, sheetName, recordsArray) {
 
 function updateRecordById_(dbKey, sheetName, idField, idValue, updatesObj) {
   var sheet = getSheet_(dbKey, sheetName);
-  var headers = SHEET_SCHEMAS[dbKey][sheetName];
+  var headers = getSheetHeaders_(dbKey, sheetName, sheet);
   var rows = readTable_(dbKey, sheetName);
   for (var i = 0; i < rows.length; i++) {
     if (String(rows[i][idField]) === String(idValue)) {
       var merged = Object.assign({}, rows[i], updatesObj);
       var rowValues = headers.map(function (h) {
-        return formatWriteCellValue_(h, merged[h]);
+        return h ? formatWriteCellValue_(h, merged[h]) : '';
       });
       applyPlainTextFormatForTimeColumns_(sheet, headers, rows[i]._rowIndex, 1);
       sheet.getRange(rows[i]._rowIndex, 1, 1, headers.length).setValues([rowValues]);
@@ -301,6 +331,31 @@ function deleteRecordById_(dbKey, sheetName, idField, idValue) {
     }
   }
   return false;
+}
+
+function deleteRecordsByIds_(dbKey, sheetName, idField, idValues) {
+  if (!idValues || idValues.length === 0) return 0;
+  var idMap = {};
+  for (var k = 0; k < idValues.length; k++) {
+    var valStr = String(idValues[k] || '').trim();
+    if (valStr) idMap[valStr] = true;
+  }
+  var sheet = getSheet_(dbKey, sheetName);
+  var rows = readTable_(dbKey, sheetName);
+  var rowIndices = [];
+  for (var i = 0; i < rows.length; i++) {
+    var keyVal = String(rows[i][idField] || '').trim();
+    if (keyVal && idMap[keyVal]) {
+      rowIndices.push(rows[i]._rowIndex);
+    }
+  }
+  if (rowIndices.length === 0) return 0;
+  rowIndices.sort(function (a, b) { return b - a; });
+  for (var r = 0; r < rowIndices.length; r++) {
+    sheet.deleteRow(rowIndices[r]);
+  }
+  invalidateTableCache_(dbKey, sheetName);
+  return rowIndices.length;
 }
 
 /**

@@ -156,6 +156,9 @@ export function getSignedRevisiNominal(rev: Pick<RevisiBelanja, 'jenisRevisi' | 
 export interface PaguDokumenDisplayItem extends PaguDokumenRecord {
   isPersisted: boolean;
   legacyKey?: string;
+  paguIds?: string[];
+  rencanaIds?: string[];
+  revisiIds?: string[];
 }
 
 function makeLegacyAwalKey(
@@ -164,14 +167,24 @@ function makeLegacyAwalKey(
   return `${Number(r.tahun) || 0}::${String(r.nomorDokumen || '').trim().toLowerCase()}::${String(r.tanggalDokumen || '').trim()}`;
 }
 
+function stableShortHash(input: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36).toUpperCase();
+}
+
 export function isFaDetailRencanaRecord(
   r: Pick<RencanaBelanja, 'sourceType' | 'batchId'>,
   paguDokumen: PaguDokumenRecord[] = [],
 ): boolean {
   if (r.sourceType === 'fa-detail-16') return true;
-  if (!r.batchId) return false;
-  if (r.batchId.startsWith('PAGU-DOC-')) return true;
-  return paguDokumen.some((d) => d.dokumenId === r.batchId);
+  const batchId = String(r.batchId || '').trim();
+  if (!batchId) return false;
+  if (batchId.startsWith('PAGU-DOC-')) return true;
+  return paguDokumen.some((d) => String(d.dokumenId || '').trim() === batchId);
 }
 
 interface MergedPaguBelanjaItem extends PaguBelanjaItem {
@@ -268,47 +281,84 @@ export function buildPaguHistoryList(params: {
   const { paguDokumen = [], paguBelanja = [], rencanaBelanja = [], revisiBelanja = [] } = params;
   const items: PaguDokumenDisplayItem[] = [];
   const persistedIds = new Set<string>();
+  const paguIdsByBatch = new Map<string, string[]>();
+  const rencanaIdsByBatch = new Map<string, string[]>();
+  const revisiIdsByBatch = new Map<string, string[]>();
+
+  const pushMapId = (map: Map<string, string[]>, batchId: string, id: string) => {
+    if (!batchId || !id) return;
+    const arr = map.get(batchId);
+    if (arr) arr.push(id);
+    else map.set(batchId, [id]);
+  };
+
+  for (const p of paguBelanja) {
+    const bId = String(p.batchId || '').trim();
+    if (bId && p.paguId) pushMapId(paguIdsByBatch, bId, p.paguId);
+  }
+  for (const r of rencanaBelanja) {
+    const bId = String(r.batchId || '').trim();
+    if (bId && r.rencanaId) pushMapId(rencanaIdsByBatch, bId, r.rencanaId);
+  }
+  for (const rev of revisiBelanja) {
+    const bId = String(rev.batchId || '').trim();
+    if (bId && rev.revisiId) pushMapId(revisiIdsByBatch, bId, rev.revisiId);
+  }
 
   for (const doc of paguDokumen) {
-    if (!doc?.dokumenId) continue;
-    persistedIds.add(doc.dokumenId);
+    const docId = String(doc?.dokumenId || '').trim();
+    if (!docId) continue;
+    persistedIds.add(docId);
     items.push({
       ...doc,
+      dokumenId: docId,
       tahun: Number(doc.tahun) || new Date().getFullYear(),
       bulan: Number(doc.bulan) || 1,
       paguTotal: Number(doc.paguTotal) || 0,
       netRevisi: doc.netRevisi !== undefined ? Number(doc.netRevisi) : undefined,
       revisiKe: doc.revisiKe !== undefined && Number(doc.revisiKe) > 0 ? Number(doc.revisiKe) : undefined,
       isPersisted: true,
+      paguIds: paguIdsByBatch.get(docId) || [],
+      rencanaIds: rencanaIdsByBatch.get(docId) || [],
+      revisiIds: revisiIdsByBatch.get(docId) || [],
     });
   }
 
   // Synthesize legacy PaguBelanja / RNC-POK-* Pagu Awal rows that are not covered by paguDokumen
-  const legacyAwalGroups = new Map<string, Array<PaguBelanjaItem | RencanaBelanja>>();
+  const legacyAwalGroups = new Map<
+    string,
+    { rows: Array<PaguBelanjaItem | RencanaBelanja>; paguIds: string[]; rencanaIds: string[] }
+  >();
   for (const p of paguBelanja) {
-    if (p.batchId && persistedIds.has(p.batchId)) continue;
-    const key = p.batchId ? `BATCH::${p.batchId}` : makeLegacyAwalKey(p);
-    const list = legacyAwalGroups.get(key);
-    if (list) list.push(p);
-    else legacyAwalGroups.set(key, [p]);
+    const bId = String(p.batchId || '').trim();
+    if (bId && persistedIds.has(bId)) continue;
+    const key = bId ? `BATCH::${bId}` : makeLegacyAwalKey(p);
+    const entry = legacyAwalGroups.get(key) || { rows: [], paguIds: [], rencanaIds: [] };
+    entry.rows.push(p);
+    if (p.paguId) entry.paguIds.push(p.paguId);
+    legacyAwalGroups.set(key, entry);
   }
   for (const r of rencanaBelanja) {
     if (!r.rencanaId.startsWith('RNC-POK-') && !isFaDetailRencanaRecord(r, paguDokumen)) continue;
-    if (r.batchId && persistedIds.has(r.batchId)) continue;
-    const key = r.batchId ? `BATCH::${r.batchId}` : makeLegacyAwalKey(r);
-    const list = legacyAwalGroups.get(key);
-    if (list) list.push(r);
-    else legacyAwalGroups.set(key, [r]);
+    const bId = String(r.batchId || '').trim();
+    if (bId && persistedIds.has(bId)) continue;
+    const key = bId ? `BATCH::${bId}` : makeLegacyAwalKey(r);
+    const entry = legacyAwalGroups.get(key) || { rows: [], paguIds: [], rencanaIds: [] };
+    entry.rows.push(r);
+    if (r.rencanaId) entry.rencanaIds.push(r.rencanaId);
+    legacyAwalGroups.set(key, entry);
   }
 
-  for (const [legacyKey, group] of legacyAwalGroups.entries()) {
+  for (const [legacyKey, entry] of legacyAwalGroups.entries()) {
+    const group = entry.rows;
     const first = group[0];
     const yr = Number(first.tahun) || new Date().getFullYear();
     const bln = Number(first.bulan) || ((Number(first.triwulan) || 1) - 1) * 3 + 1;
     const tgl = first.tanggalDokumen || String(first.updatedAt || '').slice(0, 10) || `${yr}-01-01`;
     const totalPagu = group.reduce((sum, r) => sum + (Number(r.pagu) || 0), 0);
+    const firstBatchId = String(first.batchId || '').trim();
     items.push({
-      dokumenId: first.batchId || `LEGACY-AWAL-${yr}-${items.length + 1}`,
+      dokumenId: firstBatchId || `LEGACY-AWAL-${yr}-${stableShortHash(legacyKey)}`,
       tahun: yr,
       bulan: bln,
       tanggal: tgl,
@@ -321,6 +371,9 @@ export function buildPaguHistoryList(params: {
       createdAt: first.updatedAt || `${tgl}T00:00:00.000Z`,
       isPersisted: false,
       legacyKey,
+      paguIds: entry.paguIds,
+      rencanaIds: entry.rencanaIds,
+      revisiIds: [],
     });
   }
 
@@ -335,8 +388,9 @@ export function buildPaguHistoryList(params: {
   // Synthesize legacy RevisiBelanja groups not covered by paguDokumen
   const legacyRevGroups = new Map<string, RevisiBelanja[]>();
   for (const rev of revisiBelanja) {
-    if (rev.batchId && persistedIds.has(rev.batchId)) continue;
-    const key = rev.batchId ? `BATCH::${rev.batchId}` : makeLegacyRevKey(rev);
+    const bId = String(rev.batchId || '').trim();
+    if (bId && persistedIds.has(bId)) continue;
+    const key = bId ? `BATCH::${bId}` : makeLegacyRevKey(rev);
     const list = legacyRevGroups.get(key);
     if (list) list.push(rev);
     else legacyRevGroups.set(key, [rev]);
@@ -348,8 +402,9 @@ export function buildPaguHistoryList(params: {
     const yr = Number(first.tahun) || new Date().getFullYear();
     const bln = resolveRevisiBulan(first);
     const netRevisi = group.reduce((sum, rev) => sum + getSignedRevisiNominal(rev), 0);
+    const firstBatchId = String(first.batchId || '').trim();
     legacyRevItems.push({
-      dokumenId: first.batchId || `LEGACY-REV-${yr}-${legacyRevItems.length + 1}`,
+      dokumenId: firstBatchId || `LEGACY-REV-${yr}-${stableShortHash(legacyKey)}`,
       tahun: yr,
       bulan: bln,
       tanggal: first.tanggalRevisi || `${yr}-01-01`,
@@ -364,6 +419,9 @@ export function buildPaguHistoryList(params: {
       createdAt: first.createdAt || `${first.tanggalRevisi || yr + '-01-01'}T00:00:00.000Z`,
       isPersisted: false,
       legacyKey,
+      paguIds: firstBatchId ? paguIdsByBatch.get(firstBatchId) || [] : [],
+      rencanaIds: firstBatchId ? rencanaIdsByBatch.get(firstBatchId) || [] : [],
+      revisiIds: group.map((g) => g.revisiId).filter(Boolean),
     });
   }
 
@@ -425,16 +483,35 @@ export function resolveActiveBudgetSlice(params: {
   const effectiveIdx = explicitIdx !== -1 ? explicitIdx : yearDocs.length - 1;
   const activeDoc = explicitIdx !== -1 ? yearDocs[explicitIdx] : null;
   const targetDoc = yearDocs[effectiveIdx];
+  const yearAwalDocs = yearDocs.filter((d) => d.jenisData === 'Pagu Awal');
+  const persistedDocIdSet = new Set(yearDocs.filter((d) => d.isPersisted).map((d) => d.dokumenId));
 
   const matchesDocPagu = (
     doc: PaguDokumenDisplayItem | null,
     item: Pick<RencanaBelanja | PaguBelanjaItem, 'tahun' | 'batchId' | 'nomorDokumen' | 'tanggalDokumen'>,
   ) => {
     if (!doc) return false;
+    const itemBatch = String(item.batchId || '').trim();
+    const docId = String(doc.dokumenId || '').trim();
     if (doc.isPersisted) {
-      return item.batchId === doc.dokumenId;
+      if (itemBatch && itemBatch === docId) return true;
+      // Safe fallback for legacy/untagged Pagu Awal rows recorded before batchId column existed
+      if (
+        doc.jenisData === 'Pagu Awal' &&
+        (!itemBatch || !persistedDocIdSet.has(itemBatch))
+      ) {
+        const docNomor = String(doc.nomorDokumen || '').trim().toLowerCase();
+        const itemNomor = String(item.nomorDokumen || '').trim().toLowerCase();
+        if (docNomor && docNomor !== '-' && itemNomor && docNomor === itemNomor) {
+          return true;
+        }
+        if (yearAwalDocs.length === 1 && !itemBatch) {
+          return true;
+        }
+      }
+      return false;
     }
-    const key = item.batchId ? `BATCH::${item.batchId}` : makeLegacyAwalKey(item);
+    const key = itemBatch ? `BATCH::${itemBatch}` : makeLegacyAwalKey(item);
     return key === doc.legacyKey;
   };
 

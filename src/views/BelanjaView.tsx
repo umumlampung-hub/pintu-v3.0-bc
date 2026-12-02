@@ -14,6 +14,7 @@ import {
   Plus,
   PlusCircle,
   Save,
+  Search,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ import { MonthlyRealisasiSummary } from '../components/MonthlyRealisasiSummary';
 import { usePintu } from '../context/PintuContext';
 import type { JenisBelanjaKode, JenisRevisiBelanja, RencanaBelanja, RevisiBelanja } from '../types/pintu';
 import {
+  buildDaftarPaguBelanja,
   buildPaguHistoryList,
   BULAN_NAMES,
   computeJenisBelanjaTriwulanSummary,
@@ -34,6 +36,7 @@ import {
   resolveActiveBudgetSlice,
   resolveJenisBelanjaKode,
   TRIWULAN_ROMAN,
+  type DaftarPaguBelanjaItem,
   type PaguDokumenDisplayItem,
 } from '../utils/budget';
 import { formatRupiah, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
@@ -157,6 +160,9 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   const [faSubmitting, setFaSubmitting] = useState<boolean>(false);
   const [selectedDefaultDocId, setSelectedDefaultDocId] = useState<string>('');
   const [savingDefaultPagu, setSavingDefaultPagu] = useState<boolean>(false);
+  const [paguListPage, setPaguListPage] = useState<number>(1);
+  const [paguListSearch, setPaguListSearch] = useState<string>('');
+  const [savingPaguItemKey, setSavingPaguItemKey] = useState<string | null>(null);
 
   const canManageKeuangan = hasRole(currentUser, 'Admin', 'Pelaksana Keuangan');
   const canEditRencanaUnit = hasRole(currentUser, 'Pelaksana Keuangan');
@@ -464,8 +470,37 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     });
   }, [snapshot.realisasiBelanja, unitFilter, activeBudgetYear, bulanFilter]);
 
+  const daftarPaguResult = useMemo(
+    () =>
+      buildDaftarPaguBelanja({
+        rencanaBelanja: snapshot.rencanaBelanja,
+        revisiBelanja: revisiList,
+        paguDokumen: paguDokumenList,
+        defaultPaguByYear,
+        tahun: activeBudgetYear,
+      }),
+    [snapshot.rencanaBelanja, revisiList, paguDokumenList, defaultPaguByYear, activeBudgetYear],
+  );
+
+  const filteredDaftarPagu = useMemo(() => {
+    const q = paguListSearch.trim().toLowerCase();
+    return daftarPaguResult.items.filter((item) => {
+      if (unitFilter !== 'ALL' && item.unitId !== unitFilter) return false;
+      if (!q) return true;
+      const unitObj = snapshot.unitKerja.find((u) => u.unitId === item.unitId);
+      const haystack = `${item.akunBelanja} ${item.uraian} ${unitObj?.namaUnit || ''} ${unitObj?.kodeUnit || ''}`.toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [daftarPaguResult.items, unitFilter, paguListSearch, snapshot.unitKerja]);
+
+  const totalDaftarPagu = useMemo(
+    () => filteredDaftarPagu.reduce((sum, item) => sum + item.pagu, 0),
+    [filteredDaftarPagu],
+  );
+
   const pagedRencana = paginateList(filteredRencana, page, 10);
   const pagedPaguHistory = paginateList(paguHistoryForYear, page, 10);
+  const pagedDaftarPagu = paginateList(filteredDaftarPagu, paguListPage, 10);
   const pagedRealisasi = paginateList(filteredRealisasi, page, 10);
 
   const selectedJenisMeta =
@@ -868,6 +903,50 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       notify('error', err instanceof Error ? err.message : 'Gagal mengubah unit kerja rencana belanja.');
     } finally {
       setEditUnitSubmitting(false);
+    }
+  };
+
+  const handleChangeDaftarPaguUnit = async (item: DaftarPaguBelanjaItem, nextUnitId: string) => {
+    if (!canEditRencanaUnit) {
+      notify('error', 'Fitur edit Unit Kerja hanya dapat dilakukan oleh Pelaksana Keuangan.');
+      return;
+    }
+    if (!nextUnitId || nextUnitId === item.unitId) return;
+
+    const normText = (val?: string) => String(val || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const extractCode = (val?: string) => {
+      const m = String(val || '').match(/\b(5[123]\d{4})\b/);
+      return m ? m[1] : normText(val);
+    };
+    const itemUraianNorm = normText(item.uraian);
+    const matchingYearRevisiIds = revisiList
+      .filter((rev) => {
+        if (Number(rev.tahun) !== Number(item.tahun)) return false;
+        if (rev.unitId !== item.unitId) return false;
+        if (item.akunKode && extractCode(rev.akunBelanja) !== item.akunKode) return false;
+        const revUraian = normText(rev.uraian);
+        return !revUraian || !itemUraianNorm || revUraian === itemUraianNorm;
+      })
+      .map((rev) => rev.revisiId);
+    const mergedRevisiIds = Array.from(new Set([...item.revisiIds, ...matchingYearRevisiIds]));
+
+    setSavingPaguItemKey(item.key);
+    try {
+      await performAction('updatePaguBelanjaUnit', {
+        rencanaIds: item.rencanaIds,
+        revisiIds: mergedRevisiIds,
+        unitId: nextUnitId,
+        label: `${item.akunBelanja} · ${item.uraian}`,
+      });
+      const nextUnitObj = snapshot.unitKerja.find((u) => u.unitId === nextUnitId);
+      notify(
+        'success',
+        `Unit kerja untuk ${item.akunBelanja} diubah menjadi ${nextUnitObj?.namaUnit || nextUnitId}.`,
+      );
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal mengubah unit kerja daftar pagu.');
+    } finally {
+      setSavingPaguItemKey(null);
     }
   };
 
@@ -1316,6 +1395,223 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
 
   const filterPeriodeLabel = `${bulanFilter === 'ALL' ? 'Semua Bulan' : `Bulan ${formatBulanNama(bulanFilter)}`} · TA ${activeBudgetYear}`;
 
+  const renderDaftarPaguBelanjaCard = () => {
+    const activeDoc = daftarPaguResult.activeDoc;
+    const activeSourceLabel = activeDoc
+      ? `Pagu Default aktif: ${activeDoc.jenisData}${activeDoc.revisiKe ? ` Ke-${activeDoc.revisiKe}` : ''} (${activeDoc.nomorDokumen || '-'})`
+      : 'Belum ada Pagu Default dipilih (menampilkan pagu terkini hasil unggahan)';
+
+    return (
+      <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+        <div className="mb-3 flex flex-col gap-3 border-b border-[#E5EAF1] pb-3 lg:flex-row lg:items-center lg:justify-between dark:border-[#1E3557]">
+          <div className="min-w-0">
+            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+              Daftar Pagu Belanja
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              TA {activeBudgetYear} · {activeSourceLabel}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative min-w-[220px] flex-1 sm:flex-initial">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={paguListSearch}
+                onChange={(e) => {
+                  setPaguListSearch(e.target.value);
+                  setPaguListPage(1);
+                }}
+                placeholder="Cari akun, uraian, atau unit..."
+                className="w-full rounded-lg border border-[#E5EAF1] bg-[#FAFBFD] py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              />
+            </div>
+            <div className="rounded-lg border border-[#E5EAF1] bg-[#FAFBFD] px-3 py-1.5 text-right dark:border-[#1E3557] dark:bg-[#091830]">
+              <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                Total Pagu ({filteredDaftarPagu.length} item)
+              </p>
+              <p className="font-mono-tabular text-xs font-bold text-pintu-ink dark:text-pintu-accent-dark">
+                {formatRupiah(totalDaftarPagu)}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-3 md:hidden">
+          {pagedDaftarPagu.rows.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#DFE4EC] px-4 py-8 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+              Belum ada data pagu belanja untuk TA {activeBudgetYear}. Unggah PDF FA Detail 16 (Pagu Awal) untuk mengisi daftar pagu otomatis.
+            </div>
+          ) : (
+            pagedDaftarPagu.rows.map((item) => {
+              const unit = snapshot.unitKerja.find((u) => u.unitId === item.unitId);
+              const isSaving = savingPaguItemKey === item.key;
+              return (
+                <div
+                  key={item.key}
+                  className="rounded-xl border border-[#E5EAF1] bg-[#FAFBFD] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]"
+                >
+                  <div className="mb-2">
+                    <p className="mb-1 text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                      Unit Kerja
+                    </p>
+                    {canEditRencanaUnit ? (
+                      <select
+                        value={item.unitId}
+                        disabled={isSaving}
+                        onChange={(e) => void handleChangeDaftarPaguUnit(item, e.target.value)}
+                        aria-label={`Ubah unit kerja ${item.akunBelanja}`}
+                        className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 disabled:opacity-60 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                      >
+                        {unit2List.map((u) => (
+                          <option key={u.unitId} value={u.unitId}>
+                            {u.kodeUnit} — {u.namaUnit}
+                          </option>
+                        ))}
+                        {!unit2List.some((u) => u.unitId === item.unitId) && (
+                          <option value={item.unitId}>{unit?.namaUnit || item.unitId}</option>
+                        )}
+                      </select>
+                    ) : (
+                      <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                        {unit?.namaUnit || item.unitId}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
+                    <p className="text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                      {formatJenisBelanjaLabel(item.jenisBelanja)}
+                    </p>
+                    <p className="mt-0.5 text-xs font-semibold text-slate-900 dark:text-white">
+                      {item.akunBelanja}
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                      {item.uraian}
+                    </p>
+                  </div>
+
+                  <div className="mt-2.5 flex items-center justify-between border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Pagu</span>
+                    <div className="text-right">
+                      <p className="font-mono-tabular text-xs font-bold text-slate-900 dark:text-white">
+                        {formatRupiah(item.pagu)}
+                      </p>
+                      {item.netRevisi !== 0 && (
+                        <p className="font-mono-tabular text-[10px] text-slate-500 dark:text-slate-400">
+                          Awal: {formatRupiah(item.paguAwal)} · Revisi:{' '}
+                          <span
+                            className={
+                              item.netRevisi < 0
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : 'text-emerald-700 dark:text-emerald-400'
+                            }
+                          >
+                            {item.netRevisi < 0 ? '−' : '+'}
+                            {formatRupiah(Math.abs(item.netRevisi))}
+                          </span>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="hidden overflow-x-auto md:block">
+          <table className="w-full min-w-[760px] text-left text-xs">
+            <thead>
+              <tr className="border-b border-[#E5EAF1] text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                <th className="w-[260px] py-2.5 pr-4 font-medium">Unit Kerja</th>
+                <th className="py-2.5 pr-4 font-medium">Jenis / Akun &amp; Uraian</th>
+                <th className="w-[180px] py-2.5 text-right font-medium">Pagu</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
+              {pagedDaftarPagu.rows.length === 0 ? (
+                <tr>
+                  <td colSpan={3} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                    Belum ada data pagu belanja untuk TA {activeBudgetYear}. Unggah PDF FA Detail 16 (Pagu Awal) untuk mengisi daftar pagu otomatis.
+                  </td>
+                </tr>
+              ) : (
+                pagedDaftarPagu.rows.map((item) => {
+                  const unit = snapshot.unitKerja.find((u) => u.unitId === item.unitId);
+                  const isSaving = savingPaguItemKey === item.key;
+                  return (
+                    <tr key={item.key} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-3 pr-4 align-top">
+                        {canEditRencanaUnit ? (
+                          <select
+                            value={item.unitId}
+                            disabled={isSaving}
+                            onChange={(e) => void handleChangeDaftarPaguUnit(item, e.target.value)}
+                            aria-label={`Ubah unit kerja ${item.akunBelanja}`}
+                            className="w-full max-w-[245px] rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 transition hover:border-pintu-primary focus:border-pintu-primary focus:outline-none disabled:opacity-60 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-100"
+                          >
+                            {unit2List.map((u) => (
+                              <option key={u.unitId} value={u.unitId}>
+                                {u.kodeUnit} — {u.namaUnit}
+                              </option>
+                            ))}
+                            {!unit2List.some((u) => u.unitId === item.unitId) && (
+                              <option value={item.unitId}>{unit?.namaUnit || item.unitId}</option>
+                            )}
+                          </select>
+                        ) : (
+                          <span className="font-medium text-slate-700 dark:text-slate-200">
+                            {unit?.namaUnit || item.unitId}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4 align-top">
+                        <p className="text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                          {formatJenisBelanjaLabel(item.jenisBelanja)}
+                        </p>
+                        <p className="font-medium text-slate-900 dark:text-white">{item.akunBelanja}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">{item.uraian}</p>
+                      </td>
+                      <td className="font-mono-tabular py-3 text-right align-top">
+                        <p className="font-bold text-slate-900 dark:text-white">
+                          {formatRupiah(item.pagu)}
+                        </p>
+                        {item.netRevisi !== 0 && (
+                          <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                            Awal: {formatRupiah(item.paguAwal)} ·{' '}
+                            <span
+                              className={
+                                item.netRevisi < 0
+                                  ? 'font-semibold text-amber-700 dark:text-amber-300'
+                                  : 'font-semibold text-emerald-700 dark:text-emerald-400'
+                              }
+                            >
+                              {item.netRevisi < 0 ? '−' : '+'}
+                              {formatRupiah(Math.abs(item.netRevisi))}
+                            </span>
+                          </p>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <PaginationControls
+          page={pagedDaftarPagu.safePage}
+          totalPages={pagedDaftarPagu.totalPages}
+          totalItems={filteredDaftarPagu.length}
+          onPageChange={setPaguListPage}
+        />
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-4 sm:space-y-5">
       <div className="flex flex-col gap-3.5 rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between dark:border-[#1E3557] dark:bg-[#0C1E3A]">
@@ -1501,155 +1797,159 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
           }}
         />
       ) : mode === 'rencana' ? (
-        <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#E5EAF1] pb-3 dark:border-[#1E3557]">
-            <div className="min-w-0">
-              <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-                Daftar Rencana Belanja Bulanan
-              </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">{filterPeriodeLabel}</p>
-            </div>
-            <span className="font-mono-tabular text-xs font-medium text-slate-500 dark:text-slate-400">
-              {filteredRencana.length} rencana belanja
-            </span>
-          </div>
-
-          <div className="space-y-3 md:hidden">
-            {pagedRencana.rows.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[#DFE4EC] px-4 py-8 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
-                Belum ada data rencana belanja untuk {filterPeriodeLabel}.
+        <div className="space-y-4 sm:space-y-5">
+          <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#E5EAF1] pb-3 dark:border-[#1E3557]">
+              <div className="min-w-0">
+                <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                  Daftar Rencana Belanja Bulanan
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">{filterPeriodeLabel}</p>
               </div>
-            ) : (
-              pagedRencana.rows.map((r) => {
-                const unit = snapshot.unitKerja.find((u) => u.unitId === r.unitId);
-                const jenisKode = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
-                const bulanLabel = r.bulan ? formatBulanNama(r.bulan) : '';
-                const periodeLabel = bulanLabel
-                  ? `${bulanLabel} (TW ${r.triwulan})`
-                  : `TW ${r.triwulan}${r.rencanaId.startsWith('RNC-POK-') ? ' (POK)' : ''}`;
-                return (
-                  <div
-                    key={r.rencanaId}
-                    className="rounded-xl border border-[#E5EAF1] bg-[#FAFBFD] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                      <span className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-200">
-                        {r.tahun} · {periodeLabel}
-                      </span>
-                      <span className="truncate font-medium text-pintu-ink dark:text-pintu-accent-dark">
-                        {unit?.kodeUnit || r.unitId}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
-                      {formatJenisBelanjaLabel(jenisKode)}
-                    </p>
-                    <p className="mt-0.5 text-xs font-semibold text-slate-900 dark:text-white">{r.akunBelanja}</p>
-                    {r.uraian && (
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                        {r.uraian}
+              <span className="font-mono-tabular text-xs font-medium text-slate-500 dark:text-slate-400">
+                {filteredRencana.length} rencana belanja
+              </span>
+            </div>
+
+            <div className="space-y-3 md:hidden">
+              {pagedRencana.rows.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#DFE4EC] px-4 py-8 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                  Belum ada data rencana belanja untuk {filterPeriodeLabel}.
+                </div>
+              ) : (
+                pagedRencana.rows.map((r) => {
+                  const unit = snapshot.unitKerja.find((u) => u.unitId === r.unitId);
+                  const jenisKode = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
+                  const bulanLabel = r.bulan ? formatBulanNama(r.bulan) : '';
+                  const periodeLabel = bulanLabel
+                    ? `${bulanLabel} (TW ${r.triwulan})`
+                    : `TW ${r.triwulan}${r.rencanaId.startsWith('RNC-POK-') ? ' (POK)' : ''}`;
+                  return (
+                    <div
+                      key={r.rencanaId}
+                      className="rounded-xl border border-[#E5EAF1] bg-[#FAFBFD] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-200">
+                          {r.tahun} · {periodeLabel}
+                        </span>
+                        <span className="truncate font-medium text-pintu-ink dark:text-pintu-accent-dark">
+                          {unit?.kodeUnit || r.unitId}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                        {formatJenisBelanjaLabel(jenisKode)}
                       </p>
-                    )}
-                    <div className="mt-3 grid grid-cols-2 gap-3 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
-                      <div>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400">Pagu</p>
-                        <p className="font-mono-tabular mt-0.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
-                          {formatRupiah(r.pagu)}
+                      <p className="mt-0.5 text-xs font-semibold text-slate-900 dark:text-white">{r.akunBelanja}</p>
+                      {r.uraian && (
+                        <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                          {r.uraian}
                         </p>
+                      )}
+                      <div className="mt-3 grid grid-cols-2 gap-3 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
+                        <div>
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400">Pagu</p>
+                          <p className="font-mono-tabular mt-0.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                            {formatRupiah(r.pagu)}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400">Target Realisasi</p>
+                          <p className="font-mono-tabular mt-0.5 text-xs font-bold text-pintu-ink dark:text-pintu-accent-dark">
+                            {formatRupiah(r.targetRealisasi)}
+                          </p>
+                        </div>
                       </div>
-                      <div className="text-right">
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400">Target Realisasi</p>
-                        <p className="font-mono-tabular mt-0.5 text-xs font-bold text-pintu-ink dark:text-pintu-accent-dark">
-                          {formatRupiah(r.targetRealisasi)}
-                        </p>
-                      </div>
+                      {canEditRencanaUnit && (
+                        <div className="mt-2.5 flex justify-end border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditRencanaUnit(r)}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            Edit Unit Kerja
+                          </button>
+                        </div>
+                      )}
                     </div>
-                    {canEditRencanaUnit && (
-                      <div className="mt-2.5 flex justify-end border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditRencanaUnit(r)}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                          Edit Unit Kerja
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
+                  );
+                })
+              )}
+            </div>
+
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full min-w-[720px] text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[#E5EAF1] text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                    <th className="py-2.5 pr-4 font-medium">Tahun / Periode</th>
+                    <th className="py-2.5 pr-4 font-medium">Unit Kerja</th>
+                    <th className="py-2.5 pr-4 font-medium">Jenis / Akun &amp; Uraian</th>
+                    <th className="py-2.5 pr-4 text-right font-medium">Pagu</th>
+                    <th className="py-2.5 text-right font-medium">Target Realisasi</th>
+                    {canEditRencanaUnit && <th className="py-2.5 pl-4 text-right font-medium">Aksi</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
+                  {pagedRencana.rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={canEditRencanaUnit ? 6 : 5} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                        Belum ada data rencana belanja untuk {filterPeriodeLabel}.
+                      </td>
+                    </tr>
+                  ) : (
+                    pagedRencana.rows.map((r) => {
+                      const unit = snapshot.unitKerja.find((u) => u.unitId === r.unitId);
+                      const jenisKode = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
+                      const bulanLabel = r.bulan ? formatBulanNama(r.bulan) : '';
+                      return (
+                        <tr key={r.rencanaId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                          <td className="font-mono-tabular py-3 pr-4 font-semibold text-slate-900 dark:text-white">
+                            {r.tahun} · {bulanLabel ? `${bulanLabel} (TW ${r.triwulan})` : `TW ${r.triwulan}${r.rencanaId.startsWith('RNC-POK-') ? ' (POK)' : ''}`}
+                          </td>
+                          <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">{unit?.namaUnit || r.unitId}</td>
+                          <td className="py-3 pr-4">
+                            <p className="text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                              {formatJenisBelanjaLabel(jenisKode)}
+                            </p>
+                            <p className="font-medium text-slate-900 dark:text-white">{r.akunBelanja}</p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">{r.uraian}</p>
+                          </td>
+                          <td className="font-mono-tabular py-3 pr-4 text-right font-medium text-slate-800 dark:text-slate-200">
+                            {formatRupiah(r.pagu)}
+                          </td>
+                          <td className="font-mono-tabular py-3 text-right font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                            {formatRupiah(r.targetRealisasi)}
+                          </td>
+                          {canEditRencanaUnit && (
+                            <td className="py-3 pl-4 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditRencanaUnit(r)}
+                                title="Edit unit kerja rencana belanja"
+                                className="inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                              >
+                                <Edit3 className="h-3 w-3" />
+                                Edit Unit
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <PaginationControls
+              page={pagedRencana.safePage}
+              totalPages={pagedRencana.totalPages}
+              totalItems={filteredRencana.length}
+              onPageChange={setPage}
+            />
           </div>
 
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[720px] text-left text-xs">
-              <thead>
-                <tr className="border-b border-[#E5EAF1] text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
-                  <th className="py-2.5 pr-4 font-medium">Tahun / Periode</th>
-                  <th className="py-2.5 pr-4 font-medium">Unit Kerja</th>
-                  <th className="py-2.5 pr-4 font-medium">Jenis / Akun &amp; Uraian</th>
-                  <th className="py-2.5 pr-4 text-right font-medium">Pagu</th>
-                  <th className="py-2.5 text-right font-medium">Target Realisasi</th>
-                  {canEditRencanaUnit && <th className="py-2.5 pl-4 text-right font-medium">Aksi</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
-                {pagedRencana.rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={canEditRencanaUnit ? 6 : 5} className="py-8 text-center text-slate-500 dark:text-slate-400">
-                      Belum ada data rencana belanja untuk {filterPeriodeLabel}.
-                    </td>
-                  </tr>
-                ) : (
-                  pagedRencana.rows.map((r) => {
-                    const unit = snapshot.unitKerja.find((u) => u.unitId === r.unitId);
-                    const jenisKode = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
-                    const bulanLabel = r.bulan ? formatBulanNama(r.bulan) : '';
-                    return (
-                      <tr key={r.rencanaId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                        <td className="font-mono-tabular py-3 pr-4 font-semibold text-slate-900 dark:text-white">
-                          {r.tahun} · {bulanLabel ? `${bulanLabel} (TW ${r.triwulan})` : `TW ${r.triwulan}${r.rencanaId.startsWith('RNC-POK-') ? ' (POK)' : ''}`}
-                        </td>
-                        <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">{unit?.namaUnit || r.unitId}</td>
-                        <td className="py-3 pr-4">
-                          <p className="text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
-                            {formatJenisBelanjaLabel(jenisKode)}
-                          </p>
-                          <p className="font-medium text-slate-900 dark:text-white">{r.akunBelanja}</p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400">{r.uraian}</p>
-                        </td>
-                        <td className="font-mono-tabular py-3 pr-4 text-right font-medium text-slate-800 dark:text-slate-200">
-                          {formatRupiah(r.pagu)}
-                        </td>
-                        <td className="font-mono-tabular py-3 text-right font-semibold text-pintu-ink dark:text-pintu-accent-dark">
-                          {formatRupiah(r.targetRealisasi)}
-                        </td>
-                        {canEditRencanaUnit && (
-                          <td className="py-3 pl-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditRencanaUnit(r)}
-                              title="Edit unit kerja rencana belanja"
-                              className="inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
-                            >
-                              <Edit3 className="h-3 w-3" />
-                              Edit Unit
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-          <PaginationControls
-            page={pagedRencana.safePage}
-            totalPages={pagedRencana.totalPages}
-            totalItems={filteredRencana.length}
-            onPageChange={setPage}
-          />
+          {renderDaftarPaguBelanjaCard()}
         </div>
       ) : mode === 'revisi' ? (
         <div className="space-y-4 sm:space-y-5">
@@ -2370,6 +2670,8 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               onPageChange={setPage}
             />
           </div>
+
+          {renderDaftarPaguBelanjaCard()}
         </div>
       ) : (
         <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
@@ -2660,16 +2962,16 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                 <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
                 <div className="w-full space-y-1">
                   <p>
-                    <strong>Pagu Efektif Bulan {formatBulanNama(bulanRencana)} {tahun}:</strong> Kotak pagu terisi otomatis berdasarkan Pagu Awal + akumulasi revisi (+/-) s.d. {formatBulanNama(bulanRencana)} dikurangi realisasi sebelum bulan {formatBulanNama(bulanRencana)} ({monthlyPaguInfo.scopeLabel}).
+                    <strong>Formulasi Pagu Efektif Bulan {formatBulanNama(bulanRencana)} {tahun}:</strong> Kotak pagu terisi otomatis dari kolom <strong>Pagu</strong> pada <strong>Daftar Pagu Belanja</strong> (sesuai Pagu Default aktif) dikurangi realisasi sebelum bulan {formatBulanNama(bulanRencana)} ({monthlyPaguInfo.scopeLabel}).
                   </p>
                   <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 border-t border-blue-200/70 pt-1 text-[11px] dark:border-blue-800/60">
-                    <span>Pagu Awal: <strong className="font-mono-tabular">{formatRupiah(monthlyPaguInfo.paguAwal)}</strong></span>
+                    <span>Pagu Daftar Belanja: <strong className="font-mono-tabular">{formatRupiah(monthlyPaguInfo.paguEfektif)}</strong></span>
                     <span>
-                      Akum. Revisi:{' '}
+                      (Awal {formatRupiah(monthlyPaguInfo.paguAwal)} · Revisi{' '}
                       <strong className="font-mono-tabular">
                         {monthlyPaguInfo.akumulasiRevisi > 0 ? '+' : monthlyPaguInfo.akumulasiRevisi < 0 ? '-' : ''}
                         {formatRupiah(Math.abs(monthlyPaguInfo.akumulasiRevisi))}
-                      </strong>
+                      </strong>)
                     </span>
                     <span>Realisasi Sblm {formatBulanNama(bulanRencana)}: <strong className="font-mono-tabular">{formatRupiah(monthlyPaguInfo.realisasiSebelumBulan)}</strong></span>
                     <span>Pagu Tersedia: <strong className="font-mono-tabular">{formatRupiah(monthlyPaguInfo.paguTersedia)}</strong></span>

@@ -1696,6 +1696,71 @@ export class PintuEngine {
         return target;
       }
 
+      case 'updatePaguBelanjaUnit': {
+        const user = this.requireRoles(actor, ['Pelaksana Keuangan']);
+        const nextUnitId = String(payload.unitId || '').trim();
+        const rencanaIds = Array.isArray(payload.rencanaIds)
+          ? payload.rencanaIds.map((id) => String(id || '').trim()).filter(Boolean)
+          : [];
+        const revisiIds = Array.isArray(payload.revisiIds)
+          ? payload.revisiIds.map((id) => String(id || '').trim()).filter(Boolean)
+          : [];
+        if (!nextUnitId || (rencanaIds.length === 0 && revisiIds.length === 0)) {
+          throw new Error('Unit kerja tujuan dan referensi item pagu wajib diisi.');
+        }
+        const validUnit = this.state.snapshot.unitKerja.find((u) => u.unitId === nextUnitId);
+        if (!validUnit) {
+          throw new Error('Unit kerja tujuan tidak ditemukan.');
+        }
+
+        const rencanaSet = new Set(rencanaIds);
+        const revisiSet = new Set(revisiIds);
+        const nowIso = new Date().toISOString();
+        const updatedRencanaIds: string[] = [];
+        const updatedRevisiIds: string[] = [];
+        let sampleAkun = String(payload.label || '');
+
+        for (const r of this.state.snapshot.rencanaBelanja) {
+          if (rencanaSet.has(r.rencanaId)) {
+            r.unitId = nextUnitId;
+            r.updatedAt = nowIso;
+            updatedRencanaIds.push(r.rencanaId);
+            if (!sampleAkun) sampleAkun = r.akunBelanja;
+          }
+        }
+        for (const rev of this.state.snapshot.revisiBelanja || []) {
+          if (revisiSet.has(rev.revisiId)) {
+            rev.unitId = nextUnitId;
+            updatedRevisiIds.push(rev.revisiId);
+            if (!sampleAkun) sampleAkun = rev.akunBelanja;
+          }
+        }
+        for (const rls of this.state.snapshot.realisasiBelanja) {
+          if (rencanaSet.has(rls.rencanaId)) {
+            rls.unitId = nextUnitId;
+          }
+        }
+
+        if (updatedRencanaIds.length === 0 && updatedRevisiIds.length === 0) {
+          throw new Error('Data pagu belanja yang akan diubah tidak ditemukan.');
+        }
+
+        this.addAudit(
+          user,
+          'PaguBelanja',
+          'UPDATE_UNIT',
+          updatedRencanaIds[0] || updatedRevisiIds[0],
+          `Ubah unit kerja pagu -> ${nextUnitId} (${sampleAkun || '-'})`,
+        );
+        this.persist();
+        return {
+          unitId: nextUnitId,
+          updatedRencanaIds,
+          updatedRevisiIds,
+          updatedAt: nowIso,
+        };
+      }
+
       case 'saveRealisasiBelanja': {
         const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan']);
         const refId = String(payload.rencanaId || '');

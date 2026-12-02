@@ -797,6 +797,80 @@ function doPost(e) {
         );
         return jsonResponse_(true, updatedRnc);
 
+      case 'updatePaguBelanjaUnit':
+        requireRoles(['Pelaksana Keuangan']);
+        var paguNextUnitId = String(payload.unitId || '').trim();
+        var paguRncIds = Array.isArray(payload.rencanaIds) ? payload.rencanaIds : [];
+        var paguRevIds = Array.isArray(payload.revisiIds) ? payload.revisiIds : [];
+        if (!paguNextUnitId || (paguRncIds.length === 0 && paguRevIds.length === 0)) {
+          return jsonResponse_(false, 'Unit kerja tujuan dan referensi item pagu wajib diisi.');
+        }
+        var allUnitsForPagu = readTable_('DB_CORE', 'UnitKerja');
+        var validPaguUnit = false;
+        for (var pui = 0; pui < allUnitsForPagu.length; pui++) {
+          if (String(allUnitsForPagu[pui].unitId) === paguNextUnitId) {
+            validPaguUnit = true;
+            break;
+          }
+        }
+        if (!validPaguUnit) {
+          return jsonResponse_(false, 'Unit kerja tujuan tidak ditemukan.');
+        }
+        var paguNowIso = new Date().toISOString();
+        var paguRncIdMap = {};
+        var updatedPaguRncIds = [];
+        var updatedPaguRevIds = [];
+        for (var prci = 0; prci < paguRncIds.length; prci++) {
+          var pidRnc = String(paguRncIds[prci] || '').trim();
+          if (!pidRnc) continue;
+          paguRncIdMap[pidRnc] = true;
+          try {
+            updateRecordById_('DB_SUPPORT', 'RencanaBelanja', 'rencanaId', pidRnc, {
+              unitId: paguNextUnitId,
+              updatedAt: paguNowIso
+            });
+            updatedPaguRncIds.push(pidRnc);
+          } catch (eRncUpd) {
+            // Skip if row does not exist
+          }
+        }
+        for (var prvi = 0; prvi < paguRevIds.length; prvi++) {
+          var pidRev = String(paguRevIds[prvi] || '').trim();
+          if (!pidRev) continue;
+          try {
+            updateRecordById_('DB_SUPPORT', 'RevisiBelanja', 'revisiId', pidRev, {
+              unitId: paguNextUnitId
+            });
+            updatedPaguRevIds.push(pidRev);
+          } catch (eRevUpd) {
+            // Skip if row does not exist
+          }
+        }
+        if (updatedPaguRncIds.length > 0) {
+          var paguLinkedRls = readTable_('DB_SUPPORT', 'RealisasiBelanja');
+          for (var prli = 0; prli < paguLinkedRls.length; prli++) {
+            if (paguRncIdMap[String(paguLinkedRls[prli].rencanaId || '')]) {
+              updateRecordById_('DB_SUPPORT', 'RealisasiBelanja', 'realisasiId', paguLinkedRls[prli].realisasiId, {
+                unitId: paguNextUnitId
+              });
+            }
+          }
+        }
+        recordAudit_(
+          actor.userId,
+          actor.nama,
+          'PaguBelanja',
+          'UPDATE_UNIT',
+          updatedPaguRncIds[0] || updatedPaguRevIds[0] || paguNextUnitId,
+          'Ubah unit kerja pagu -> ' + paguNextUnitId + ' (' + String(payload.label || '-') + ')'
+        );
+        return jsonResponse_(true, {
+          unitId: paguNextUnitId,
+          updatedRencanaIds: updatedPaguRncIds,
+          updatedRevisiIds: updatedPaguRevIds,
+          updatedAt: paguNowIso
+        });
+
       case 'saveRealisasiBelanja':
         requireRoles(['Admin', 'Pelaksana Keuangan']);
         var rlsAkun = String(payload.akunBelanja || '').trim();

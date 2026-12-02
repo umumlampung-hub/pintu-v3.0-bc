@@ -953,6 +953,23 @@ export async function parsePokPdf(
         const akunBelanja = `${akunKode} - ${namaAkun}`;
         const namaKegiatan = buildHierarchyActivityName(ctx);
         const rowYearOptions = detectedTahun ? { ...options, tahun: detectedTahun } : options;
+        const targetYear = rowYearOptions.tahun;
+
+        const normNamaKegiatan = normalizeHeader(namaKegiatan);
+        const matchedExisting = options.existingRencana.filter((item) => {
+          if (Number(item.tahun) !== Number(targetYear)) return false;
+          if (extractAccountCode(item.akunBelanja) !== akunKode) return false;
+          return !normNamaKegiatan || normalizeHeader(item.uraian) === normNamaKegiatan;
+        });
+        const pokMatches = matchedExisting.filter(
+          (item) => item.rencanaId.startsWith('RNC-POK-') || !item.bulan,
+        );
+        const unitPool = pokMatches.length > 0 ? pokMatches : matchedExisting;
+        const distinctUnits = Array.from(new Set(unitPool.map((item) => item.unitId).filter(Boolean)));
+        const resolvedUnitId = distinctUnits.length === 1 ? distinctUnits[0] : options.defaultUnitId;
+        const resolvedUnitObj = options.unitKerja.find((u) => u.unitId === resolvedUnitId);
+        const resolvedUnitLabel =
+          resolvedUnitObj?.kodeUnit || resolvedUnitObj?.namaUnit || unitLabel;
 
         rows.push(
           buildFinalRow({
@@ -960,8 +977,8 @@ export async function parsePokPdf(
             uraian: namaKegiatan,
             akunKode,
             akunBelanja,
-            unitId: options.defaultUnitId,
-            unitLabel,
+            unitId: resolvedUnitId,
+            unitLabel: resolvedUnitLabel,
             parsedPaguAwal: /pagu revisi/i.test(detectedPaguHeader) ? null : r.pagu,
             parsedPaguRevisi: /pagu revisi/i.test(detectedPaguHeader) ? r.pagu : null,
             parsedTarget: null,

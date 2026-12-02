@@ -729,10 +729,163 @@ function resolveRealisasiBulan(r: Pick<RealisasiBelanja, 'bulan' | 'triwulan'>):
   return 1;
 }
 
+export interface DaftarPaguBelanjaItem {
+  key: string;
+  tahun: number;
+  unitId: string;
+  jenisBelanja: JenisBelanjaKode;
+  akunBelanja: string;
+  akunKode: string;
+  uraian: string;
+  paguAwal: number;
+  netRevisi: number;
+  pagu: number;
+  rencanaIds: string[];
+  revisiIds: string[];
+}
+
+/**
+ * Menyusun Daftar Pagu Belanja per Unit Kerja, Jenis/Akun & Uraian
+ * berdasarkan dokumen Pagu Awal + akumulasi revisi yang aktif sesuai pilihan Pagu Default.
+ */
+export function buildDaftarPaguBelanja(params: {
+  rencanaBelanja: RencanaBelanja[];
+  revisiBelanja?: RevisiBelanja[];
+  paguDokumen?: PaguDokumenRecord[];
+  defaultPaguByYear?: Record<string, string>;
+  tahun: number;
+}): {
+  items: DaftarPaguBelanjaItem[];
+  activeDoc: PaguDokumenDisplayItem | null;
+} {
+  const {
+    rencanaBelanja: rawRencana,
+    revisiBelanja: rawRevisi = [],
+    paguDokumen,
+    defaultPaguByYear,
+    tahun,
+  } = params;
+
+  const targetYear = Number(tahun);
+  const activeSlice = resolveActiveBudgetSlice({
+    rencanaBelanja: rawRencana,
+    revisiBelanja: rawRevisi,
+    paguDokumen,
+    defaultPaguByYear,
+    tahun: targetYear,
+  });
+
+  const yearRencana = activeSlice.rencanaBelanja.filter((r) => Number(r.tahun) === targetYear);
+  const yearRevisi = activeSlice.revisiBelanja.filter((rev) => Number(rev.tahun) === targetYear);
+  const { baselineItems } = selectBaselineRencanaRows(yearRencana);
+
+  const rowMap = new Map<string, DaftarPaguBelanjaItem & { uraianNorm: string }>();
+
+  for (const r of baselineItems) {
+    const jenis = resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja);
+    const akunKode = extractAkunCodeForMatch(r.akunBelanja);
+    const uraianNorm = normalizeTextForMatch(r.uraian);
+    const key = `${r.unitId}::${jenis}::${akunKode}::${uraianNorm}`;
+    const existing = rowMap.get(key);
+    if (existing) {
+      existing.paguAwal += Number(r.pagu) || 0;
+      if (!existing.rencanaIds.includes(r.rencanaId)) {
+        existing.rencanaIds.push(r.rencanaId);
+      }
+    } else {
+      rowMap.set(key, {
+        key,
+        tahun: targetYear,
+        unitId: r.unitId,
+        jenisBelanja: jenis,
+        akunBelanja: r.akunBelanja || '-',
+        akunKode,
+        uraian: r.uraian || r.akunBelanja || '-',
+        uraianNorm,
+        paguAwal: Number(r.pagu) || 0,
+        netRevisi: 0,
+        pagu: Number(r.pagu) || 0,
+        rencanaIds: [r.rencanaId],
+        revisiIds: [],
+      });
+    }
+  }
+
+  for (const rev of yearRevisi) {
+    const jenis = resolveJenisBelanjaKode(rev.akunBelanja, rev.jenisBelanja);
+    const akunStr = rev.akunBelanja || '';
+    const akunKode = extractAkunCodeForMatch(akunStr);
+    const uraianStr = rev.uraian || '';
+    const uraianNorm = normalizeTextForMatch(uraianStr);
+    const exactKey = `${rev.unitId}::${jenis}::${akunKode}::${uraianNorm}`;
+    let target = rowMap.get(exactKey);
+
+    if (!target && akunKode && !uraianNorm) {
+      const sameAccount = Array.from(rowMap.values()).filter(
+        (item) => item.unitId === rev.unitId && item.jenisBelanja === jenis && item.akunKode === akunKode,
+      );
+      if (sameAccount.length === 1) {
+        target = sameAccount[0];
+      }
+    }
+
+    if (!target) {
+      const fallbackUraian = uraianStr || rev.keterangan || akunStr || '-';
+      const fallbackNorm = normalizeTextForMatch(fallbackUraian);
+      const key = `${rev.unitId}::${jenis}::${akunKode}::${fallbackNorm}`;
+      target = rowMap.get(key);
+      if (!target) {
+        target = {
+          key,
+          tahun: targetYear,
+          unitId: rev.unitId,
+          jenisBelanja: jenis,
+          akunBelanja: akunStr || '-',
+          akunKode,
+          uraian: fallbackUraian,
+          uraianNorm: fallbackNorm,
+          paguAwal: 0,
+          netRevisi: 0,
+          pagu: 0,
+          rencanaIds: [],
+          revisiIds: [],
+        };
+        rowMap.set(key, target);
+      }
+    }
+
+    target.netRevisi += getSignedRevisiNominal(rev);
+    if (!target.revisiIds.includes(rev.revisiId)) {
+      target.revisiIds.push(rev.revisiId);
+    }
+  }
+
+  const items: DaftarPaguBelanjaItem[] = Array.from(rowMap.values())
+    .map(({ uraianNorm: _uraianNorm, ...item }) => ({
+      ...item,
+      pagu: Math.max(0, item.paguAwal + item.netRevisi),
+    }))
+    .sort((a, b) => {
+      if (a.jenisBelanja !== b.jenisBelanja) {
+        return a.jenisBelanja.localeCompare(b.jenisBelanja);
+      }
+      const codeCmp = a.akunKode.localeCompare(b.akunKode);
+      if (codeCmp !== 0) return codeCmp;
+      const uraianCmp = a.uraian.localeCompare(b.uraian, 'id');
+      if (uraianCmp !== 0) return uraianCmp;
+      return a.unitId.localeCompare(b.unitId);
+    });
+
+  return {
+    items,
+    activeDoc: activeSlice.activeDoc,
+  };
+}
+
 /**
  * Menghitung pagu efektif yang tersedia untuk digunakan pada bulan tertentu (1..12)
- * berdasarkan baseline Pagu Awal (TW I / POK), akumulasi revisi (+/-) s.d. bulan target,
- * dan dikurangi akumulasi realisasi sebelum bulan target.
+ * berdasarkan angka kolom Pagu pada Daftar Pagu Belanja (sesuai pilihan Default aktif)
+ * dikurangi akumulasi realisasi sebelum bulan target.
  */
 export function computeMonthlyEffectivePagu(params: {
   rencanaBelanja: RencanaBelanja[];
@@ -761,7 +914,7 @@ export function computeMonthlyEffectivePagu(params: {
     uraian = '',
   } = params;
 
-  const { rencanaBelanja, revisiBelanja } = resolveActiveBudgetSlice({
+  const { items: daftarPaguItems } = buildDaftarPaguBelanja({
     rencanaBelanja: rawRencana,
     revisiBelanja: rawRevisi,
     paguDokumen,
@@ -779,64 +932,37 @@ export function computeMonthlyEffectivePagu(params: {
     rencanaById.set(r.rencanaId, r);
   }
 
-  const baseCandidates = rencanaBelanja.filter((r) => {
-    if (Number(r.tahun) !== Number(tahun)) return false;
-    if (r.unitId !== unitId) return false;
-    if (resolveJenisBelanjaKode(r.akunBelanja, r.jenisBelanja) !== targetKode) return false;
-    return (
-      !r.bulan ||
-      r.rencanaId.startsWith('RNC-POK-') ||
-      (Number(r.triwulan) === 1 && Number(r.bulan) === 1)
-    );
-  });
-
-  const { baselineItems } = selectBaselineRencanaRows(baseCandidates);
+  const unitJenisItems = daftarPaguItems.filter(
+    (item) => item.unitId === unitId && item.jenisBelanja === targetKode,
+  );
 
   const matchedExact =
     targetAkunCode && targetUraianNorm
-      ? baselineItems.filter(
-          (r) =>
-            extractAkunCodeForMatch(r.akunBelanja) === targetAkunCode &&
-            normalizeTextForMatch(r.uraian) === targetUraianNorm,
+      ? unitJenisItems.filter(
+          (item) =>
+            item.akunKode === targetAkunCode &&
+            normalizeTextForMatch(item.uraian) === targetUraianNorm,
         )
       : [];
 
   const matchedAkun =
     matchedExact.length === 0 && targetAkunCode
-      ? baselineItems.filter((r) => extractAkunCodeForMatch(r.akunBelanja) === targetAkunCode)
+      ? unitJenisItems.filter((item) => item.akunKode === targetAkunCode)
       : [];
 
   let scopeLabel: MonthlyEffectivePaguResult['scopeLabel'] = 'Unit & Jenis Belanja';
-  let scopedBaselines = baselineItems;
+  let scopedItems = unitJenisItems;
   if (matchedExact.length > 0) {
     scopeLabel = 'Output & Akun POK';
-    scopedBaselines = matchedExact;
+    scopedItems = matchedExact;
   } else if (matchedAkun.length > 0) {
     scopeLabel = 'Akun Belanja';
-    scopedBaselines = matchedAkun;
+    scopedItems = matchedAkun;
   }
 
-  const paguAwal = scopedBaselines.reduce((acc, r) => acc + (Number(r.pagu) || 0), 0);
-
-  const revisiMatching = revisiBelanja.filter((rev) => {
-    if (Number(rev.tahun) !== Number(tahun)) return false;
-    if (rev.unitId !== unitId) return false;
-    if (resolveJenisBelanjaKode(rev.akunBelanja, rev.jenisBelanja) !== targetKode) return false;
-    if (resolveRevisiBulan(rev) > targetBulan) return false;
-    if (scopeLabel === 'Output & Akun POK') {
-      const revAkun = extractAkunCodeForMatch(rev.akunBelanja);
-      if (revAkun !== targetAkunCode) return false;
-      const revUraian = normalizeTextForMatch(rev.uraian);
-      return !revUraian || revUraian === targetUraianNorm;
-    }
-    if (scopeLabel === 'Akun Belanja') {
-      return extractAkunCodeForMatch(rev.akunBelanja) === targetAkunCode;
-    }
-    return true;
-  });
-
-  const akumulasiRevisi = revisiMatching.reduce((acc, rev) => acc + getSignedRevisiNominal(rev), 0);
-  const paguEfektif = Math.max(0, paguAwal + akumulasiRevisi);
+  const paguAwal = scopedItems.reduce((acc, item) => acc + item.paguAwal, 0);
+  const akumulasiRevisi = scopedItems.reduce((acc, item) => acc + item.netRevisi, 0);
+  const paguEfektif = scopedItems.reduce((acc, item) => acc + item.pagu, 0);
 
   const realisasiMatching = realisasiBelanja.filter((r) => {
     if (Number(r.tahun) !== Number(tahun)) return false;

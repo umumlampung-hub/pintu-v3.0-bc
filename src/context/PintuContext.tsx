@@ -487,6 +487,42 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             lastSyncedAt: nowIso,
           };
         }
+        case 'updatePaguBelanjaUnit': {
+          const nextUnitId = String(payload.unitId || '');
+          const resObj =
+            result && typeof result === 'object'
+              ? (result as {
+                  unitId?: string;
+                  updatedRencanaIds?: string[];
+                  updatedRevisiIds?: string[];
+                  updatedAt?: string;
+                })
+              : null;
+          const resolvedUnitId = resObj?.unitId || nextUnitId;
+          const rncSet = new Set(
+            resObj?.updatedRencanaIds ||
+              (Array.isArray(payload.rencanaIds) ? payload.rencanaIds.map(String) : []),
+          );
+          const revSet = new Set(
+            resObj?.updatedRevisiIds ||
+              (Array.isArray(payload.revisiIds) ? payload.revisiIds.map(String) : []),
+          );
+          return {
+            ...prev,
+            rencanaBelanja: prev.rencanaBelanja.map((r) =>
+              rncSet.has(r.rencanaId)
+                ? { ...r, unitId: resolvedUnitId, updatedAt: resObj?.updatedAt || nowIso }
+                : r,
+            ),
+            revisiBelanja: (prev.revisiBelanja || []).map((rev) =>
+              revSet.has(rev.revisiId) ? { ...rev, unitId: resolvedUnitId } : rev,
+            ),
+            realisasiBelanja: prev.realisasiBelanja.map((rls) =>
+              rncSet.has(rls.rencanaId) ? { ...rls, unitId: resolvedUnitId } : rls,
+            ),
+            lastSyncedAt: nowIso,
+          };
+        }
         case 'saveRealisasiBelanja': {
           if (!result || typeof result !== 'object') return prev;
           const item = result as PintuDatabaseSnapshot['realisasiBelanja'][number];

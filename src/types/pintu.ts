@@ -317,6 +317,8 @@ export interface RevisiBelanja {
   kategoriRevisi?: string; // e.g., Revisi DIPA, Revisi POK, Penambahan, Pengurangan, Pergeseran
   nomorDokumen?: string;
   batchId?: string; // ID dokumen perekaman FA Detail 16 / POK
+  pagu?: number; // Nominal pagu terbaru hasil PDF FA Detail 16 Revisi (menggantikan Pagu Awal per akun)
+  sourceType?: 'fa-detail-16' | 'pok' | 'manual';
   keterangan: string;
   createdBy: string;
   createdAt: string;

@@ -6,6 +6,8 @@ import { usePintu } from '../context/PintuContext';
 import { formatRentangJamWib, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
 import { canAccessMenu, hasRole } from '../utils/rbac';
 
+const MAX_DOC_FILE_BYTES = 3 * 1024 * 1024;
+
 function calcDurationHours(jamMulai: string, jamSelesai: string): number {
   const [h1, m1] = jamMulai.split(':').map(Number);
   const [h2, m2] = jamSelesai.split(':').map(Number);
@@ -85,6 +87,10 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
 
   const handleFileChange = (file: File | undefined) => {
     if (!file) return;
+    if (file.size > MAX_DOC_FILE_BYTES) {
+      notify('error', 'Ukuran dokumen lampiran maksimal 3 MB.');
+      return;
+    }
     setNamaDokumen(file.name);
     const reader = new FileReader();
     reader.onload = () => setDocDataUrl(String(reader.result || ''));
@@ -93,6 +99,10 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
 
   const handleLemburFileChange = (file: File | undefined) => {
     if (!file) return;
+    if (file.size > MAX_DOC_FILE_BYTES) {
+      notify('error', 'Ukuran dokumen lembur maksimal 3 MB.');
+      return;
+    }
     setLemburNamaDokumen(file.name);
     const reader = new FileReader();
     reader.onload = () => setLemburDocDataUrl(String(reader.result || ''));
@@ -729,7 +739,11 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
                   type="date"
                   required
                   value={tglMulai}
-                  onChange={(e) => setTglMulai(e.target.value)}
+                  onChange={(e) => {
+                    const nextStart = e.target.value;
+                    setTglMulai(nextStart);
+                    if (tglSelesai < nextStart) setTglSelesai(nextStart);
+                  }}
                   className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                 />
               </div>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Package, Plus, Trash2 } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { usePintu } from '../context/PintuContext';
@@ -34,6 +34,24 @@ export const PermintaanATKView: React.FC = () => {
     'Approver',
   );
 
+  useEffect(() => {
+    const first = snapshot.atkMaster[0];
+    if (!first) return;
+    setSelectedItems((prev) => {
+      if (prev.length === 0) {
+        return [{ atkId: first.atkId, namaBarang: first.namaBarang, satuan: first.satuan, jumlah: 1 }];
+      }
+      if (prev.some((it) => !it.atkId)) {
+        return prev.map((it) =>
+          it.atkId
+            ? it
+            : { atkId: first.atkId, namaBarang: first.namaBarang, satuan: first.satuan, jumlah: it.jumlah || 1 },
+        );
+      }
+      return prev;
+    });
+  }, [snapshot.atkMaster]);
+
   const paged = paginateList(snapshot.permintaanAtk, page, 10);
 
   const handleAddRow = () => {
@@ -47,9 +65,14 @@ export const PermintaanATKView: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const validItems = selectedItems.filter((it) => Boolean(it.atkId) && Number(it.jumlah) > 0);
+    if (validItems.length === 0) {
+      notify('error', 'Pilih minimal 1 item ATK yang valid.');
+      return;
+    }
     setSubmitting(true);
     try {
-      await performAction('createAtkRequest', { items: selectedItems, keperluan });
+      await performAction('createAtkRequest', { items: validItems, keperluan });
       notify('success', 'Permintaan ATK berhasil diajukan.');
       setFormOpen(false);
       setKeperluan('');

@@ -24,9 +24,24 @@ export async function callPintuApi<T = unknown>(
     body: JSON.stringify({ action, payload, forceLocal }),
   });
 
-  const json = (await response.json()) as ApiResponse<T>;
-  if (!response.ok || !json.ok) {
-    throw new Error(json.error || `Gagal memproses aksi ${action}`);
+  const rawText = await response.text();
+  let json: ApiResponse<T> | null = null;
+  try {
+    json = rawText ? (JSON.parse(rawText) as ApiResponse<T>) : null;
+  } catch {
+    json = null;
+  }
+
+  if (!response.ok || !json?.ok) {
+    if (response.status === 413) {
+      throw new Error('Ukuran dokumen atau data melebihi batas maksimal server (maks. 3 MB).');
+    }
+    throw new Error(
+      json?.error ||
+        (response.ok
+          ? `Respons server tidak valid saat memproses aksi ${action}.`
+          : `Gagal memproses aksi ${action} (HTTP ${response.status}).`),
+    );
   }
   return json.data as T;
 }

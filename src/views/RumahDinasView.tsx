@@ -21,7 +21,7 @@ import type { HunianRumdin } from '../types/pintu';
 import { addDaysIso, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
 import { canApproveTransactions, hasRole } from '../utils/rbac';
 
-const MAX_SIP_FILE_BYTES = 4 * 1024 * 1024;
+const MAX_SIP_FILE_BYTES = 3 * 1024 * 1024;
 
 export const RumahDinasView: React.FC = () => {
   const { snapshot, currentUser, token, performAction, notify } = usePintu();
@@ -127,7 +127,7 @@ export const RumahDinasView: React.FC = () => {
   const handleSipFileChange = (file: File | undefined) => {
     if (!file) return;
     if (file.size > MAX_SIP_FILE_BYTES) {
-      notify('error', 'Ukuran dokumen SIP maksimal 4 MB.');
+      notify('error', 'Ukuran dokumen SIP maksimal 3 MB.');
       return;
     }
     setHistNamaDokumenSip(file.name);
@@ -944,7 +944,7 @@ export const RumahDinasView: React.FC = () => {
           {/* 4. Unggah Dokumen SIP */}
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Unggah Dokumen SIP (PDF, JPG, PNG · maks. 4 MB)
+              Unggah Dokumen SIP (PDF, JPG, PNG · maks. 3 MB)
             </label>
             {histNamaDokumenSip ? (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs dark:border-emerald-800/60 dark:bg-emerald-950/30">

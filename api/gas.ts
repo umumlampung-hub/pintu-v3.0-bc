@@ -108,7 +108,11 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   }
 
   try {
-    const { action, payload = {}, token: bodyToken, forceLocal } = req.body || {};
+    const parsedBody =
+      typeof req.body === 'string'
+        ? (JSON.parse(req.body || '{}') as NonNullable<VercelReq['body']>)
+        : req.body || {};
+    const { action, payload = {}, token: bodyToken, forceLocal } = parsedBody;
     if (!action) {
       return res.status(400).json({ ok: false, error: 'Parameter action wajib diisi.' });
     }
@@ -145,59 +149,66 @@ export default async function handler(req: VercelReq, res: VercelRes) {
         return res.status(200).json({ ok: true, data: result });
       }
       if (cfg.modeKoneksi === 'gas' && activeGasUrl && token) {
-        const gasRes = await fetch(activeGasUrl, {
-          method: 'POST',
-          redirect: 'follow',
-          signal: AbortSignal.timeout(25000),
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({
-            action: 'updateConfig',
-            payload,
-            token,
-            apiSecret: process.env.GAS_API_SECRET || '',
-          }),
-        });
-        const parsed = JSON.parse(await gasRes.text()) as { ok: boolean; error?: string };
-        if (parsed.ok) {
-          const synced = engine.applyVerifiedConfig(payload);
-          return res.status(200).json({ ok: true, data: synced });
-        }
-        if (String(parsed.error || '').includes('Aksi tidak dikenali')) {
-          const bootRes = await fetch(activeGasUrl, {
+        try {
+          const gasRes = await fetch(activeGasUrl, {
             method: 'POST',
             redirect: 'follow',
+            signal: AbortSignal.timeout(25000),
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify({
-              action: 'bootstrap',
-              payload: {},
+              action: 'updateConfig',
+              payload,
               token,
               apiSecret: process.env.GAS_API_SECRET || '',
             }),
           });
-          const bootParsed = JSON.parse(await bootRes.text()) as {
-            ok: boolean;
-            data?: {
-              sessionValid?: boolean;
-              sessionUser?: { userId: string; nama: string; roles?: string[] } | null;
-            };
-          };
-          const isGasAdmin = Boolean(
-            bootParsed.ok &&
-              bootParsed.data?.sessionValid &&
-              bootParsed.data?.sessionUser?.roles?.includes('Admin'),
-          );
-          if (isGasAdmin && bootParsed.data?.sessionUser) {
-            const synced = engine.applyVerifiedConfig(payload, {
-              userId: bootParsed.data.sessionUser.userId,
-              nama: bootParsed.data.sessionUser.nama,
-            });
+          const parsed = JSON.parse(await gasRes.text()) as { ok: boolean; error?: string };
+          if (parsed.ok) {
+            const synced = engine.applyVerifiedConfig(payload);
             return res.status(200).json({ ok: true, data: synced });
           }
+          if (String(parsed.error || '').includes('Aksi tidak dikenali')) {
+            const bootRes = await fetch(activeGasUrl, {
+              method: 'POST',
+              redirect: 'follow',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({
+                action: 'bootstrap',
+                payload: {},
+                token,
+                apiSecret: process.env.GAS_API_SECRET || '',
+              }),
+            });
+            const bootParsed = JSON.parse(await bootRes.text()) as {
+              ok: boolean;
+              data?: {
+                sessionValid?: boolean;
+                sessionUser?: { userId: string; nama: string; roles?: string[] } | null;
+              };
+            };
+            const isGasAdmin = Boolean(
+              bootParsed.ok &&
+                bootParsed.data?.sessionValid &&
+                bootParsed.data?.sessionUser?.roles?.includes('Admin'),
+            );
+            if (isGasAdmin && bootParsed.data?.sessionUser) {
+              const synced = engine.applyVerifiedConfig(payload, {
+                userId: bootParsed.data.sessionUser.userId,
+                nama: bootParsed.data.sessionUser.nama,
+              });
+              return res.status(200).json({ ok: true, data: synced });
+            }
+          }
+          return res.status(400).json({
+            ok: false,
+            error: parsed.error || 'Sesi tidak valid atau akses ditolak.',
+          });
+        } catch (gasErr) {
+          return res.status(502).json({
+            ok: false,
+            error: `Koneksi ke Google Apps Script gagal: ${gasErr instanceof Error ? gasErr.message : String(gasErr)}`,
+          });
         }
-        return res.status(400).json({
-          ok: false,
-          error: parsed.error || 'Sesi tidak valid atau akses ditolak.',
-        });
       }
       const result = engine.dispatch('updateConfig', payload, token);
       return res.status(200).json({ ok: true, data: result });
@@ -224,87 +235,94 @@ export default async function handler(req: VercelReq, res: VercelRes) {
           sheetName: payload.sheetName || target.sheetName,
         };
       })();
-      const gasRes = await fetch(activeGasUrl, {
-        method: 'POST',
-        redirect: 'follow',
-        signal: AbortSignal.timeout(25000),
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action,
-          payload: forwardedPayload,
-          token,
-          apiSecret: process.env.GAS_API_SECRET || '',
-        }),
-      });
-      const text = await gasRes.text();
-      const parsed = JSON.parse(text) as { ok?: boolean; error?: string; data?: Record<string, unknown> };
-      if (
-        action === 'bootstrap' &&
-        parsed.ok &&
-        parsed.data &&
-        parsed.data.dataPegawai === undefined
-      ) {
-        const isPublic = !parsed.data.sessionValid;
-        parsed.data.dataPegawai = isPublic ? [] : engine.getDataPegawai();
-      }
-      if (
-        (action === 'savePegawaiBatch' || action === 'updatePegawai' || action === 'deletePegawai') &&
-        !parsed.ok &&
-        String(parsed.error || '').includes('Aksi tidak dikenali')
-      ) {
-        const bootRes = await fetch(activeGasUrl, {
+      try {
+        const gasRes = await fetch(activeGasUrl, {
           method: 'POST',
           redirect: 'follow',
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(25000),
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({
-            action: 'bootstrap',
-            payload: {},
+            action,
+            payload: forwardedPayload,
             token,
             apiSecret: process.env.GAS_API_SECRET || '',
           }),
         });
-        const bootParsed = JSON.parse(await bootRes.text()) as {
-          ok?: boolean;
-          data?: { sessionValid?: boolean; sessionUser?: { userId: string; nama: string; roles?: string[] } | null };
-        };
-        const sUser = bootParsed.data?.sessionUser;
-        const canSdm = Boolean(
-          bootParsed.ok &&
-            bootParsed.data?.sessionValid &&
-            sUser &&
-            Array.isArray(sUser.roles) &&
-            (sUser.roles.includes('Admin') || sUser.roles.includes('Pelaksana SDM')),
-        );
-        if (!canSdm || !sUser) {
-          return res.status(403).json({
+        const text = await gasRes.text();
+        const parsed = JSON.parse(text) as { ok?: boolean; error?: string; data?: Record<string, unknown> };
+        if (
+          action === 'bootstrap' &&
+          parsed.ok &&
+          parsed.data &&
+          parsed.data.dataPegawai === undefined
+        ) {
+          const isPublic = !parsed.data.sessionValid;
+          parsed.data.dataPegawai = isPublic ? [] : engine.getDataPegawai();
+        }
+        if (
+          (action === 'savePegawaiBatch' || action === 'updatePegawai' || action === 'deletePegawai') &&
+          !parsed.ok &&
+          String(parsed.error || '').includes('Aksi tidak dikenali')
+        ) {
+          const bootRes = await fetch(activeGasUrl, {
+            method: 'POST',
+            redirect: 'follow',
+            signal: AbortSignal.timeout(15000),
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'bootstrap',
+              payload: {},
+              token,
+              apiSecret: process.env.GAS_API_SECRET || '',
+            }),
+          });
+          const bootParsed = JSON.parse(await bootRes.text()) as {
+            ok?: boolean;
+            data?: { sessionValid?: boolean; sessionUser?: { userId: string; nama: string; roles?: string[] } | null };
+          };
+          const sUser = bootParsed.data?.sessionUser;
+          const canSdm = Boolean(
+            bootParsed.ok &&
+              bootParsed.data?.sessionValid &&
+              sUser &&
+              Array.isArray(sUser.roles) &&
+              (sUser.roles.includes('Admin') || sUser.roles.includes('Pelaksana SDM')),
+          );
+          if (!canSdm || !sUser) {
+            return res.status(403).json({
+              ok: false,
+              error: 'Akses ditolak. Fitur ini khusus Pelaksana SDM atau Admin.',
+            });
+          }
+          const result = engine.executePegawaiAction(
+            action,
+            (payload || {}) as Record<string, unknown>,
+            { userId: sUser.userId, nama: sUser.nama },
+          );
+          return res.status(200).json({ ok: true, data: result });
+        }
+        if (
+          action === 'switchRole' &&
+          !parsed.ok &&
+          (String(parsed.error || '').includes('switchUserRole_') ||
+            String(parsed.error || '').includes('Aksi tidak dikenali'))
+        ) {
+          return res.status(400).json({
             ok: false,
-            error: 'Akses ditolak. Fitur ini khusus Pelaksana SDM atau Admin.',
+            error:
+              'Deployment Google Apps Script aktif belum memiliki fungsi switchRole terbaru. Salin ulang 03_AuthService.gs & 06_Code.gs dari menu Pengaturan lalu buat New deployment di script.google.com, atau keluar dan login ulang dengan peran yang diinginkan.',
           });
         }
-        const result = engine.executePegawaiAction(
-          action,
-          (payload || {}) as Record<string, unknown>,
-          { userId: sUser.userId, nama: sUser.nama },
-        );
-        return res.status(200).json({ ok: true, data: result });
-      }
-      if (
-        action === 'switchRole' &&
-        !parsed.ok &&
-        (String(parsed.error || '').includes('switchUserRole_') ||
-          String(parsed.error || '').includes('Aksi tidak dikenali'))
-      ) {
-        return res.status(400).json({
+        if (parsed.ok) {
+          maybeAttachAuthCookie(parsed.data);
+        }
+        return res.status(200).json(parsed);
+      } catch (gasErr) {
+        return res.status(502).json({
           ok: false,
-          error:
-            'Deployment Google Apps Script aktif belum memiliki fungsi switchRole terbaru. Salin ulang 03_AuthService.gs & 06_Code.gs dari menu Pengaturan lalu buat New deployment di script.google.com, atau keluar dan login ulang dengan peran yang diinginkan.',
+          error: `Koneksi ke Google Apps Script gagal: ${gasErr instanceof Error ? gasErr.message : String(gasErr)}`,
         });
       }
-      if (parsed.ok) {
-        maybeAttachAuthCookie(parsed.data);
-      }
-      return res.status(200).json(parsed);
     }
 
     const result = engine.dispatch(String(action), payload, token);

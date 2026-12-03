@@ -1,8 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import { Briefcase, CheckCircle2, Clock, FileSpreadsheet, Plus, UserCheck } from 'lucide-react';
-import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
-import { PegawaiManagerSection } from '../components/PegawaiManagerSection';
+import { MenuLoadingFallback, ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { usePintu } from '../context/PintuContext';
+
+const PegawaiManagerSection = React.lazy(() =>
+  import('../components/PegawaiManagerSection').then((m) => ({ default: m.PegawaiManagerSection })),
+);
 import { formatRentangJamWib, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
 import { canAccessMenu, hasRole } from '../utils/rbac';
 
@@ -340,7 +343,9 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
       </div>
 
       {mode === 'pegawai' ? (
-        <PegawaiManagerSection />
+        <Suspense fallback={<MenuLoadingFallback label="Memuat database pegawai..." />}>
+          <PegawaiManagerSection />
+        </Suspense>
       ) : mode === 'cuti' ? (
         <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
           <div className="overflow-x-auto">

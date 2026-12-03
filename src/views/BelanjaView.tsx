@@ -42,15 +42,11 @@ import {
   type PaguDokumenDisplayItem,
 } from '../utils/budget';
 import { formatRupiah, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
-import {
-  buildPokTemplateCsv,
-  buildPokTemplateWorkbook,
-  parseFaDetail16Pdf,
-  parsePokFile,
-  type ParsedPokRow,
-  type PokImportMode,
-  type PokParseResult,
-  type PokRevisiInterpretMode,
+import type {
+  ParsedPokRow,
+  PokImportMode,
+  PokParseResult,
+  PokRevisiInterpretMode,
 } from '../utils/pokParser';
 import { canAccessMenu, hasRole } from '../utils/rbac';
 
@@ -749,6 +745,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     if (!buf || !fName) return;
     setPokParsing(true);
     try {
+      const { parsePokFile } = await import('../utils/pokParser');
       const result = await parsePokFile(buf, {
         fileName: fName,
         sheetName: overrides?.sheetName !== undefined ? overrides.sheetName : pokSheetName || undefined,
@@ -826,7 +823,8 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     setPokRows((prev) => prev.map((row) => ({ ...row, unitId: pokDefaultUnitId, unitLabel: nextLabel })));
   };
 
-  const handleDownloadPokTemplate = (format: 'xlsx' | 'csv') => {
+  const handleDownloadPokTemplate = async (format: 'xlsx' | 'csv') => {
+    const { buildPokTemplateCsv, buildPokTemplateWorkbook } = await import('../utils/pokParser');
     if (format === 'xlsx') {
       const bytes = buildPokTemplateWorkbook(pokImportMode, snapshot.unitKerja);
       const copy = new Uint8Array(bytes.length);
@@ -1204,6 +1202,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     });
     setFaParsing(true);
     try {
+      const { parseFaDetail16Pdf } = await import('../utils/pokParser');
       const result = await parseFaDetail16Pdf(buf, {
         fileName: fName,
         importMode: targetMode,

@@ -46,9 +46,12 @@ import type {
   FaRealisasiParseResult,
   ParsedFaRealisasiRow,
   ParsedPokRow,
+  ParsedRencanaExcelRow,
   PokImportMode,
   PokParseResult,
   PokRevisiInterpretMode,
+  RencanaExcelParseResult,
+  RencanaExcelTemplateFormat,
 } from '../utils/pokParser';
 import { canAccessMenu, hasRole } from '../utils/rbac';
 
@@ -185,6 +188,25 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   const [realisasiFaParsing, setRealisasiFaParsing] = useState<boolean>(false);
   const [realisasiFaSubmitting, setRealisasiFaSubmitting] = useState<boolean>(false);
   const [realisasiFaSearch, setRealisasiFaSearch] = useState<string>('');
+
+  // Modal Unggah & Template Excel Rencana Belanja
+  const [rencanaXlsOpen, setRencanaXlsOpen] = useState(false);
+  const [rencanaXlsTahun, setRencanaXlsTahun] = useState<number>(currentYear);
+  const [rencanaXlsFormat, setRencanaXlsFormat] = useState<RencanaExcelTemplateFormat>('matrix-12');
+  const [rencanaXlsBulan, setRencanaXlsBulan] = useState<number>(() => new Date().getMonth() + 1);
+  const [rencanaXlsTemplateUnitFilter, setRencanaXlsTemplateUnitFilter] = useState<string>('ALL');
+  const [rencanaXlsDefaultUnitId, setRencanaXlsDefaultUnitId] = useState<string>('UNIT-UMUM');
+  const [rencanaXlsDuplicateStrategy, setRencanaXlsDuplicateStrategy] = useState<'upsert' | 'append'>('upsert');
+  const [rencanaXlsFileName, setRencanaXlsFileName] = useState<string>('');
+  const [rencanaXlsFileBuffer, setRencanaXlsFileBuffer] = useState<ArrayBuffer | null>(null);
+  const [rencanaXlsSheetName, setRencanaXlsSheetName] = useState<string>('');
+  const [rencanaXlsParseResult, setRencanaXlsParseResult] = useState<RencanaExcelParseResult | null>(null);
+  const [rencanaXlsRows, setRencanaXlsRows] = useState<ParsedRencanaExcelRow[]>([]);
+  const [rencanaXlsParseError, setRencanaXlsParseError] = useState<string>('');
+  const [rencanaXlsParsing, setRencanaXlsParsing] = useState<boolean>(false);
+  const [rencanaXlsSubmitting, setRencanaXlsSubmitting] = useState<boolean>(false);
+  const [rencanaXlsSearch, setRencanaXlsSearch] = useState<string>('');
+  const [rencanaXlsFilterBulan, setRencanaXlsFilterBulan] = useState<'ALL' | number>('ALL');
 
   const canManageKeuangan = hasRole(currentUser, 'Admin', 'Pelaksana Keuangan');
   const canEditRencanaUnit = hasRole(currentUser, 'Pelaksana Keuangan');
@@ -1788,6 +1810,321 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     }
   };
 
+  // --- Unggah Excel Rencana Belanja & Unduh Template Terisi Otomatis ---
+  const templatePaguCountForModal = useMemo(() => {
+    const res = buildDaftarPaguBelanja({
+      rencanaBelanja: snapshot.rencanaBelanja,
+      paguBelanja: paguBelanjaList,
+      revisiBelanja: revisiList,
+      paguDokumen: paguDokumenList,
+      defaultPaguByYear,
+      tahun: rencanaXlsTahun,
+    });
+    if (rencanaXlsTemplateUnitFilter === 'ALL') return res.items.length;
+    return res.items.filter((item) => item.unitId === rencanaXlsTemplateUnitFilter).length;
+  }, [
+    snapshot.rencanaBelanja,
+    paguBelanjaList,
+    revisiList,
+    paguDokumenList,
+    defaultPaguByYear,
+    rencanaXlsTahun,
+    rencanaXlsTemplateUnitFilter,
+  ]);
+
+  const handleOpenRencanaXlsModal = () => {
+    const fallbackUnit =
+      unitFilter !== 'ALL'
+        ? unitFilter
+        : currentUser?.unitId && unit2List.some((u) => u.unitId === currentUser.unitId)
+          ? currentUser.unitId
+          : unit2List[0]?.unitId || 'UNIT-UMUM';
+    const initialTemplateScope =
+      unitFilter !== 'ALL'
+        ? unitFilter
+        : currentUser?.unitId &&
+            !canManageKeuangan &&
+            unit2List.some((u) => u.unitId === currentUser.unitId)
+          ? currentUser.unitId
+          : 'ALL';
+    const initialBulan = bulanFilter !== 'ALL' ? bulanFilter : new Date().getMonth() + 1;
+    setRencanaXlsTahun(activeBudgetYear);
+    setRencanaXlsFormat('matrix-12');
+    setRencanaXlsBulan(initialBulan);
+    setRencanaXlsTemplateUnitFilter(initialTemplateScope);
+    setRencanaXlsDefaultUnitId(fallbackUnit);
+    setRencanaXlsDuplicateStrategy('upsert');
+    setRencanaXlsFileName('');
+    setRencanaXlsFileBuffer(null);
+    setRencanaXlsSheetName('');
+    setRencanaXlsParseResult(null);
+    setRencanaXlsRows([]);
+    setRencanaXlsParseError('');
+    setRencanaXlsParsing(false);
+    setRencanaXlsSearch('');
+    setRencanaXlsFilterBulan('ALL');
+    setRencanaXlsOpen(true);
+  };
+
+  const handleDownloadRencanaTemplate = async () => {
+    try {
+      const daftarPagu = buildDaftarPaguBelanja({
+        rencanaBelanja: snapshot.rencanaBelanja,
+        paguBelanja: paguBelanjaList,
+        revisiBelanja: revisiList,
+        paguDokumen: paguDokumenList,
+        defaultPaguByYear,
+        tahun: rencanaXlsTahun,
+      });
+      const { buildRencanaExcelTemplateWorkbook } = await import('../utils/pokParser');
+      const bytes = buildRencanaExcelTemplateWorkbook({
+        tahun: rencanaXlsTahun,
+        format: rencanaXlsFormat,
+        bulan: rencanaXlsBulan,
+        unitFilter: rencanaXlsTemplateUnitFilter,
+        unitKerja: snapshot.unitKerja,
+        daftarPaguItems: daftarPagu.items,
+        existingRencana: snapshot.rencanaBelanja,
+        paguDokumen: paguDokumenList,
+      });
+      const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const unitCode =
+        rencanaXlsTemplateUnitFilter !== 'ALL'
+          ? `_${(snapshot.unitKerja.find((u) => u.unitId === rencanaXlsTemplateUnitFilter)?.kodeUnit || rencanaXlsTemplateUnitFilter).replace(/[^a-zA-Z0-9_-]/g, '')}`
+          : '';
+      const modeSuffix =
+        rencanaXlsFormat === 'single-month'
+          ? `_${(formatBulanNama(rencanaXlsBulan) || `Bln${rencanaXlsBulan}`).replace(/\s+/g, '')}`
+          : '_12Bulan';
+      a.href = url;
+      a.download = `Template_Rencana_Belanja_${rencanaXlsTahun}${modeSuffix}${unitCode}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      notify(
+        'success',
+        templatePaguCountForModal > 0
+          ? `Template Excel terisi ${templatePaguCountForModal} baris Daftar Pagu Default TA ${rencanaXlsTahun} berhasil diunduh.`
+          : `Template contoh Rencana Belanja TA ${rencanaXlsTahun} berhasil diunduh.`,
+      );
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal membuat file template Excel.');
+    }
+  };
+
+  const reparseRencanaExcelFile = async (overrides?: {
+    buffer?: ArrayBuffer | null;
+    fileName?: string;
+    sheetName?: string;
+    tahun?: number;
+    defaultBulan?: number;
+    defaultUnitId?: string;
+    syncDetectedYear?: boolean;
+  }) => {
+    const buf = overrides?.buffer !== undefined ? overrides.buffer : rencanaXlsFileBuffer;
+    const fName = overrides?.fileName ?? rencanaXlsFileName;
+    if (!buf || !fName) return;
+
+    const targetTahun = overrides?.tahun ?? rencanaXlsTahun;
+    const targetBulan = overrides?.defaultBulan ?? rencanaXlsBulan;
+    const targetUnit = overrides?.defaultUnitId ?? rencanaXlsDefaultUnitId;
+    const targetSheet = overrides?.sheetName !== undefined ? overrides.sheetName : rencanaXlsSheetName || undefined;
+
+    setRencanaXlsParsing(true);
+    try {
+      const { parseRencanaExcelFile } = await import('../utils/pokParser');
+      const runParseForYear = (yr: number) => {
+        const daftarPagu = buildDaftarPaguBelanja({
+          rencanaBelanja: snapshot.rencanaBelanja,
+          paguBelanja: paguBelanjaList,
+          revisiBelanja: revisiList,
+          paguDokumen: paguDokumenList,
+          defaultPaguByYear,
+          tahun: yr,
+        });
+        return parseRencanaExcelFile(buf, {
+          fileName: fName,
+          sheetName: targetSheet,
+          tahun: yr,
+          defaultBulan: targetBulan,
+          defaultUnitId: targetUnit,
+          unitKerja: snapshot.unitKerja,
+          daftarPaguItems: daftarPagu.items,
+          existingRencana: snapshot.rencanaBelanja,
+          existingPagu: paguBelanjaList,
+          existingRevisi: revisiList,
+          realisasiBelanja: snapshot.realisasiBelanja,
+          paguDokumen: paguDokumenList,
+          defaultPaguByYear,
+        });
+      };
+
+      let result = runParseForYear(targetTahun);
+      if (overrides?.syncDetectedYear && result.detectedTahun && result.detectedTahun !== targetTahun) {
+        setRencanaXlsTahun(result.detectedTahun);
+        result = runParseForYear(result.detectedTahun);
+      }
+
+      setRencanaXlsSheetName(result.sheetName);
+      setRencanaXlsParseResult(result);
+      setRencanaXlsRows(result.rows);
+      setRencanaXlsParseError('');
+      setRencanaXlsFilterBulan('ALL');
+    } catch (err) {
+      setRencanaXlsParseResult(null);
+      setRencanaXlsRows([]);
+      setRencanaXlsParseError(
+        err instanceof Error ? err.message : 'Gagal membaca file Excel rencana belanja.',
+      );
+    } finally {
+      setRencanaXlsParsing(false);
+    }
+  };
+
+  const handleRencanaXlsFileSelect = async (file: File | undefined) => {
+    if (!file) return;
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.xlsx') && !lower.endsWith('.xls') && !lower.endsWith('.csv') && !lower.endsWith('.tsv')) {
+      setRencanaXlsParseError('Format file harus berupa Excel (.xlsx / .xls) atau CSV (.csv).');
+      return;
+    }
+    try {
+      const buffer = await file.arrayBuffer();
+      setRencanaXlsFileName(file.name);
+      setRencanaXlsFileBuffer(buffer);
+      setRencanaXlsSheetName('');
+      await reparseRencanaExcelFile({
+        buffer,
+        fileName: file.name,
+        sheetName: '',
+        syncDetectedYear: true,
+      });
+    } catch (err) {
+      setRencanaXlsParseError(
+        err instanceof Error ? err.message : 'Tidak dapat membaca file Excel yang dipilih.',
+      );
+    }
+  };
+
+  const handleChangeRencanaXlsRowUnit = (rowNumber: number, nextUnitId: string) => {
+    const unitObj = unit2List.find((u) => u.unitId === nextUnitId);
+    const nextLabel = unitObj?.kodeUnit || unitObj?.namaUnit || nextUnitId;
+    setRencanaXlsRows((prev) =>
+      prev.map((row) =>
+        row.rowNumber === rowNumber ? { ...row, unitId: nextUnitId, unitLabel: nextLabel } : row,
+      ),
+    );
+  };
+
+  const handleApplyDefaultUnitToAllRencanaXlsRows = () => {
+    const unitObj = unit2List.find((u) => u.unitId === rencanaXlsDefaultUnitId);
+    const nextLabel = unitObj?.kodeUnit || unitObj?.namaUnit || rencanaXlsDefaultUnitId;
+    setRencanaXlsRows((prev) =>
+      prev.map((row) => ({
+        ...row,
+        unitId: rencanaXlsDefaultUnitId,
+        unitLabel: nextLabel,
+      })),
+    );
+  };
+
+  const handleToggleRencanaXlsRow = (rowNumber: number) => {
+    setRencanaXlsRows((prev) =>
+      prev.map((row) =>
+        row.rowNumber === rowNumber && row.valid ? { ...row, selected: !row.selected } : row,
+      ),
+    );
+  };
+
+  const handleToggleAllRencanaXlsValid = (checked: boolean) => {
+    setRencanaXlsRows((prev) => prev.map((row) => (row.valid ? { ...row, selected: checked } : row)));
+  };
+
+  const rencanaXlsSummaryStats = useMemo(() => {
+    let validCount = 0;
+    let selectedCount = 0;
+    let totalTargetNominal = 0;
+    let overPaguSelectedCount = 0;
+    for (const r of rencanaXlsRows) {
+      if (!r.valid) continue;
+      validCount++;
+      if (!r.selected) continue;
+      selectedCount++;
+      totalTargetNominal += r.targetRealisasi;
+      if (r.isOverPagu) overPaguSelectedCount++;
+    }
+    return {
+      validCount,
+      selectedCount,
+      totalTargetNominal,
+      overPaguSelectedCount,
+      skippedZeroCount: rencanaXlsParseResult?.skippedZeroCount || 0,
+    };
+  }, [rencanaXlsRows, rencanaXlsParseResult]);
+
+  const filteredRencanaXlsRows = useMemo(() => {
+    const q = rencanaXlsSearch.trim().toLowerCase();
+    return rencanaXlsRows.filter((r) => {
+      if (rencanaXlsFilterBulan !== 'ALL' && r.bulan !== rencanaXlsFilterBulan) return false;
+      if (!q) return true;
+      const bulanNama = (formatBulanNama(r.bulan) || '').toLowerCase();
+      const hay = `${r.akunBelanja} ${r.uraian} ${r.unitLabel} ${bulanNama} ${r.statusNote}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [rencanaXlsRows, rencanaXlsSearch, rencanaXlsFilterBulan]);
+
+  const handleSubmitRencanaXlsImport = async () => {
+    if (!canManageRencana) {
+      notify('error', 'Anda tidak memiliki hak akses untuk mengimpor rencana belanja.');
+      return;
+    }
+    const selectedRows = rencanaXlsRows.filter((r) => r.valid && r.selected && r.targetRealisasi > 0);
+    if (selectedRows.length === 0) {
+      notify('error', 'Pilih minimal 1 baris rencana belanja (> Rp 0) sebelum menyimpan.');
+      return;
+    }
+    setRencanaXlsSubmitting(true);
+    try {
+      const res = (await performAction('importRencanaExcel', {
+        tahun: rencanaXlsTahun,
+        defaultUnitId: rencanaXlsDefaultUnitId,
+        duplicateStrategy: rencanaXlsDuplicateStrategy,
+        items: selectedRows.map((r) => ({
+          tahun: r.tahun || rencanaXlsTahun,
+          bulan: r.bulan,
+          unitId: r.unitId,
+          jenisBelanja: r.jenisBelanja,
+          akunBelanja: r.akunBelanja,
+          uraian: r.uraian,
+          pagu: r.paguEfektif > 0 ? r.paguEfektif : r.targetRealisasi,
+          targetRealisasi: r.targetRealisasi,
+        })),
+      })) as { insertedCount?: number; updatedCount?: number; totalTarget?: number } | undefined;
+
+      setSelectedBudgetYear(rencanaXlsTahun);
+      setPage(1);
+      setRencanaXlsOpen(false);
+      const inserted = res?.insertedCount ?? 0;
+      const updated = res?.updatedCount ?? 0;
+      const totalAmt = res?.totalTarget ?? rencanaXlsSummaryStats.totalTargetNominal;
+      notify(
+        'success',
+        `Rencana belanja Excel TA ${rencanaXlsTahun} berhasil disimpan: ${inserted} baru${
+          updated > 0 ? `, ${updated} diperbarui` : ''
+        } (Total Target ${formatRupiah(totalAmt)}).`,
+      );
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menyimpan rencana belanja Excel.');
+    } finally {
+      setRencanaXlsSubmitting(false);
+    }
+  };
+
   const handleOpenEditRealisasi = (item: RealisasiBelanja) => {
     const refRnc = realisasiReferenceOptions.find((r) => r.id === item.rencanaId);
     const akunText = item.akunBelanja || refRnc?.akunBelanja || '';
@@ -2217,6 +2554,16 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
           )}
           {canManageCurrentMode && mode !== 'ringkasan' && (
             <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
+              {mode === 'rencana' && (
+                <button
+                  type="button"
+                  onClick={handleOpenRencanaXlsModal}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg border border-[#E5EAF1] bg-white px-4 py-2 text-xs font-semibold whitespace-nowrap text-slate-800 hover:bg-slate-50 sm:min-h-0 sm:flex-initial dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-100 dark:hover:bg-[#13294B]"
+                >
+                  <FileSpreadsheet className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                  Unggah Excel
+                </button>
+              )}
               {mode === 'realisasi' && (
                 <button
                   type="button"
@@ -2361,6 +2708,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                       <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                         <span className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-200">
                           {r.tahun} · {periodeLabel}
+                          {r.sourceType === 'excel' ? ' · Excel' : ''}
                         </span>
                         <span className="truncate font-medium text-pintu-ink dark:text-pintu-accent-dark">
                           {unit?.kodeUnit || r.unitId}
@@ -2472,7 +2820,14 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                       return (
                         <tr key={r.rencanaId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                           <td className="font-mono-tabular py-3 pr-4 font-semibold text-slate-900 dark:text-white">
-                            {r.tahun} · {periodeLabel}
+                            <span>
+                              {r.tahun} · {periodeLabel}
+                            </span>
+                            {r.sourceType === 'excel' && (
+                              <p className="font-sans text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                                Impor Excel
+                              </p>
+                            )}
                           </td>
                           <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">{unit?.namaUnit || r.unitId}</td>
                           <td className="py-3 pr-4">
@@ -5203,6 +5558,541 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               {realisasiFaSubmitting
                 ? 'Menyimpan Realisasi...'
                 : `Simpan Realisasi FA Detail (${realisasiFaSummaryStats.selectedCount} Akun)`}
+            </button>
+          </div>
+        </div>
+      </ModalShell>
+
+      <ModalShell
+        open={rencanaXlsOpen}
+        onClose={() => {
+          if (!rencanaXlsSubmitting) setRencanaXlsOpen(false);
+        }}
+        title="Unggah Rencana Belanja via Excel & Unduh Template"
+        subtitle="Unduh template terisi otomatis dari Daftar Pagu Default, lengkapi nominal bulanan, lalu unggah kembali"
+        maxWidthClass="max-w-5xl"
+      >
+        <div className="space-y-4">
+          {/* Bagian 1: Unduh Template Excel Terisi Otomatis */}
+          <div className="space-y-3 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 sm:p-4 dark:border-[#1E3557] dark:bg-[#091830]">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-0.5">
+                <h3 className="font-display text-xs font-semibold text-slate-900 dark:text-white">
+                  1. Unduh Template Excel Terisi Otomatis (dari Daftar Pagu Default)
+                </h3>
+                <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  Template berisi kode unit kerja, akun, uraian kegiatan, pagu default, serta target rencana yang
+                  sudah tercatat (jika ada). Sheet kedua memuat daftar kode Unit Kerja Pimpinan Tingkat 2.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleDownloadRencanaTemplate()}
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg border border-[#E5EAF1] bg-white px-4 py-2 text-xs font-semibold whitespace-nowrap text-slate-800 hover:bg-slate-50 sm:min-h-0 sm:py-2 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-100 dark:hover:bg-[#13294B]"
+              >
+                <Download className="h-3.5 w-3.5 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                Unduh Template (.XLSX)
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Tahun Anggaran
+                </label>
+                <input
+                  type="number"
+                  min={2000}
+                  max={2100}
+                  value={rencanaXlsTahun}
+                  onChange={(e) => {
+                    const yr = Number(e.target.value) || currentYear;
+                    setRencanaXlsTahun(yr);
+                    if (rencanaXlsFileBuffer) void reparseRencanaExcelFile({ tahun: yr });
+                  }}
+                  className="font-mono-tabular min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Format Template
+                </label>
+                <select
+                  value={rencanaXlsFormat}
+                  onChange={(e) => setRencanaXlsFormat(e.target.value as RencanaExcelTemplateFormat)}
+                  className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                >
+                  <option value="matrix-12">Matriks 12 Bulan (Jan-Des)</option>
+                  <option value="single-month">Per 1 Bulan</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Cakupan Unit Kerja Template
+                </label>
+                <select
+                  value={rencanaXlsTemplateUnitFilter}
+                  onChange={(e) => setRencanaXlsTemplateUnitFilter(e.target.value)}
+                  className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                >
+                  <option value="ALL">Semua Unit Kerja Tingkat 2</option>
+                  {unit2List.map((u) => (
+                    <option key={u.unitId} value={u.unitId}>
+                      {u.kodeUnit} — {u.namaUnit}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  {rencanaXlsFormat === 'single-month' ? 'Bulan Template' : 'Bulan Default (jika unggah 1 bulan)'}
+                </label>
+                <select
+                  value={rencanaXlsBulan}
+                  onChange={(e) => {
+                    const bln = Number(e.target.value) || 1;
+                    setRencanaXlsBulan(bln);
+                    if (rencanaXlsFileBuffer) void reparseRencanaExcelFile({ defaultBulan: bln });
+                  }}
+                  className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                >
+                  {BULAN_NAMES.map((nama, idx) => {
+                    const m = idx + 1;
+                    const tw = Math.ceil(m / 3) as 1 | 2 | 3 | 4;
+                    return (
+                      <option key={nama} value={m}>
+                        {nama} (TW {TRIWULAN_ROMAN[tw]})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            </div>
+
+            <p className="font-mono-tabular text-[11px] text-slate-600 dark:text-slate-300">
+              {templatePaguCountForModal > 0
+                ? `${templatePaguCountForModal} baris akun dari Daftar Pagu Belanja (Default) TA ${rencanaXlsTahun} siap diisi ke template.`
+                : `Daftar Pagu Default TA ${rencanaXlsTahun} pada cakupan unit ini masih kosong — template akan menyertakan baris contoh siap edit.`}
+            </p>
+          </div>
+
+          {/* Bagian 2: Unggah & Pengaturan Pemetaan Excel */}
+          <div className="space-y-3 rounded-xl border border-dashed border-[#CBD5E1] bg-white p-3.5 sm:p-4 dark:border-[#2A4A77] dark:bg-[#0C1E3A]">
+            <div className="space-y-0.5">
+              <h3 className="font-display text-xs font-semibold text-slate-900 dark:text-white">
+                2. Unggah File Excel Rencana Belanja (.xlsx / .xls / .csv)
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Mendukung format Matriks 12 Bulan (Januari–Desember) maupun format Per 1 Bulan. Sel bernilai 0 atau
+                kosong otomatis dilewati.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Unit Kerja Default (jika kolom Unit di Excel kosong)
+                </label>
+                <select
+                  value={rencanaXlsDefaultUnitId}
+                  onChange={(e) => {
+                    const u = e.target.value;
+                    setRencanaXlsDefaultUnitId(u);
+                    if (rencanaXlsFileBuffer) void reparseRencanaExcelFile({ defaultUnitId: u });
+                  }}
+                  className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                >
+                  {unit2List.map((u) => (
+                    <option key={u.unitId} value={u.unitId}>
+                      {u.kodeUnit} — {u.namaUnit}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Penanganan Rencana di Bulan &amp; Akun yang Sama
+                </label>
+                <select
+                  value={rencanaXlsDuplicateStrategy}
+                  onChange={(e) => setRencanaXlsDuplicateStrategy(e.target.value as 'upsert' | 'append')}
+                  className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                >
+                  <option value="upsert">Perbarui otomatis jika bulan, unit, &amp; akun sudah ada</option>
+                  <option value="append">Tambahkan sebagai baris rencana baru</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-0 sm:py-1.5">
+                <Upload className="h-3.5 w-3.5 shrink-0 text-pintu-accent" />
+                {rencanaXlsParsing
+                  ? 'Membaca File Excel...'
+                  : rencanaXlsFileName
+                    ? 'Ganti File Excel'
+                    : 'Pilih File Excel Rencana'}
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv,.tsv"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleRencanaXlsFileSelect(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+
+              {rencanaXlsFileName && (
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-[#E5EAF1] bg-[#FAFBFD] px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200">
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
+                  {rencanaXlsFileName}
+                </span>
+              )}
+
+              {rencanaXlsParseResult && rencanaXlsParseResult.sheetNames.length > 1 && (
+                <select
+                  aria-label="Pilih Sheet Excel"
+                  value={rencanaXlsSheetName}
+                  onChange={(e) => {
+                    const nextSheet = e.target.value;
+                    setRencanaXlsSheetName(nextSheet);
+                    if (rencanaXlsFileBuffer) void reparseRencanaExcelFile({ sheetName: nextSheet });
+                  }}
+                  className="min-h-[40px] rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-xs text-slate-900 sm:min-h-[32px] dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                >
+                  {rencanaXlsParseResult.sheetNames.map((name) => (
+                    <option key={name} value={name}>
+                      Sheet: {name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          </div>
+
+          {rencanaXlsParseError && (
+            <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-200">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{rencanaXlsParseError}</span>
+            </div>
+          )}
+
+          {/* Bagian 3: Pratinjau & Validasi Data Excel */}
+          {rencanaXlsParseResult && (
+            <div className="space-y-3">
+              <div className="flex flex-col gap-2.5 rounded-xl border border-[#E5EAF1] bg-[#FAFBFD] p-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between dark:border-[#1E3557] dark:bg-[#091830]">
+                <div className="space-y-1 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-slate-900 dark:text-white">
+                      Sheet: {rencanaXlsParseResult.sheetName}
+                    </span>
+                    <span className="text-slate-600 dark:text-slate-300">
+                      · Mode:{' '}
+                      {rencanaXlsParseResult.formatMode === 'matrix-12'
+                        ? 'Matriks 12 Bulan'
+                        : 'Per 1 Bulan'}
+                    </span>
+                    {rencanaXlsParseResult.detectedTahun && (
+                      <span className="font-mono-tabular text-slate-600 dark:text-slate-300">
+                        · TA {rencanaXlsParseResult.detectedTahun}
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-mono-tabular flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {rencanaXlsSummaryStats.selectedCount} / {rencanaXlsSummaryStats.validCount} item rencana siap
+                      disimpan
+                    </span>
+                    {rencanaXlsSummaryStats.skippedZeroCount > 0 && (
+                      <span className="text-slate-500 dark:text-slate-400">
+                        · {rencanaXlsSummaryStats.skippedZeroCount} baris kosong/Rp 0 dilewati
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1 sm:items-end">
+                  <div className="font-mono-tabular text-xs font-bold text-slate-900 dark:text-white">
+                    Total Target Realisasi: {formatRupiah(rencanaXlsSummaryStats.totalTargetNominal)}
+                  </div>
+                  {rencanaXlsSummaryStats.overPaguSelectedCount > 0 && (
+                    <p className="font-mono-tabular text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                      Perhatian: {rencanaXlsSummaryStats.overPaguSelectedCount} baris melebihi Pagu Efektif
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="relative w-full min-w-0 sm:w-64">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400 md:left-2.5 md:h-3.5 md:w-3.5" />
+                    <input
+                      type="text"
+                      value={rencanaXlsSearch}
+                      onChange={(e) => setRencanaXlsSearch(e.target.value)}
+                      placeholder="Cari akun, uraian, bulan, atau unit..."
+                      className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-pintu-primary focus:outline-none md:min-h-[36px] md:py-1.5 md:pl-8 md:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                    />
+                  </div>
+                  <select
+                    aria-label="Filter bulan pratinjau Excel"
+                    value={rencanaXlsFilterBulan}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setRencanaXlsFilterBulan(val === 'ALL' ? 'ALL' : Number(val));
+                    }}
+                    className="min-h-[44px] rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  >
+                    <option value="ALL">Semua Bulan</option>
+                    {BULAN_NAMES.map((nama, idx) => (
+                      <option key={nama} value={idx + 1}>
+                        {nama}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleApplyDefaultUnitToAllRencanaXlsRows}
+                    className="inline-flex min-h-[36px] items-center rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    Terapkan Unit Default ke Semua
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleToggleAllRencanaXlsValid(
+                        rencanaXlsSummaryStats.selectedCount < rencanaXlsSummaryStats.validCount,
+                      )
+                    }
+                    className="inline-flex min-h-[36px] items-center rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    {rencanaXlsSummaryStats.selectedCount < rencanaXlsSummaryStats.validCount
+                      ? 'Pilih Semua Item'
+                      : 'Batalkan Semua Pilihan'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Mobile preview cards */}
+              <div className="max-h-[44vh] space-y-2.5 overflow-y-auto pr-0.5 md:hidden">
+                {filteredRencanaXlsRows.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[#DFE4EC] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                    Tidak ada baris rencana belanja Excel yang cocok dengan filter.
+                  </div>
+                ) : (
+                  filteredRencanaXlsRows.map((row) => {
+                    const bulanLabel = formatBulanNama(row.bulan) || `Bulan ${row.bulan}`;
+                    return (
+                      <div
+                        key={row.rowNumber}
+                        className={`rounded-xl border p-3.5 ${
+                          row.selected
+                            ? 'border-[#E5EAF1] bg-[#FAFBFD] dark:border-[#1E3557] dark:bg-[#091830]'
+                            : 'border-[#E5EAF1] bg-slate-50/70 opacity-65 dark:border-[#1E3557] dark:bg-[#091830]/60'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <label className="flex min-h-[36px] cursor-pointer items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
+                            <input
+                              type="checkbox"
+                              checked={row.selected}
+                              onChange={() => handleToggleRencanaXlsRow(row.rowNumber)}
+                              className="h-4 w-4 rounded border-slate-300 text-pintu-primary"
+                            />
+                            <span>
+                              {bulanLabel} (TW {TRIWULAN_ROMAN[row.triwulan]})
+                            </span>
+                          </label>
+                          <span className="font-mono-tabular shrink-0 text-xs font-bold text-pintu-ink dark:text-pintu-accent-dark">
+                            {formatRupiah(row.targetRealisasi)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">
+                          {row.akunBelanja}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">{row.uraian}</p>
+                        <div className="mt-2 grid grid-cols-2 gap-2 border-t border-[#E5EAF1] pt-2 text-[11px] dark:border-[#1E3557]">
+                          <div>
+                            <span className="text-slate-500 dark:text-slate-400">Pagu Efektif:</span>
+                            <p className="font-mono-tabular font-medium text-slate-800 dark:text-slate-200">
+                              {row.paguEfektif > 0 ? formatRupiah(row.paguEfektif) : '-'}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-slate-500 dark:text-slate-400">Status:</span>
+                            <p
+                              className={`font-medium ${
+                                row.isOverPagu
+                                  ? 'text-amber-700 dark:text-amber-300'
+                                  : 'text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {row.statusNote}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="mt-2">
+                          <label className="mb-1 block text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                            Unit Kerja
+                          </label>
+                          <select
+                            aria-label={`Unit kerja ${row.akunBelanja} ${bulanLabel}`}
+                            value={row.unitId}
+                            onChange={(e) => handleChangeRencanaXlsRowUnit(row.rowNumber, e.target.value)}
+                            className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                          >
+                            {unit2List.map((u) => (
+                              <option key={u.unitId} value={u.unitId}>
+                                {u.kodeUnit} — {u.namaUnit}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Desktop preview table */}
+              <div className="hidden max-h-[44vh] overflow-auto rounded-xl border border-[#E5EAF1] md:block dark:border-[#1E3557]">
+                <table className="w-full min-w-[820px] text-left text-xs">
+                  <thead className="sticky top-0 z-10 border-b border-[#E5EAF1] bg-[#F8FAFC] text-slate-600 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-300">
+                    <tr>
+                      <th className="w-10 px-3 py-2.5 text-center">
+                        <input
+                          type="checkbox"
+                          aria-label="Pilih semua baris rencana Excel"
+                          checked={
+                            rencanaXlsSummaryStats.validCount > 0 &&
+                            rencanaXlsSummaryStats.selectedCount === rencanaXlsSummaryStats.validCount
+                          }
+                          onChange={(e) => handleToggleAllRencanaXlsValid(e.target.checked)}
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-pintu-primary"
+                        />
+                      </th>
+                      <th className="px-3 py-2.5 font-medium">Bulan</th>
+                      <th className="px-3 py-2.5 font-medium">Unit Kerja</th>
+                      <th className="px-3 py-2.5 font-medium">Akun &amp; Uraian Kegiatan</th>
+                      <th className="px-3 py-2.5 text-right font-medium">Pagu Efektif</th>
+                      <th className="px-3 py-2.5 text-right font-medium">Target Realisasi</th>
+                      <th className="px-3 py-2.5 font-medium">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5EAF1] bg-white dark:divide-[#1E3557] dark:bg-[#0C1E3A]">
+                    {filteredRencanaXlsRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                          Tidak ada baris rencana belanja Excel yang cocok dengan filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredRencanaXlsRows.map((row) => {
+                        const bulanLabel = formatBulanNama(row.bulan) || `Bulan ${row.bulan}`;
+                        return (
+                          <tr
+                            key={row.rowNumber}
+                            className={
+                              row.selected
+                                ? 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                                : 'bg-slate-50/60 opacity-60 dark:bg-slate-900/40'
+                            }
+                          >
+                            <td className="px-3 py-2.5 text-center align-top">
+                              <input
+                                type="checkbox"
+                                checked={row.selected}
+                                onChange={() => handleToggleRencanaXlsRow(row.rowNumber)}
+                                className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-pintu-primary"
+                              />
+                            </td>
+                            <td className="font-mono-tabular px-3 py-2.5 align-top font-semibold whitespace-nowrap text-slate-900 dark:text-white">
+                              {bulanLabel}
+                              <p className="text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                                TW {TRIWULAN_ROMAN[row.triwulan]}
+                              </p>
+                            </td>
+                            <td className="px-3 py-2.5 align-top">
+                              <select
+                                aria-label={`Unit kerja ${row.akunBelanja} ${bulanLabel}`}
+                                value={row.unitId}
+                                onChange={(e) => handleChangeRencanaXlsRowUnit(row.rowNumber, e.target.value)}
+                                className="w-40 rounded-lg border border-[#E5EAF1] bg-white px-2 py-1 text-[11px] text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                              >
+                                {unit2List.map((u) => (
+                                  <option key={u.unitId} value={u.unitId}>
+                                    {u.kodeUnit} — {u.namaUnit}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-3 py-2.5 align-top">
+                              <p className="text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                                {formatJenisBelanjaLabel(row.jenisBelanja)}
+                              </p>
+                              <p className="font-medium text-slate-900 dark:text-white">{row.akunBelanja}</p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">{row.uraian}</p>
+                            </td>
+                            <td className="font-mono-tabular px-3 py-2.5 text-right align-top font-medium whitespace-nowrap text-slate-700 dark:text-slate-200">
+                              {row.paguEfektif > 0 ? formatRupiah(row.paguEfektif) : '-'}
+                            </td>
+                            <td className="font-mono-tabular px-3 py-2.5 text-right align-top font-semibold whitespace-nowrap text-pintu-ink dark:text-pintu-accent-dark">
+                              {formatRupiah(row.targetRealisasi)}
+                            </td>
+                            <td className="px-3 py-2.5 align-top text-[11px]">
+                              <span
+                                className={
+                                  row.isOverPagu
+                                    ? 'font-semibold text-amber-700 dark:text-amber-300'
+                                    : 'text-slate-600 dark:text-slate-300'
+                                }
+                              >
+                                {row.statusNote}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
+            <button
+              type="button"
+              disabled={rencanaXlsSubmitting}
+              onClick={() => setRencanaXlsOpen(false)}
+              className="min-h-[44px] rounded-lg border border-[#E5EAF1] px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 sm:min-h-0 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={
+                rencanaXlsSubmitting ||
+                rencanaXlsParsing ||
+                rencanaXlsSummaryStats.selectedCount === 0
+              }
+              onClick={() => void handleSubmitRencanaXlsImport()}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-0"
+            >
+              <Save className="h-3.5 w-3.5 shrink-0 text-pintu-accent" />
+              {rencanaXlsSubmitting
+                ? 'Menyimpan Rencana...'
+                : `Simpan Rencana Excel (${rencanaXlsSummaryStats.selectedCount} Item)`}
             </button>
           </div>
         </div>

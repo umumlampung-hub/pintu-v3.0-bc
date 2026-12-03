@@ -1453,6 +1453,153 @@ function doPost(e) {
           return jsonResponse_(true, { importMode: pokMode, insertedCount: pokBatch.length, updatedCount: 0, netNominal: pokNetNominal, dokumen: createdRevDoc, createdRevisi: pokBatch });
         }
 
+      case 'importRencanaExcel':
+        requireRoles(['Admin', 'Pelaksana Keuangan', 'Sekretaris Pimpinan Tingkat 2']);
+        var xlsTahun = Math.round(Number(payload.tahun || new Date().getFullYear()));
+        if (!xlsTahun || xlsTahun < 2000) {
+          return jsonResponse_(false, 'Tahun Anggaran wajib valid.');
+        }
+        var xlsStrategy = payload.duplicateStrategy === 'append' ? 'append' : 'upsert';
+        var xlsRawItems = Array.isArray(payload.items) ? payload.items : [];
+        if (xlsRawItems.length === 0) {
+          return jsonResponse_(false, 'Tidak ada baris rencana belanja Excel yang dipilih.');
+        }
+        var xlsNorm = function (v) { return String(v || '').toLowerCase().replace(/\s+/g, ' ').trim(); };
+        var xlsExtractAkun = function (v) {
+          var m = String(v || '').match(/\b(5[123]\d{4})\b/);
+          return m ? m[1] : xlsNorm(v);
+        };
+        var xlsResolveBulan = function (r) {
+          var b = Number(r.bulan);
+          if (!isNaN(b) && b >= 1 && b <= 12) return Math.round(b);
+          var tw = Number(r.triwulan);
+          return (tw >= 1 && tw <= 4) ? ((tw - 1) * 3 + 1) : 1;
+        };
+        var existingXlsRnc = readTable_('DB_SUPPORT', 'RencanaBelanja');
+        var xlsNow = new Date().toISOString();
+        var xlsTs = Date.now();
+        var xlsCreated = [];
+        var xlsUpdated = [];
+        var xlsUpdatedMap = {};
+        var xlsTotalTarget = 0;
+        var xlsTotalPagu = 0;
+
+        for (var xi = 0; xi < xlsRawItems.length; xi++) {
+          var xr = xlsRawItems[xi] || {};
+          var xAkun = String(xr.akunBelanja || '').trim();
+          var xUraian = String(xr.uraian || '').trim();
+          var xTarget = Math.round(Number(xr.targetRealisasi) || 0);
+          if (!xAkun || !xUraian || xTarget <= 0) continue;
+
+          var xItemTahun = Math.round(Number(xr.tahun || xlsTahun));
+          var xBln = Math.round(Number(xr.bulan || 0));
+          if (!xItemTahun || xItemTahun < 2000 || xBln < 1 || xBln > 12) continue;
+
+          var xTw = Math.ceil(xBln / 3);
+          var xUnit = String(xr.unitId || payload.defaultUnitId || 'UNIT-UMUM').trim() || 'UNIT-UMUM';
+          var xJenis = String(xr.jenisBelanja || (/^5[123]/.test(xAkun) ? xAkun.slice(0, 2) : '52'));
+          var xPagu = Math.max(0, Math.round(Number(xr.pagu) || xTarget));
+          var xAkunKey = xlsExtractAkun(xAkun);
+          var xUraianKey = xlsNorm(xUraian);
+
+          var xMatched = null;
+          var xMatchedInBatch = null;
+          if (xlsStrategy === 'upsert') {
+            for (var xei = 0; xei < existingXlsRnc.length; xei++) {
+              var exRnc = existingXlsRnc[xei];
+              var isFa = exRnc.sourceType === 'fa-detail-16' || String(exRnc.batchId || '').indexOf('PAGU-DOC-') === 0;
+              if (isFa) continue;
+              if (Number(exRnc.tahun) === xItemTahun && xlsResolveBulan(exRnc) === xBln &&
+                  exRnc.unitId === xUnit && xlsExtractAkun(exRnc.akunBelanja) === xAkunKey &&
+                  xlsNorm(exRnc.uraian) === xUraianKey) {
+                xMatched = exRnc;
+                break;
+              }
+            }
+            if (!xMatched) {
+              for (var xci = 0; xci < xlsCreated.length; xci++) {
+                var cRnc = xlsCreated[xci];
+                if (Number(cRnc.tahun) === xItemTahun && cRnc.bulan === xBln &&
+                    cRnc.unitId === xUnit && xlsExtractAkun(cRnc.akunBelanja) === xAkunKey &&
+                    xlsNorm(cRnc.uraian) === xUraianKey) {
+                  xMatchedInBatch = cRnc;
+                  break;
+                }
+              }
+            }
+          }
+
+          if (xMatched) {
+            var xPatch = {
+              triwulan: xTw,
+              bulan: xBln,
+              jenisBelanja: xJenis,
+              akunBelanja: xAkun,
+              uraian: xUraian,
+              pagu: xPagu,
+              targetRealisasi: xTarget,
+              sourceType: 'excel',
+              updatedAt: xlsNow
+            };
+            var mergedUpd = updateRecordById_('DB_SUPPORT', 'RencanaBelanja', 'rencanaId', xMatched.rencanaId, xPatch);
+            if (!xlsUpdatedMap[xMatched.rencanaId]) {
+              xlsUpdatedMap[xMatched.rencanaId] = true;
+              xlsUpdated.push(mergedUpd);
+            }
+          } else if (xMatchedInBatch) {
+            xMatchedInBatch.pagu = xPagu;
+            xMatchedInBatch.targetRealisasi = xTarget;
+            xMatchedInBatch.jenisBelanja = xJenis;
+            xMatchedInBatch.akunBelanja = xAkun;
+            xMatchedInBatch.uraian = xUraian;
+            xMatchedInBatch.updatedAt = xlsNow;
+          } else {
+            xlsCreated.push({
+              rencanaId: 'RNC-XLS-' + xlsTs + '-' + xi,
+              tahun: xItemTahun,
+              triwulan: xTw,
+              bulan: xBln,
+              unitId: xUnit,
+              jenisBelanja: xJenis,
+              akunBelanja: xAkun,
+              uraian: xUraian,
+              pagu: xPagu,
+              targetRealisasi: xTarget,
+              tanggalDokumen: '',
+              nomorDokumen: '',
+              batchId: '',
+              sourceType: 'excel',
+              updatedAt: xlsNow
+            });
+          }
+          xlsTotalTarget += xTarget;
+          xlsTotalPagu += xPagu;
+        }
+
+        if (xlsCreated.length === 0 && xlsUpdated.length === 0) {
+          return jsonResponse_(false, 'Tidak ada baris rencana belanja Excel yang valid (> Rp 0) untuk disimpan.');
+        }
+        if (xlsCreated.length > 0) {
+          appendRecordsBatch_('DB_SUPPORT', 'RencanaBelanja', xlsCreated);
+        }
+        recordAudit_(
+          actor.userId,
+          actor.nama,
+          'RencanaBelanja',
+          'IMPORT_RENCANA_EXCEL',
+          'RNC-XLS-' + xlsTahun + '-' + xlsTs,
+          'Impor Rencana Belanja Excel TA ' + xlsTahun + ': ' + xlsCreated.length + ' baru, ' + xlsUpdated.length + ' diperbarui (Total Target Rp ' + xlsTotalTarget + ')'
+        );
+        return jsonResponse_(true, {
+          tahun: xlsTahun,
+          insertedCount: xlsCreated.length,
+          updatedCount: xlsUpdated.length,
+          totalTarget: xlsTotalTarget,
+          totalPagu: xlsTotalPagu,
+          createdRencana: xlsCreated,
+          updatedRencana: xlsUpdated
+        });
+
       case 'manageUser':
         requireRoles(['Admin']);
         var validUserRoles = [

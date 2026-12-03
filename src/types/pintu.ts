@@ -263,7 +263,7 @@ export interface RencanaBelanja {
   tanggalDokumen?: string; // YYYY-MM-DD
   nomorDokumen?: string; // Nomor SP DIPA
   batchId?: string; // ID dokumen perekaman FA Detail 16 / POK
-  sourceType?: 'fa-detail-16' | 'pok' | 'manual';
+  sourceType?: 'fa-detail-16' | 'pok' | 'excel' | 'manual';
   updatedAt: string;
 }
 

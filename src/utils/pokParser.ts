@@ -4,11 +4,20 @@ import type {
   JenisBelanjaKode,
   JenisRevisiBelanja,
   PaguBelanjaItem,
+  PaguDokumenRecord,
+  RealisasiBelanja,
   RencanaBelanja,
   RevisiBelanja,
   UnitKerja,
 } from '../types/pintu';
-import { getSignedRevisiNominal, resolveJenisBelanjaKode } from './budget';
+import {
+  BULAN_NAMES,
+  computeMonthlyEffectivePagu,
+  getSignedRevisiNominal,
+  isFaDetailRencanaRecord,
+  resolveJenisBelanjaKode,
+  type DaftarPaguBelanjaItem,
+} from './budget';
 
 if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
@@ -115,6 +124,69 @@ export interface FaRealisasiParseOptions {
   existingRencana: RencanaBelanja[];
   existingPagu?: PaguBelanjaItem[];
   existingRevisi?: RevisiBelanja[];
+}
+
+export type RencanaExcelTemplateFormat = 'matrix-12' | 'single-month';
+
+export interface ParsedRencanaExcelRow {
+  rowNumber: number;
+  sourceExcelRow: number;
+  selected: boolean;
+  valid: boolean;
+  statusNote: string;
+  matchStatus: 'matched-pagu' | 'akun-only' | 'unmatched';
+  isOverPagu: boolean;
+  tahun: number;
+  bulan: number;
+  triwulan: 1 | 2 | 3 | 4;
+  unitId: string;
+  unitLabel: string;
+  jenisBelanja: JenisBelanjaKode;
+  akunKode: string;
+  akunBelanja: string;
+  uraian: string;
+  paguEfektif: number;
+  targetRealisasi: number;
+  existingRencanaId?: string;
+}
+
+export interface RencanaExcelParseResult {
+  sheetName: string;
+  sheetNames: string[];
+  headerRowIndex: number;
+  formatMode: RencanaExcelTemplateFormat;
+  detectedTahun?: number;
+  detectedColumns: string[];
+  skippedZeroCount: number;
+  overPaguCount: number;
+  rows: ParsedRencanaExcelRow[];
+}
+
+export interface RencanaExcelTemplateOptions {
+  tahun: number;
+  format: RencanaExcelTemplateFormat;
+  bulan?: number;
+  unitFilter?: string;
+  unitKerja: UnitKerja[];
+  daftarPaguItems: DaftarPaguBelanjaItem[];
+  existingRencana?: RencanaBelanja[];
+  paguDokumen?: PaguDokumenRecord[];
+}
+
+export interface RencanaExcelParseOptions {
+  fileName: string;
+  sheetName?: string;
+  tahun: number;
+  defaultBulan: number;
+  defaultUnitId: string;
+  unitKerja: UnitKerja[];
+  daftarPaguItems: DaftarPaguBelanjaItem[];
+  existingRencana: RencanaBelanja[];
+  existingPagu?: PaguBelanjaItem[];
+  existingRevisi?: RevisiBelanja[];
+  realisasiBelanja?: RealisasiBelanja[];
+  paguDokumen?: PaguDokumenRecord[];
+  defaultPaguByYear?: Record<string, string>;
 }
 
 function normalizeHeader(value: unknown): string {
@@ -1878,4 +1950,732 @@ export function buildPokTemplateCsv(mode: PokImportMode, unitKerja: UnitKerja[])
   const rows = buildPokTemplateRows(mode, unitKerja);
   const ws = XLSX.utils.json_to_sheet(rows);
   return XLSX.utils.sheet_to_csv(ws, { FS: ';' });
+}
+
+const MONTH_HEADER_ALIASES: Array<{ bulan: number; tokens: string[] }> = [
+  { bulan: 1, tokens: ['januari', 'jan', 'bln 1', 'bulan 1', 'bln 01', 'bulan 01'] },
+  { bulan: 2, tokens: ['februari', 'feb', 'pebruari', 'bln 2', 'bulan 2', 'bln 02', 'bulan 02'] },
+  { bulan: 3, tokens: ['maret', 'mar', 'bln 3', 'bulan 3', 'bln 03', 'bulan 03'] },
+  { bulan: 4, tokens: ['april', 'apr', 'bln 4', 'bulan 4', 'bln 04', 'bulan 04'] },
+  { bulan: 5, tokens: ['mei', 'may', 'bln 5', 'bulan 5', 'bln 05', 'bulan 05'] },
+  { bulan: 6, tokens: ['juni', 'jun', 'bln 6', 'bulan 6', 'bln 06', 'bulan 06'] },
+  { bulan: 7, tokens: ['juli', 'jul', 'bln 7', 'bulan 7', 'bln 07', 'bulan 07'] },
+  { bulan: 8, tokens: ['agustus', 'agu', 'agt', 'aug', 'bln 8', 'bulan 8', 'bln 08', 'bulan 08'] },
+  { bulan: 9, tokens: ['september', 'sep', 'sept', 'bln 9', 'bulan 9', 'bln 09', 'bulan 09'] },
+  { bulan: 10, tokens: ['oktober', 'okt', 'oct', 'bln 10', 'bulan 10'] },
+  { bulan: 11, tokens: ['november', 'nov', 'nopember', 'nop', 'bln 11', 'bulan 11'] },
+  { bulan: 12, tokens: ['desember', 'des', 'dec', 'bln 12', 'bulan 12'] },
+];
+
+function parseMonthHeaderColumn(headerNorm: string): number | null {
+  if (!headerNorm) return null;
+  const cleaned = headerNorm
+    .replace(/\((rp|idr)\)/gi, '')
+    .replace(/\b20\d{2}\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  for (const entry of MONTH_HEADER_ALIASES) {
+    for (const tok of entry.tokens) {
+      if (cleaned === tok) return entry.bulan;
+      if (tok.length >= 3 && (cleaned.startsWith(tok + ' ') || cleaned.endsWith(' ' + tok))) {
+        return entry.bulan;
+      }
+    }
+  }
+  return null;
+}
+
+function parseMonthCell(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const n = Math.round(raw);
+    return n >= 1 && n <= 12 ? n : null;
+  }
+  const text = normalizeText(raw).toLowerCase();
+  if (!text) return null;
+  const numMatch = text.match(/^(?:bln|bulan)?\s*0?([1-9]|1[0-2])(?:\s*\/\s*20\d{2}|\s+20\d{2})?$/i);
+  if (numMatch) {
+    return Number(numMatch[1]);
+  }
+  for (const entry of MONTH_HEADER_ALIASES) {
+    for (const tok of entry.tokens) {
+      if (text === tok || text.startsWith(tok + ' ') || text.includes(tok)) {
+        return entry.bulan;
+      }
+    }
+  }
+  return null;
+}
+
+function resolveBulanRencanaRow(r: Pick<RencanaBelanja, 'bulan' | 'triwulan'>): number {
+  const b = Number(r.bulan);
+  if (Number.isFinite(b) && b >= 1 && b <= 12) return Math.round(b);
+  const tw = Number(r.triwulan);
+  return tw >= 1 && tw <= 4 ? (tw - 1) * 3 + 1 : 1;
+}
+
+export function buildRencanaExcelTemplateWorkbook(options: RencanaExcelTemplateOptions): Uint8Array {
+  const {
+    tahun,
+    format,
+    bulan = new Date().getMonth() + 1,
+    unitFilter = 'ALL',
+    unitKerja,
+    daftarPaguItems,
+    existingRencana = [],
+    paguDokumen = [],
+  } = options;
+
+  const safeBulan = Math.min(12, Math.max(1, Math.round(bulan || 1)));
+  const unit2List = unitKerja.filter((u) => u.tingkatPimpinan === 2);
+  const unitById = new Map(unitKerja.map((u) => [u.unitId, u]));
+
+  const normKey = (v: unknown) =>
+    String(v || '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  // Map existing monthly rencana target values for pre-filling
+  const existingMap = new Map<string, number>();
+  for (const r of existingRencana) {
+    if (Number(r.tahun) !== Number(tahun)) continue;
+    if (isFaDetailRencanaRecord(r, paguDokumen)) continue;
+    const rBln = resolveBulanRencanaRow(r);
+    const code = extractAccountCode(r.akunBelanja) || normKey(r.akunBelanja);
+    const key = `${r.unitId}::${code}::${normKey(r.uraian)}::${rBln}`;
+    existingMap.set(key, (existingMap.get(key) || 0) + (Number(r.targetRealisasi) || 0));
+  }
+
+  const scopedPagu = daftarPaguItems
+    .filter((item) => unitFilter === 'ALL' || item.unitId === unitFilter)
+    .slice()
+    .sort((a, b) => {
+      const uA = unitById.get(a.unitId)?.kodeUnit || a.unitId;
+      const uB = unitById.get(b.unitId)?.kodeUnit || b.unitId;
+      if (uA !== uB) return uA.localeCompare(uB, 'id');
+      if (a.akunKode !== b.akunKode) return a.akunKode.localeCompare(b.akunKode, 'id');
+      return a.uraian.localeCompare(b.uraian, 'id');
+    });
+
+  const sampleRows: Array<{
+    unitKode: string;
+    akunBelanja: string;
+    uraian: string;
+    pagu: number;
+    unitId: string;
+    akunKode: string;
+  }> =
+    scopedPagu.length > 0
+      ? scopedPagu.map((item) => ({
+          unitId: item.unitId,
+          unitKode: unitById.get(item.unitId)?.kodeUnit || item.unitId,
+          akunKode: item.akunKode || extractAccountCode(item.akunBelanja),
+          akunBelanja: item.akunBelanja,
+          uraian: item.uraian,
+          pagu: item.pagu,
+        }))
+      : [
+          {
+            unitId: unit2List[0]?.unitId || 'UNIT-UMUM',
+            unitKode: unit2List[0]?.kodeUnit || 'UMUM',
+            akunKode: '521111',
+            akunBelanja: '521111 - Belanja Keperluan Perkantoran',
+            uraian: 'Keperluan Sehari-hari Perkantoran (Contoh)',
+            pagu: 120000000,
+          },
+          {
+            unitId: unit2List[1]?.unitId || unit2List[0]?.unitId || 'UNIT-UMUM',
+            unitKode: unit2List[1]?.kodeUnit || unit2List[0]?.kodeUnit || 'UMUM',
+            akunKode: '524111',
+            akunBelanja: '524111 - Belanja Perjalanan Dinas Biasa',
+            uraian: 'Monitoring dan Evaluasi Pelaksanaan Anggaran (Contoh)',
+            pagu: 60000000,
+          },
+        ];
+
+  const unitLabelNote =
+    unitFilter === 'ALL'
+      ? 'Semua Unit Kerja Pimpinan Tingkat 2'
+      : unitById.get(unitFilter)?.namaUnit || unitFilter;
+
+  const aoa: Array<Array<string | number>> = [];
+  if (format === 'matrix-12') {
+    aoa.push([`TEMPLATE RENCANA BELANJA BULANAN TAHUN ANGGARAN ${tahun}`]);
+    aoa.push([
+      `Unit: ${unitLabelNote} | Isi kolom bulan (Januari-Desember) dengan target rencana belanja (Rp) > 0; biarkan kosong jika tidak ada rencana di bulan tersebut.`,
+    ]);
+    aoa.push([]);
+    aoa.push([
+      'Unit Kerja',
+      'Akun Belanja',
+      'Uraian Kegiatan / SubKomponen',
+      'Pagu Default (Rp)',
+      ...BULAN_NAMES,
+    ]);
+    for (const item of sampleRows) {
+      const monthCells: Array<string | number> = [];
+      for (let m = 1; m <= 12; m++) {
+        const val =
+          existingMap.get(`${item.unitId}::${item.akunKode}::${normKey(item.uraian)}::${m}`) || 0;
+        monthCells.push(val > 0 ? val : '');
+      }
+      aoa.push([item.unitKode, item.akunBelanja, item.uraian, item.pagu, ...monthCells]);
+    }
+  } else {
+    const namaBulan = BULAN_NAMES[safeBulan - 1] || `Bulan ${safeBulan}`;
+    aoa.push([`TEMPLATE RENCANA BELANJA BULAN ${namaBulan.toUpperCase()} TA ${tahun}`]);
+    aoa.push([
+      `Unit: ${unitLabelNote} | Isi kolom Target Realisasi (Rp) untuk bulan ${namaBulan}; biarkan kosong/0 jika akun belum direncanakan bulan ini.`,
+    ]);
+    aoa.push([]);
+    aoa.push([
+      'Bulan',
+      'Unit Kerja',
+      'Akun Belanja',
+      'Uraian Kegiatan / SubKomponen',
+      'Pagu Default (Rp)',
+      'Target Realisasi (Rp)',
+    ]);
+    for (const item of sampleRows) {
+      const val =
+        existingMap.get(
+          `${item.unitId}::${item.akunKode}::${normKey(item.uraian)}::${safeBulan}`,
+        ) || 0;
+      aoa.push([
+        namaBulan,
+        item.unitKode,
+        item.akunBelanja,
+        item.uraian,
+        item.pagu,
+        val > 0 ? val : '',
+      ]);
+    }
+  }
+
+  const wsMain = XLSX.utils.aoa_to_sheet(aoa);
+  if (format === 'matrix-12') {
+    wsMain['!cols'] = [
+      { wch: 13 },
+      { wch: 36 },
+      { wch: 48 },
+      { wch: 18 },
+      ...BULAN_NAMES.map(() => ({ wch: 14 })),
+    ];
+  } else {
+    wsMain['!cols'] = [
+      { wch: 14 },
+      { wch: 13 },
+      { wch: 36 },
+      { wch: 48 },
+      { wch: 18 },
+      { wch: 20 },
+    ];
+  }
+
+  // Apply clean integer format (#,##0) on numeric money cells
+  const startDataRowIdx = 4; // 0-based (row 5 in Excel)
+  const moneyStartCol = format === 'matrix-12' ? 3 : 4;
+  const moneyEndCol = format === 'matrix-12' ? 15 : 5;
+  for (let r = startDataRowIdx; r < aoa.length; r++) {
+    for (let c = moneyStartCol; c <= moneyEndCol; c++) {
+      const addr = XLSX.utils.encode_cell({ r, c });
+      const cell = wsMain[addr];
+      if (cell && cell.t === 'n') {
+        cell.z = '#,##0';
+      }
+    }
+  }
+
+  const guideAoa: Array<Array<string>> = [
+    ['PANDUAN PENGISIAN TEMPLATE RENCANA BELANJA BULANAN'],
+    [],
+    ['1.', 'Jangan ubah nama judul kolom pada baris tabel agar pembacaan otomatis tetap akurat.'],
+    ['2.', 'Kolom Pagu Default (Rp) hanya sebagai acuan dari Daftar Pagu Belanja aktif.'],
+    [
+      '3.',
+      'Isi kolom bulan (Januari s.d. Desember) atau kolom Target Realisasi dengan nominal angka bulat (contoh: 15000000).',
+    ],
+    [
+      '4.',
+      'Baris atau bulan dengan nilai kosong atau 0 otomatis dilewati dan tidak akan dimasukkan ke daftar rencana.',
+    ],
+    [
+      '5.',
+      'Jika diunggah ulang untuk Tahun, Bulan, Unit, Akun, dan Kegiatan yang sama, data rencana bulan tersebut akan diperbarui otomatis (tidak dobel).',
+    ],
+    [],
+    ['DAFTAR KODE UNIT KERJA PIMPINAN TINGKAT 2'],
+    ['Kode Unit', 'Nama Unit Kerja'],
+    ...unit2List.map((u) => [u.kodeUnit, u.namaUnit]),
+  ];
+  const wsGuide = XLSX.utils.aoa_to_sheet(guideAoa);
+  wsGuide['!cols'] = [{ wch: 16 }, { wch: 76 }];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    wb,
+    wsMain,
+    format === 'matrix-12' ? `Rencana_${tahun}_12Bln` : `Rencana_${BULAN_NAMES[safeBulan - 1]}`,
+  );
+  XLSX.utils.book_append_sheet(wb, wsGuide, 'Panduan & Unit');
+
+  const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer | Uint8Array;
+  return out instanceof Uint8Array ? out : new Uint8Array(out);
+}
+
+export function parseRencanaExcelFile(
+  buffer: ArrayBuffer,
+  options: RencanaExcelParseOptions,
+): RencanaExcelParseResult {
+  const lowerName = options.fileName.toLowerCase();
+  let workbook: XLSX.WorkBook;
+
+  if (lowerName.endsWith('.csv') || lowerName.endsWith('.tsv') || lowerName.endsWith('.txt')) {
+    const decoded = new TextDecoder('utf-8').decode(new Uint8Array(buffer)).replace(/^\uFEFF/, '');
+    const delimiter = lowerName.endsWith('.tsv') ? '\t' : detectCsvDelimiter(decoded);
+    workbook = XLSX.read(decoded, { type: 'string', FS: delimiter, raw: false });
+  } else {
+    workbook = XLSX.read(new Uint8Array(buffer), { type: 'array', raw: false });
+  }
+
+  const sheetNames = workbook.SheetNames || [];
+  if (sheetNames.length === 0) {
+    throw new Error('File Excel tidak memiliki sheet yang dapat dibaca.');
+  }
+
+  const nonGuideSheet = sheetNames.find((s) => !/^panduan/i.test(s.trim())) || sheetNames[0];
+  const activeSheet =
+    options.sheetName && sheetNames.includes(options.sheetName)
+      ? options.sheetName
+      : nonGuideSheet;
+  const sheet = workbook.Sheets[activeSheet];
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+    header: 1,
+    defval: '',
+    blankrows: false,
+  });
+
+  if (matrix.length === 0) {
+    throw new Error(`Sheet "${activeSheet}" kosong.`);
+  }
+
+  // Scan first 10 rows for TA YYYY metadata
+  let detectedTahun: number | undefined;
+  for (let r = 0; r < Math.min(10, matrix.length); r++) {
+    const rowText = (matrix[r] || []).map((c) => normalizeText(c)).join(' ');
+    const yrMatch = rowText.match(/(?:TA|Tahun Anggaran)\s*(20\d{2})/i);
+    if (yrMatch) {
+      detectedTahun = Number(yrMatch[1]);
+      break;
+    }
+  }
+  const effectiveTahun = detectedTahun || options.tahun;
+
+  // Detect header row (scan top 25 rows)
+  let bestScore = -1;
+  let headerRowIndex = 0;
+  let colUnit = -1;
+  let colAkun = -1;
+  let colNamaAkun = -1;
+  let colUraian = -1;
+  let colPagu = -1;
+  let colTarget = -1;
+  let colBulan = -1;
+  let monthCols: Array<{ bulan: number; colIdx: number; headerLabel: string }> = [];
+
+  const scanLimit = Math.min(25, matrix.length);
+  for (let r = 0; r < scanLimit; r++) {
+    const row = matrix[r] || [];
+    const headersNorm = row.map((c) => normalizeHeader(c));
+    let uIdx = -1;
+    let aIdx = -1;
+    let naIdx = -1;
+    let urIdx = -1;
+    let pIdx = -1;
+    let tIdx = -1;
+    let bIdx = -1;
+    const mCols: Array<{ bulan: number; colIdx: number; headerLabel: string }> = [];
+
+    let uScore = 0;
+    let aScore = 0;
+    let naScore = 0;
+    let urScore = 0;
+    let pScore = 0;
+    let tScore = 0;
+    let bScore = 0;
+
+    headersNorm.forEach((h, c) => {
+      if (!h) return;
+      const monthNum = parseMonthHeaderColumn(h);
+      if (monthNum !== null) {
+        if (!mCols.some((x) => x.bulan === monthNum)) {
+          mCols.push({ bulan: monthNum, colIdx: c, headerLabel: normalizeText(row[c]) });
+        }
+        return;
+      }
+
+      const sU = matchColumnRole(h, ['unit kerja', 'kode unit', 'unit', 'bagian/bidang', 'bidang', 'bagian']);
+      if (sU > uScore) {
+        uScore = sU;
+        uIdx = c;
+      }
+      const sA = matchColumnRole(
+        h,
+        ['akun belanja', 'kode akun & nama akun', 'kode akun', 'akun', 'mak'],
+        ['nama akun', 'uraian akun'],
+      );
+      if (sA > aScore) {
+        aScore = sA;
+        aIdx = c;
+      }
+      const sNa = matchColumnRole(h, ['nama akun', 'uraian akun']);
+      if (sNa > naScore) {
+        naScore = sNa;
+        naIdx = c;
+      }
+      const sUr = matchColumnRole(h, [
+        'uraian kegiatan / subkomponen',
+        'uraian kegiatan',
+        'nama kegiatan',
+        'kegiatan',
+        'subkomponen',
+        'output',
+        'uraian',
+      ]);
+      if (sUr > urScore) {
+        urScore = sUr;
+        urIdx = c;
+      }
+      const sP = matchColumnRole(h, ['pagu default', 'pagu efektif', 'pagu awal', 'pagu']);
+      if (sP > pScore) {
+        pScore = sP;
+        pIdx = c;
+      }
+      const sT = matchColumnRole(h, [
+        'target realisasi',
+        'rencana belanja',
+        'target rencana',
+        'rencana',
+        'target',
+        'nominal rencana',
+        'nominal',
+      ]);
+      if (sT > tScore) {
+        tScore = sT;
+        tIdx = c;
+      }
+      const sB = matchColumnRole(h, ['bulan', 'bln', 'periode bulan']);
+      if (sB > bScore) {
+        bScore = sB;
+        bIdx = c;
+      }
+    });
+
+    const totalScore =
+      (aIdx >= 0 ? 30 : 0) +
+      (urIdx >= 0 ? 25 : 0) +
+      (uIdx >= 0 ? 15 : 0) +
+      (mCols.length >= 2 ? 40 + mCols.length * 4 : tIdx >= 0 ? 30 : pIdx >= 0 ? 10 : 0);
+
+    if (totalScore > bestScore) {
+      bestScore = totalScore;
+      headerRowIndex = r;
+      colUnit = uIdx;
+      colAkun = aIdx;
+      colNamaAkun = naIdx;
+      colUraian = urIdx;
+      colPagu = pIdx;
+      colTarget = tIdx;
+      colBulan = bIdx;
+      monthCols = mCols.sort((a, b) => a.bulan - b.bulan);
+    }
+  }
+
+  const isMatrixMode = monthCols.length >= 2;
+  const formatMode: RencanaExcelTemplateFormat = isMatrixMode ? 'matrix-12' : 'single-month';
+
+  if (colAkun === -1 && colUraian === -1) {
+    throw new Error(
+      'Header tabel Excel tidak dikenali. Pastikan terdapat kolom "Unit Kerja", "Akun Belanja", dan "Uraian Kegiatan".',
+    );
+  }
+  if (!isMatrixMode && colTarget === -1 && colPagu === -1) {
+    throw new Error(
+      'Kolom target nominal tidak ditemukan. Gunakan Template Matriks 12 Bulan (Januari-Desember) atau sertakan kolom "Target Realisasi".',
+    );
+  }
+
+  const detectedColumns: string[] = [];
+  const headerRawRow = matrix[headerRowIndex] || [];
+  [colUnit, colAkun, colNamaAkun, colUraian, colPagu, colBulan, colTarget].forEach((idx) => {
+    if (idx >= 0) {
+      const label = normalizeText(headerRawRow[idx]);
+      if (label) detectedColumns.push(label);
+    }
+  });
+  if (isMatrixMode) {
+    detectedColumns.push(`${monthCols.length} Kolom Bulan (${monthCols.map((m) => BULAN_NAMES[m.bulan - 1]?.slice(0, 3)).join(', ')})`);
+  }
+
+  const normKey = (v: unknown) =>
+    String(v || '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  // Existing monthly rencana index for upsert status badge
+  const existingRencanaMap = new Map<string, RencanaBelanja>();
+  for (const r of options.existingRencana) {
+    if (Number(r.tahun) !== Number(effectiveTahun)) continue;
+    if (isFaDetailRencanaRecord(r, options.paguDokumen || [])) continue;
+    const rBln = resolveBulanRencanaRow(r);
+    const code = extractAccountCode(r.akunBelanja) || normKey(r.akunBelanja);
+    existingRencanaMap.set(`${r.unitId}::${code}::${normKey(r.uraian)}::${rBln}`, r);
+  }
+
+  // Helper to match against Daftar Pagu Default
+  const matchDaftarPagu = (unitId: string, akunKode: string, akunBelanja: string, uraian: string) => {
+    const uraianNorm = normKey(uraian);
+    const akunNorm = normKey(akunBelanja);
+    const exactUnitUraian = options.daftarPaguItems.find((item) => {
+      if (item.unitId !== unitId) return false;
+      const sameAkun = akunKode ? item.akunKode === akunKode : normKey(item.akunBelanja) === akunNorm;
+      return sameAkun && normKey(item.uraian) === uraianNorm;
+    });
+    if (exactUnitUraian) return { item: exactUnitUraian, status: 'matched-pagu' as const };
+
+    const exactAkunUraianAnyUnit = options.daftarPaguItems.find((item) => {
+      const sameAkun = akunKode ? item.akunKode === akunKode : normKey(item.akunBelanja) === akunNorm;
+      return sameAkun && normKey(item.uraian) === uraianNorm;
+    });
+    if (exactAkunUraianAnyUnit) return { item: exactAkunUraianAnyUnit, status: 'matched-pagu' as const };
+
+    const akunUnitOnly = options.daftarPaguItems.find((item) => {
+      if (item.unitId !== unitId) return false;
+      return akunKode ? item.akunKode === akunKode : normKey(item.akunBelanja) === akunNorm;
+    });
+    if (akunUnitOnly) return { item: akunUnitOnly, status: 'akun-only' as const };
+
+    return { item: undefined, status: 'unmatched' as const };
+  };
+
+  const rows: ParsedRencanaExcelRow[] = [];
+  let skippedZeroCount = 0;
+  let overPaguCount = 0;
+  let seq = 0;
+
+  for (let r = headerRowIndex + 1; r < matrix.length; r++) {
+    const rawRow = matrix[r] || [];
+    const getCell = (idx: number) => (idx >= 0 ? normalizeText(rawRow[idx]) : '');
+
+    const rawUnit = getCell(colUnit);
+    const rawAkun = getCell(colAkun);
+    const rawNamaAkun = getCell(colNamaAkun);
+    const rawUraian = getCell(colUraian);
+
+    if (!rawUnit && !rawAkun && !rawUraian) continue;
+    const summaryText = `${rawUnit} ${rawAkun} ${rawUraian}`.toLowerCase();
+    const akunKode = extractAccountCode(rawAkun);
+    if (!akunKode && /\b(jumlah|total|subtotal|sub total|grand total)\b/i.test(summaryText)) {
+      continue;
+    }
+
+    let akunBelanja = rawAkun;
+    if (rawAkun && rawNamaAkun && !rawAkun.toLowerCase().includes(rawNamaAkun.toLowerCase())) {
+      akunBelanja = `${rawAkun} - ${rawNamaAkun}`;
+    } else if (!rawAkun && rawNamaAkun) {
+      akunBelanja = rawNamaAkun;
+    }
+
+    const { unitId: resolvedUnitId, unitLabel: resolvedUnitLabel } = resolveUnitFromCell(
+      rawUnit,
+      options.unitKerja,
+      options.defaultUnitId,
+    );
+    const effectiveUraian = rawUraian || akunBelanja;
+    const jenisBelanja = resolveJenisBelanjaKode(akunBelanja);
+    const paguCellVal = colPagu >= 0 ? parseMoneyValue(rawRow[colPagu]) : null;
+
+    // Match to Daftar Pagu Belanja (Default)
+    const paguMatch = matchDaftarPagu(resolvedUnitId, akunKode, akunBelanja, effectiveUraian);
+    const effectiveUnitId =
+      rawUnit || !paguMatch.item ? resolvedUnitId : paguMatch.item.unitId;
+    const unitObj = options.unitKerja.find((u) => u.unitId === effectiveUnitId);
+    const effectiveUnitLabel =
+      rawUnit || !paguMatch.item
+        ? resolvedUnitLabel
+        : unitObj?.kodeUnit || unitObj?.namaUnit || effectiveUnitId;
+    const finalAkunBelanja =
+      akunBelanja || paguMatch.item?.akunBelanja || '-';
+
+    if (isMatrixMode) {
+      let rowHadPositive = false;
+      let rowHadExplicitZero = false;
+      let rowCumulativeTarget = 0;
+
+      for (const mc of monthCols) {
+        const cellVal = parseMoneyValue(rawRow[mc.colIdx]);
+        if (cellVal === null) continue;
+        if (cellVal <= 0) {
+          rowHadExplicitZero = true;
+          skippedZeroCount++;
+          continue;
+        }
+        rowHadPositive = true;
+        rowCumulativeTarget += cellVal;
+
+        const effInfo = computeMonthlyEffectivePagu({
+          rencanaBelanja: options.existingRencana,
+          paguBelanja: options.existingPagu,
+          revisiBelanja: options.existingRevisi,
+          realisasiBelanja: options.realisasiBelanja || [],
+          paguDokumen: options.paguDokumen,
+          defaultPaguByYear: options.defaultPaguByYear,
+          tahun: effectiveTahun,
+          bulan: mc.bulan,
+          unitId: effectiveUnitId,
+          jenisBelanja,
+          akunBelanja: finalAkunBelanja,
+          uraian: effectiveUraian,
+        });
+
+        const basePagu =
+          effInfo.paguEfektif > 0
+            ? effInfo.paguTersedia
+            : paguMatch.item?.pagu ?? (paguCellVal ?? cellVal);
+        const overSingle = basePagu > 0 && cellVal > basePagu;
+        const overCum =
+          paguMatch.item && paguMatch.item.pagu > 0 && rowCumulativeTarget > paguMatch.item.pagu;
+        const isOverPagu = Boolean(overSingle || overCum);
+        if (isOverPagu) overPaguCount++;
+
+        const existingRnc = existingRencanaMap.get(
+          `${effectiveUnitId}::${akunKode || normKey(finalAkunBelanja)}::${normKey(effectiveUraian)}::${mc.bulan}`,
+        );
+
+        const valid = Boolean(finalAkunBelanja && finalAkunBelanja !== '-' && effectiveUraian);
+        let statusNote = existingRnc ? 'Perbarui rencana bulan ini' : 'Rencana baru';
+        if (isOverPagu) {
+          statusNote = overCum
+            ? `Akumulasi melebihi pagu (${rowCumulativeTarget.toLocaleString('id-ID')} > ${(paguMatch.item?.pagu || basePagu).toLocaleString('id-ID')})`
+            : `Target melebihi pagu efektif (${basePagu.toLocaleString('id-ID')})`;
+        } else if (paguMatch.status === 'unmatched' && options.daftarPaguItems.length > 0) {
+          statusNote = existingRnc ? 'Perbarui (akun belum di Daftar Pagu)' : 'Baru (akun belum di Daftar Pagu)';
+        }
+
+        seq++;
+        rows.push({
+          rowNumber: seq,
+          sourceExcelRow: r + 1,
+          selected: valid,
+          valid,
+          statusNote,
+          matchStatus: paguMatch.status,
+          isOverPagu,
+          tahun: effectiveTahun,
+          bulan: mc.bulan,
+          triwulan: Math.ceil(mc.bulan / 3) as 1 | 2 | 3 | 4,
+          unitId: effectiveUnitId,
+          unitLabel: effectiveUnitLabel,
+          jenisBelanja,
+          akunKode,
+          akunBelanja: finalAkunBelanja,
+          uraian: effectiveUraian,
+          paguEfektif: basePagu,
+          targetRealisasi: cellVal,
+          existingRencanaId: existingRnc?.rencanaId,
+        });
+      }
+
+      if (!rowHadPositive && !rowHadExplicitZero && finalAkunBelanja !== '-') {
+        // Account row had all 12 month cells empty
+        skippedZeroCount++;
+      }
+    } else {
+      const targetVal =
+        colTarget >= 0
+          ? parseMoneyValue(rawRow[colTarget])
+          : colPagu >= 0
+            ? parseMoneyValue(rawRow[colPagu])
+            : null;
+      if (targetVal === null || targetVal <= 0) {
+        if (finalAkunBelanja !== '-') skippedZeroCount++;
+        continue;
+      }
+
+      const rowBulan =
+        (colBulan >= 0 ? parseMonthCell(rawRow[colBulan]) : null) ||
+        Math.min(12, Math.max(1, Math.round(options.defaultBulan || 1)));
+
+      const effInfo = computeMonthlyEffectivePagu({
+        rencanaBelanja: options.existingRencana,
+        paguBelanja: options.existingPagu,
+        revisiBelanja: options.existingRevisi,
+        realisasiBelanja: options.realisasiBelanja || [],
+        paguDokumen: options.paguDokumen,
+        defaultPaguByYear: options.defaultPaguByYear,
+        tahun: effectiveTahun,
+        bulan: rowBulan,
+        unitId: effectiveUnitId,
+        jenisBelanja,
+        akunBelanja: finalAkunBelanja,
+        uraian: effectiveUraian,
+      });
+
+      const basePagu =
+        effInfo.paguEfektif > 0
+          ? effInfo.paguTersedia
+          : paguMatch.item?.pagu ?? (paguCellVal ?? targetVal);
+      const isOverPagu = basePagu > 0 && targetVal > basePagu;
+      if (isOverPagu) overPaguCount++;
+
+      const existingRnc = existingRencanaMap.get(
+        `${effectiveUnitId}::${akunKode || normKey(finalAkunBelanja)}::${normKey(effectiveUraian)}::${rowBulan}`,
+      );
+
+      const valid = Boolean(finalAkunBelanja && finalAkunBelanja !== '-' && effectiveUraian);
+      let statusNote = existingRnc ? 'Perbarui rencana bulan ini' : 'Rencana baru';
+      if (isOverPagu) {
+        statusNote = `Target melebihi pagu efektif (${basePagu.toLocaleString('id-ID')})`;
+      } else if (paguMatch.status === 'unmatched' && options.daftarPaguItems.length > 0) {
+        statusNote = existingRnc ? 'Perbarui (akun belum di Daftar Pagu)' : 'Baru (akun belum di Daftar Pagu)';
+      }
+
+      seq++;
+      rows.push({
+        rowNumber: seq,
+        sourceExcelRow: r + 1,
+        selected: valid,
+        valid,
+        statusNote,
+        matchStatus: paguMatch.status,
+        isOverPagu,
+        tahun: effectiveTahun,
+        bulan: rowBulan,
+        triwulan: Math.ceil(rowBulan / 3) as 1 | 2 | 3 | 4,
+        unitId: effectiveUnitId,
+        unitLabel: effectiveUnitLabel,
+        jenisBelanja,
+        akunKode,
+        akunBelanja: finalAkunBelanja,
+        uraian: effectiveUraian,
+        paguEfektif: basePagu,
+        targetRealisasi: targetVal,
+        existingRencanaId: existingRnc?.rencanaId,
+      });
+    }
+  }
+
+  return {
+    sheetName: activeSheet,
+    sheetNames,
+    headerRowIndex: headerRowIndex + 1,
+    formatMode,
+    detectedTahun,
+    detectedColumns,
+    skippedZeroCount,
+    overPaguCount,
+    rows,
+  };
 }

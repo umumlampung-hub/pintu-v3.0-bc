@@ -674,6 +674,32 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             lastSyncedAt: nowIso,
           };
         }
+        case 'importRencanaExcel': {
+          const resObj =
+            result && typeof result === 'object'
+              ? (result as {
+                  createdRencana?: PintuDatabaseSnapshot['rencanaBelanja'];
+                  updatedRencana?: PintuDatabaseSnapshot['rencanaBelanja'];
+                })
+              : null;
+          if (!resObj) return prev;
+          const updatedMap = new Map(
+            (Array.isArray(resObj.updatedRencana) ? resObj.updatedRencana : []).map((u) => [
+              u.rencanaId,
+              u,
+            ]),
+          );
+          const createdList = Array.isArray(resObj.createdRencana) ? resObj.createdRencana : [];
+          const createdIds = new Set(createdList.map((c) => c.rencanaId));
+          const mergedExisting = prev.rencanaBelanja
+            .filter((r) => !createdIds.has(r.rencanaId))
+            .map((r) => updatedMap.get(r.rencanaId) || r);
+          return {
+            ...prev,
+            rencanaBelanja: [...createdList, ...mergedExisting],
+            lastSyncedAt: nowIso,
+          };
+        }
         case 'setDefaultPagu': {
           const tahunKey = String(payload.tahun || '');
           const dokumenId = String(payload.dokumenId || '');

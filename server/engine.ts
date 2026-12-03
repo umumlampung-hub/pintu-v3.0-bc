@@ -2663,6 +2663,165 @@ export class PintuEngine {
         };
       }
 
+      case 'importRencanaExcel': {
+        const user = this.requireRoles(actor, [
+          'Admin',
+          'Pelaksana Keuangan',
+          'Sekretaris Pimpinan Tingkat 2',
+        ]);
+        const defaultTahun = Math.round(Number(payload.tahun || new Date().getFullYear()));
+        if (!Number.isFinite(defaultTahun) || defaultTahun < 2000) {
+          throw new Error('Tahun Anggaran wajib valid.');
+        }
+        const duplicateStrategy = payload.duplicateStrategy === 'append' ? 'append' : 'upsert';
+        const rawItems = Array.isArray(payload.items)
+          ? (payload.items as Array<Record<string, unknown>>)
+          : [];
+        if (rawItems.length === 0) {
+          throw new Error('Tidak ada baris rencana belanja Excel yang dipilih.');
+        }
+
+        const normKey = (v: unknown) =>
+          String(v || '')
+            .toLowerCase()
+            .replace(/\s+/g, ' ')
+            .trim();
+        const extractCode = (v: unknown) => {
+          const s = String(v || '');
+          const m = s.match(/\b(5[123]\d{4})\b/);
+          return m ? m[1] : normKey(s);
+        };
+        const isFaRow = (r: RencanaBelanja) =>
+          r.sourceType === 'fa-detail-16' || String(r.batchId || '').startsWith('PAGU-DOC-');
+        const resolveBulan = (r: Pick<RencanaBelanja, 'bulan' | 'triwulan'>) => {
+          const b = Number(r.bulan);
+          if (Number.isFinite(b) && b >= 1 && b <= 12) return Math.round(b);
+          const tw = Number(r.triwulan);
+          return tw >= 1 && tw <= 4 ? (tw - 1) * 3 + 1 : 1;
+        };
+
+        const nowIso = new Date().toISOString();
+        const ts = Date.now();
+        const createdRencana: RencanaBelanja[] = [];
+        const updatedRencana: RencanaBelanja[] = [];
+        let insertedCount = 0;
+        let updatedCount = 0;
+        let totalTarget = 0;
+        let totalPagu = 0;
+
+        for (let i = 0; i < rawItems.length; i++) {
+          const row = rawItems[i];
+          const akunStr = String(row.akunBelanja || '').trim();
+          const uraianStr = String(row.uraian || '').trim();
+          const targetVal = Math.round(Number(row.targetRealisasi) || 0);
+          if (!akunStr || !uraianStr || targetVal <= 0) continue;
+
+          const itemTahun = Math.round(Number(row.tahun || defaultTahun));
+          const bulanRaw = Math.round(Number(row.bulan || 0));
+          if (!Number.isFinite(itemTahun) || itemTahun < 2000 || bulanRaw < 1 || bulanRaw > 12) {
+            continue;
+          }
+          const bulan = bulanRaw;
+          const triwulan = Math.ceil(bulan / 3) as 1 | 2 | 3 | 4;
+          const rowUnitId =
+            String(row.unitId || payload.defaultUnitId || 'UNIT-UMUM').trim() || 'UNIT-UMUM';
+          const inferredJenis = /^5[123]/.test(akunStr) ? akunStr.slice(0, 2) : '52';
+          const jenisBelanja = String(row.jenisBelanja || inferredJenis);
+          const paguVal = Math.max(0, Math.round(Number(row.pagu) || targetVal));
+
+          const rowAkunKey = extractCode(akunStr);
+          const rowUraianKey = normKey(uraianStr);
+
+          let matchedExisting: RencanaBelanja | undefined;
+          if (duplicateStrategy === 'upsert') {
+            matchedExisting =
+              this.state.snapshot.rencanaBelanja.find((ex) => {
+                if (isFaRow(ex)) return false;
+                if (Number(ex.tahun) !== itemTahun) return false;
+                if (resolveBulan(ex) !== bulan) return false;
+                if (ex.unitId !== rowUnitId) return false;
+                return (
+                  extractCode(ex.akunBelanja) === rowAkunKey &&
+                  normKey(ex.uraian) === rowUraianKey
+                );
+              }) ||
+              createdRencana.find((ex) => {
+                if (Number(ex.tahun) !== itemTahun) return false;
+                if (resolveBulan(ex) !== bulan) return false;
+                if (ex.unitId !== rowUnitId) return false;
+                return (
+                  extractCode(ex.akunBelanja) === rowAkunKey &&
+                  normKey(ex.uraian) === rowUraianKey
+                );
+              });
+          }
+
+          if (matchedExisting) {
+            matchedExisting.triwulan = triwulan;
+            matchedExisting.bulan = bulan;
+            matchedExisting.jenisBelanja = jenisBelanja;
+            matchedExisting.akunBelanja = akunStr;
+            matchedExisting.uraian = uraianStr;
+            matchedExisting.pagu = paguVal;
+            matchedExisting.targetRealisasi = targetVal;
+            matchedExisting.sourceType = 'excel';
+            matchedExisting.updatedAt = nowIso;
+            if (!updatedRencana.some((u) => u.rencanaId === matchedExisting!.rencanaId) &&
+                !createdRencana.some((c) => c.rencanaId === matchedExisting!.rencanaId)) {
+              updatedRencana.push({ ...matchedExisting });
+              updatedCount++;
+            }
+          } else {
+            const newItem: RencanaBelanja = {
+              rencanaId: `RNC-XLS-${ts}-${i}`,
+              tahun: itemTahun,
+              triwulan,
+              bulan,
+              unitId: rowUnitId,
+              jenisBelanja,
+              akunBelanja: akunStr,
+              uraian: uraianStr,
+              pagu: paguVal,
+              targetRealisasi: targetVal,
+              sourceType: 'excel',
+              updatedAt: nowIso,
+            };
+            createdRencana.push(newItem);
+            insertedCount++;
+          }
+          totalTarget += targetVal;
+          totalPagu += paguVal;
+        }
+
+        if (insertedCount === 0 && updatedCount === 0) {
+          throw new Error(
+            'Tidak ada baris rencana belanja Excel yang valid (> Rp 0) untuk disimpan.',
+          );
+        }
+
+        if (createdRencana.length > 0) {
+          this.state.snapshot.rencanaBelanja.unshift(...createdRencana);
+        }
+
+        this.addAudit(
+          user,
+          'RencanaBelanja',
+          'IMPORT_RENCANA_EXCEL',
+          `RNC-XLS-${defaultTahun}-${ts}`,
+          `Impor Rencana Belanja Excel TA ${defaultTahun}: ${insertedCount} baru, ${updatedCount} diperbarui (Total Target Rp ${totalTarget})`,
+        );
+        this.persist();
+        return {
+          tahun: defaultTahun,
+          insertedCount,
+          updatedCount,
+          totalTarget,
+          totalPagu,
+          createdRencana,
+          updatedRencana,
+        };
+      }
+
       case 'manageUser': {
         const admin = this.requireRoles(actor, ['Admin']);
         const mode = String(payload.mode || '');

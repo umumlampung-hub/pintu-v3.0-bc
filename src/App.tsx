@@ -1,23 +1,93 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { CheckCircle2, Info, X, XCircle } from 'lucide-react';
 import { AgendaDetailModal } from './components/AgendaDetailModal';
 import { AppShell } from './components/AppShell';
 import { AuthModals } from './components/AuthModals';
-import { OfflineIndicator, SplashScreen } from './components/CommonUI';
+import { MenuLoadingFallback, OfflineIndicator, SplashScreen } from './components/CommonUI';
 import { PintuProvider, usePintu } from './context/PintuContext';
 import { canAccessMenu } from './utils/rbac';
-import { AnalitikView } from './views/AnalitikView';
-import { BelanjaView } from './views/BelanjaView';
-import { CetakLaporanView } from './views/CetakLaporanView';
-import { DashboardView } from './views/DashboardView';
-import { KalenderView } from './views/KalenderView';
-import { KehadiranView } from './views/KehadiranView';
-import { PeminjamanView } from './views/PeminjamanView';
-import { PengaturanView } from './views/PengaturanView';
-import { PermintaanATKView } from './views/PermintaanATKView';
-import { RekamAgendaView } from './views/RekamAgendaView';
-import { RuangPimpinanView } from './views/RuangPimpinanView';
-import { RumahDinasView } from './views/RumahDinasView';
+
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  importer: () => Promise<{ default: T }>,
+  chunkKey: string,
+): React.LazyExoticComponent<T> {
+  return React.lazy(async () => {
+    const retryStorageKey = `pintu_chunk_retry_${chunkKey}`;
+    try {
+      const mod = await importer();
+      try {
+        sessionStorage.removeItem(retryStorageKey);
+      } catch {
+        // ignore storage errors
+      }
+      return mod;
+    } catch (err) {
+      let alreadyRetried = false;
+      try {
+        alreadyRetried = sessionStorage.getItem(retryStorageKey) === '1';
+        if (!alreadyRetried) {
+          sessionStorage.setItem(retryStorageKey, '1');
+        }
+      } catch {
+        // ignore storage errors
+      }
+      if (!alreadyRetried && typeof window !== 'undefined') {
+        window.location.reload();
+        return new Promise<{ default: T }>(() => {});
+      }
+      throw err;
+    }
+  });
+}
+
+const DashboardView = lazyWithRetry(
+  () => import('./views/DashboardView').then((m) => ({ default: m.DashboardView })),
+  'dashboard',
+);
+const KalenderView = lazyWithRetry(
+  () => import('./views/KalenderView').then((m) => ({ default: m.KalenderView })),
+  'kalender',
+);
+const RuangPimpinanView = lazyWithRetry(
+  () => import('./views/RuangPimpinanView').then((m) => ({ default: m.RuangPimpinanView })),
+  'ruang-pimpinan',
+);
+const AnalitikView = lazyWithRetry(
+  () => import('./views/AnalitikView').then((m) => ({ default: m.AnalitikView })),
+  'analitik',
+);
+const RekamAgendaView = lazyWithRetry(
+  () => import('./views/RekamAgendaView').then((m) => ({ default: m.RekamAgendaView })),
+  'rekam-agenda',
+);
+const PeminjamanView = lazyWithRetry(
+  () => import('./views/PeminjamanView').then((m) => ({ default: m.PeminjamanView })),
+  'peminjaman',
+);
+const PermintaanATKView = lazyWithRetry(
+  () => import('./views/PermintaanATKView').then((m) => ({ default: m.PermintaanATKView })),
+  'atk',
+);
+const KehadiranView = lazyWithRetry(
+  () => import('./views/KehadiranView').then((m) => ({ default: m.KehadiranView })),
+  'kehadiran',
+);
+const BelanjaView = lazyWithRetry(
+  () => import('./views/BelanjaView').then((m) => ({ default: m.BelanjaView })),
+  'belanja',
+);
+const RumahDinasView = lazyWithRetry(
+  () => import('./views/RumahDinasView').then((m) => ({ default: m.RumahDinasView })),
+  'rumah-dinas',
+);
+const CetakLaporanView = lazyWithRetry(
+  () => import('./views/CetakLaporanView').then((m) => ({ default: m.CetakLaporanView })),
+  'laporan',
+);
+const PengaturanView = lazyWithRetry(
+  () => import('./views/PengaturanView').then((m) => ({ default: m.PengaturanView })),
+  'pengaturan',
+);
 
 const PintuWorkspace: React.FC = () => {
   const { activeMenu, currentUser, toasts, dismissToast } = usePintu();
@@ -77,7 +147,9 @@ const PintuWorkspace: React.FC = () => {
   return (
     <>
       <SplashScreen visible={showSplash} />
-      <AppShell>{renderView()}</AppShell>
+      <AppShell>
+        <Suspense fallback={<MenuLoadingFallback />}>{renderView()}</Suspense>
+      </AppShell>
       <AgendaDetailModal />
       <AuthModals />
       <OfflineIndicator />

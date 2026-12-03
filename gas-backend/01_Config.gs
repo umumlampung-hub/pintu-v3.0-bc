@@ -72,7 +72,7 @@ var SHEET_SCHEMAS = {
     PaguBelanja: ['paguId', 'tahun', 'triwulan', 'bulan', 'unitId', 'jenisBelanja', 'akunBelanja', 'uraian', 'pagu', 'tanggalDokumen', 'nomorDokumen', 'batchId', 'sourceType', 'updatedAt'],
     RevisiBelanja: ['revisiId', 'tahun', 'triwulan', 'tanggalRevisi', 'unitId', 'jenisBelanja', 'akunBelanja', 'uraian', 'jenisRevisi', 'nominalRevisi', 'nomorDokumen', 'keterangan', 'createdBy', 'createdAt', 'bulan', 'revisiKe', 'kategoriRevisi', 'batchId'],
     PaguDokumen: ['dokumenId', 'tahun', 'bulan', 'tanggal', 'nomorDokumen', 'jenisData', 'jenisRevisi', 'revisiKe', 'paguTotal', 'netRevisi', 'jumlahAkun', 'createdBy', 'createdAt'],
-    RealisasiBelanja: ['realisasiId', 'rencanaId', 'tahun', 'triwulan', 'bulan', 'unitId', 'nominalRealisasi', 'keterangan', 'createdBy', 'createdAt', 'jenisBelanja', 'akunBelanja']
+    RealisasiBelanja: ['realisasiId', 'rencanaId', 'tahun', 'triwulan', 'bulan', 'unitId', 'nominalRealisasi', 'keterangan', 'createdBy', 'createdAt', 'jenisBelanja', 'akunBelanja', 'uraian', 'batchId', 'sourceType']
   },
   DB_KEPEGAWAIAN: {
     Ketidakhadiran: ['absenId', 'pegawaiId', 'namaPegawai', 'nip', 'unitId', 'jenis', 'tanggalMulai', 'tanggalSelesai', 'lokasiTujuan', 'keterangan', 'namaDokumen', 'docDriveId', 'createdBy', 'createdAt'],

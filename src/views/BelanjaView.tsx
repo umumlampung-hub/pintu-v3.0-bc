@@ -43,6 +43,8 @@ import {
 } from '../utils/budget';
 import { formatRupiah, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
 import type {
+  FaRealisasiParseResult,
+  ParsedFaRealisasiRow,
   ParsedPokRow,
   PokImportMode,
   PokParseResult,
@@ -169,6 +171,20 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   const [paguListPage, setPaguListPage] = useState<number>(1);
   const [paguListSearch, setPaguListSearch] = useState<string>('');
   const [savingPaguItemKey, setSavingPaguItemKey] = useState<string | null>(null);
+
+  // Modal Unggah PDF FA Detail Realisasi (Periode Ini)
+  const [realisasiFaOpen, setRealisasiFaOpen] = useState(false);
+  const [realisasiFaTahun, setRealisasiFaTahun] = useState<number>(currentYear);
+  const [realisasiFaBulan, setRealisasiFaBulan] = useState<number>(() => new Date().getMonth() + 1);
+  const [realisasiFaDefaultUnitId, setRealisasiFaDefaultUnitId] = useState<string>('UNIT-UMUM');
+  const [realisasiFaFileName, setRealisasiFaFileName] = useState<string>('');
+  const [realisasiFaFileBuffer, setRealisasiFaFileBuffer] = useState<ArrayBuffer | null>(null);
+  const [realisasiFaParseResult, setRealisasiFaParseResult] = useState<FaRealisasiParseResult | null>(null);
+  const [realisasiFaRows, setRealisasiFaRows] = useState<ParsedFaRealisasiRow[]>([]);
+  const [realisasiFaParseError, setRealisasiFaParseError] = useState<string>('');
+  const [realisasiFaParsing, setRealisasiFaParsing] = useState<boolean>(false);
+  const [realisasiFaSubmitting, setRealisasiFaSubmitting] = useState<boolean>(false);
+  const [realisasiFaSearch, setRealisasiFaSearch] = useState<string>('');
 
   const canManageKeuangan = hasRole(currentUser, 'Admin', 'Pelaksana Keuangan');
   const canEditRencanaUnit = hasRole(currentUser, 'Pelaksana Keuangan');
@@ -1538,6 +1554,240 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     }
   };
 
+  // --- Unggah PDF FA Detail Realisasi Belanja (Periode Ini) ---
+  const reparseRealisasiFaFile = async (overrides?: {
+    buffer?: ArrayBuffer | null;
+    fileName?: string;
+    defaultUnitId?: string;
+    tahun?: number;
+    syncDetectedMeta?: boolean;
+  }) => {
+    const buf = overrides?.buffer !== undefined ? overrides.buffer : realisasiFaFileBuffer;
+    const fName = overrides?.fileName ?? realisasiFaFileName;
+    if (!buf || !fName) return;
+    const targetTahun = overrides?.tahun ?? realisasiFaTahun;
+    const targetDefaultUnit = overrides?.defaultUnitId ?? realisasiFaDefaultUnitId;
+    const activeSliceForUpload = resolveActiveBudgetSlice({
+      rencanaBelanja: snapshot.rencanaBelanja,
+      paguBelanja: paguBelanjaList,
+      revisiBelanja: revisiList,
+      paguDokumen: paguDokumenList,
+      defaultPaguByYear,
+      tahun: targetTahun,
+    });
+    setRealisasiFaParsing(true);
+    try {
+      const { parseFaDetailRealisasiPdf } = await import('../utils/pokParser');
+      const result = await parseFaDetailRealisasiPdf(buf, {
+        fileName: fName,
+        defaultUnitId: targetDefaultUnit,
+        tahun: targetTahun,
+        unitKerja: snapshot.unitKerja,
+        existingRencana: activeSliceForUpload.rencanaBelanja,
+        existingPagu: activeSliceForUpload.paguBelanja,
+        existingRevisi: activeSliceForUpload.revisiBelanja,
+      });
+      let finalResult = result;
+      if (overrides?.syncDetectedMeta) {
+        if (result.detectedTahun) setRealisasiFaTahun(result.detectedTahun);
+        if (result.detectedBulan) setRealisasiFaBulan(result.detectedBulan);
+        if (result.detectedTahun && result.detectedTahun !== targetTahun) {
+          const detectedSlice = resolveActiveBudgetSlice({
+            rencanaBelanja: snapshot.rencanaBelanja,
+            paguBelanja: paguBelanjaList,
+            revisiBelanja: revisiList,
+            paguDokumen: paguDokumenList,
+            defaultPaguByYear,
+            tahun: result.detectedTahun,
+          });
+          finalResult = await parseFaDetailRealisasiPdf(buf, {
+            fileName: fName,
+            defaultUnitId: targetDefaultUnit,
+            tahun: result.detectedTahun,
+            unitKerja: snapshot.unitKerja,
+            existingRencana: detectedSlice.rencanaBelanja,
+            existingPagu: detectedSlice.paguBelanja,
+            existingRevisi: detectedSlice.revisiBelanja,
+          });
+        }
+      }
+      setRealisasiFaParseResult(finalResult);
+      setRealisasiFaRows(finalResult.rows);
+      setRealisasiFaParseError('');
+    } catch (err) {
+      setRealisasiFaParseResult(null);
+      setRealisasiFaRows([]);
+      setRealisasiFaParseError(
+        err instanceof Error ? err.message : 'Gagal membaca PDF FA Detail Realisasi.',
+      );
+    } finally {
+      setRealisasiFaParsing(false);
+    }
+  };
+
+  const handleOpenRealisasiFaModal = () => {
+    const initialUnit = unitFilter !== 'ALL' ? unitFilter : 'UNIT-UMUM';
+    const initialBulan =
+      bulanFilter !== 'ALL' ? bulanFilter : new Date().getMonth() + 1;
+    setRealisasiFaTahun(activeBudgetYear);
+    setRealisasiFaBulan(initialBulan);
+    setRealisasiFaDefaultUnitId(initialUnit);
+    setRealisasiFaFileName('');
+    setRealisasiFaFileBuffer(null);
+    setRealisasiFaParseResult(null);
+    setRealisasiFaRows([]);
+    setRealisasiFaParseError('');
+    setRealisasiFaParsing(false);
+    setRealisasiFaSearch('');
+    setRealisasiFaOpen(true);
+  };
+
+  const handleRealisasiFaFileSelect = async (file: File | undefined) => {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      setRealisasiFaParseError('File unggahan harus berupa PDF FA Detail (.pdf).');
+      return;
+    }
+    try {
+      const buffer = await file.arrayBuffer();
+      setRealisasiFaFileName(file.name);
+      setRealisasiFaFileBuffer(buffer);
+      await reparseRealisasiFaFile({
+        buffer,
+        fileName: file.name,
+        syncDetectedMeta: true,
+      });
+    } catch (err) {
+      setRealisasiFaParseError(
+        err instanceof Error ? err.message : 'Tidak dapat membaca file PDF yang dipilih.',
+      );
+    }
+  };
+
+  const handleChangeRealisasiFaRowUnit = (rowNumber: number, nextUnitId: string) => {
+    const unitObj = unit2List.find((u) => u.unitId === nextUnitId);
+    const nextLabel = unitObj?.kodeUnit || unitObj?.namaUnit || nextUnitId;
+    setRealisasiFaRows((prev) =>
+      prev.map((row) =>
+        row.rowNumber === rowNumber ? { ...row, unitId: nextUnitId, unitLabel: nextLabel } : row,
+      ),
+    );
+  };
+
+  const handleApplyDefaultUnitToAllRealisasiFaRows = () => {
+    const unitObj = unit2List.find((u) => u.unitId === realisasiFaDefaultUnitId);
+    const nextLabel = unitObj?.kodeUnit || unitObj?.namaUnit || realisasiFaDefaultUnitId;
+    setRealisasiFaRows((prev) =>
+      prev.map((row) => ({
+        ...row,
+        unitId: realisasiFaDefaultUnitId,
+        unitLabel: nextLabel,
+      })),
+    );
+  };
+
+  const handleToggleRealisasiFaRow = (rowNumber: number) => {
+    setRealisasiFaRows((prev) =>
+      prev.map((row) =>
+        row.rowNumber === rowNumber && row.valid ? { ...row, selected: !row.selected } : row,
+      ),
+    );
+  };
+
+  const handleToggleAllRealisasiFaValid = (checked: boolean) => {
+    setRealisasiFaRows((prev) => prev.map((row) => (row.valid ? { ...row, selected: checked } : row)));
+  };
+
+  const realisasiFaSummaryStats = useMemo(() => {
+    let validCount = 0;
+    let selectedCount = 0;
+    let totalSelectedNominal = 0;
+    for (const r of realisasiFaRows) {
+      if (!r.valid) continue;
+      validCount++;
+      if (!r.selected) continue;
+      selectedCount++;
+      totalSelectedNominal += r.nominalRealisasi;
+    }
+    return {
+      validCount,
+      selectedCount,
+      totalSelectedNominal,
+      skippedZeroCount: realisasiFaParseResult?.skippedZeroCount || 0,
+    };
+  }, [realisasiFaRows, realisasiFaParseResult]);
+
+  const existingFaBatchCountForSelectedMonth = useMemo(() => {
+    return snapshot.realisasiBelanja.filter((r) => {
+      const isFa =
+        r.sourceType === 'fa-detail-16' ||
+        String(r.batchId || '').startsWith('RLS-FA-') ||
+        String(r.realisasiId || '').startsWith('RLS-FA-');
+      if (!isFa) return false;
+      const rBulan = Number(r.bulan) || ((Number(r.triwulan) || 1) - 1) * 3 + 1;
+      return Number(r.tahun) === Number(realisasiFaTahun) && rBulan === Number(realisasiFaBulan);
+    }).length;
+  }, [snapshot.realisasiBelanja, realisasiFaTahun, realisasiFaBulan]);
+
+  const filteredRealisasiFaRows = useMemo(() => {
+    const q = realisasiFaSearch.trim().toLowerCase();
+    if (!q) return realisasiFaRows;
+    return realisasiFaRows.filter((r) => {
+      const hay = `${r.akunBelanja} ${r.uraian} ${r.keterangan} ${r.unitLabel}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [realisasiFaRows, realisasiFaSearch]);
+
+  const handleSubmitRealisasiFaImport = async () => {
+    if (!canManageKeuangan) {
+      notify('error', 'Anda tidak memiliki hak akses untuk mengimpor realisasi belanja.');
+      return;
+    }
+    const selectedRows = realisasiFaRows.filter((r) => r.valid && r.selected && r.nominalRealisasi > 0);
+    if (selectedRows.length === 0) {
+      notify('error', 'Pilih minimal 1 baris akun realisasi FA Detail (> Rp 0) sebelum menyimpan.');
+      return;
+    }
+    const safeBulan = Math.min(12, Math.max(1, Math.round(realisasiFaBulan || 1)));
+    setRealisasiFaSubmitting(true);
+    try {
+      const res = (await performAction('importFaRealisasi', {
+        tahun: realisasiFaTahun,
+        bulan: safeBulan,
+        items: selectedRows.map((r) => ({
+          rencanaId: r.rencanaId,
+          unitId: r.unitId,
+          jenisBelanja: r.jenisBelanja,
+          akunBelanja: r.akunBelanja,
+          uraian: r.uraian,
+          nominalRealisasi: r.nominalRealisasi,
+          keterangan: r.keterangan,
+        })),
+      })) as { insertedCount?: number; replacedCount?: number; totalNominal?: number } | undefined;
+
+      setSelectedBudgetYear(realisasiFaTahun);
+      if (bulanFilter !== 'ALL' && bulanFilter !== safeBulan) {
+        setBulanFilter(safeBulan);
+      }
+      setPage(1);
+      setRealisasiFaOpen(false);
+      const inserted = res?.insertedCount ?? selectedRows.length;
+      const replaced = res?.replacedCount ?? 0;
+      const totalAmt = res?.totalNominal ?? realisasiFaSummaryStats.totalSelectedNominal;
+      const bulanNama = formatBulanNama(safeBulan) || `Bulan ${safeBulan}`;
+      notify(
+        'success',
+        `Realisasi FA Detail ${bulanNama} ${realisasiFaTahun} berhasil direkam: ${inserted} akun (${formatRupiah(totalAmt)})${
+          replaced > 0 ? `, menggantikan ${replaced} data batch FA sebelumnya` : ''
+        }.`,
+      );
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menyimpan realisasi FA Detail.');
+    } finally {
+      setRealisasiFaSubmitting(false);
+    }
+  };
+
   const handleOpenEditRealisasi = (item: RealisasiBelanja) => {
     const refRnc = realisasiReferenceOptions.find((r) => r.id === item.rencanaId);
     const akunText = item.akunBelanja || refRnc?.akunBelanja || '';
@@ -1967,6 +2217,16 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
           )}
           {canManageCurrentMode && mode !== 'ringkasan' && (
             <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
+              {mode === 'realisasi' && (
+                <button
+                  type="button"
+                  onClick={handleOpenRealisasiFaModal}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg border border-[#E5EAF1] bg-white px-4 py-2 text-xs font-semibold whitespace-nowrap text-slate-800 hover:bg-slate-50 sm:min-h-0 sm:flex-initial dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-100 dark:hover:bg-[#13294B]"
+                >
+                  <Upload className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                  Unggah FA Detail
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleOpenForm}
@@ -3161,35 +3421,41 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               </div>
             ) : (
               pagedRealisasi.rows.map((r) => {
-                const unit = snapshot.unitKerja.find((u) => u.unitId === r.unitId);
-                const refRnc = realisasiReferenceOptions.find((x) => x.id === r.rencanaId);
-                const akunText = r.akunBelanja || refRnc?.akunBelanja || '-';
-                const jenisKode = resolveJenisBelanjaKode(akunText, r.jenisBelanja || refRnc?.jenisBelanja);
-                return (
-                  <div
-                    key={r.realisasiId}
-                    className="rounded-xl border border-[#E5EAF1] bg-[#FAFBFD] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-mono-tabular text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                          {r.tahun} · {formatBulanNama(r.bulan) || `Bulan ${r.bulan}`} (TW {r.triwulan})
+                    const unit = snapshot.unitKerja.find((u) => u.unitId === r.unitId);
+                    const refRnc = realisasiReferenceOptions.find((x) => x.id === r.rencanaId);
+                    const akunText = r.akunBelanja || refRnc?.akunBelanja || '-';
+                    const uraianText = refRnc?.uraian || r.uraian || '';
+                    const isFaSource =
+                      r.sourceType === 'fa-detail-16' ||
+                      String(r.batchId || '').startsWith('RLS-FA-') ||
+                      String(r.realisasiId || '').startsWith('RLS-FA-');
+                    const jenisKode = resolveJenisBelanjaKode(akunText, r.jenisBelanja || refRnc?.jenisBelanja);
+                    return (
+                      <div
+                        key={r.realisasiId}
+                        className="rounded-xl border border-[#E5EAF1] bg-[#FAFBFD] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-mono-tabular text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                              {r.tahun} · {formatBulanNama(r.bulan) || `Bulan ${r.bulan}`} (TW {r.triwulan})
+                              {isFaSource ? ' · FA Detail' : ''}
+                            </p>
+                            <p className="truncate text-[11px] font-medium text-pintu-ink dark:text-pintu-accent-dark">
+                              {unit?.namaUnit || r.unitId}
+                            </p>
+                          </div>
+                          <span className="font-mono-tabular shrink-0 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                            {formatRupiah(r.nominalRealisasi)}
+                          </span>
+                        </div>
+                        <p className="mt-2 text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                          {formatJenisBelanjaLabel(jenisKode)}
                         </p>
-                        <p className="truncate text-[11px] font-medium text-pintu-ink dark:text-pintu-accent-dark">
-                          {unit?.namaUnit || r.unitId}
-                        </p>
-                      </div>
-                      <span className="font-mono-tabular shrink-0 text-xs font-bold text-emerald-700 dark:text-emerald-400">
-                        {formatRupiah(r.nominalRealisasi)}
-                      </span>
-                    </div>
-                    <p className="mt-2 text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
-                      {formatJenisBelanjaLabel(jenisKode)}
-                    </p>
-                    <p className="mt-0.5 text-xs font-semibold text-slate-900 dark:text-white">{akunText}</p>
-                    {refRnc?.uraian && (
-                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{refRnc.uraian}</p>
-                    )}
+                        <p className="mt-0.5 text-xs font-semibold text-slate-900 dark:text-white">{akunText}</p>
+                        {uraianText && (
+                          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{uraianText}</p>
+                        )}
                     {r.keterangan && (
                       <p className="mt-2 border-t border-[#E5EAF1] pt-2 text-[11px] text-slate-600 dark:border-[#1E3557] dark:text-slate-300">
                         {r.keterangan}
@@ -3256,11 +3522,23 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                     const unit = snapshot.unitKerja.find((u) => u.unitId === r.unitId);
                     const refRnc = realisasiReferenceOptions.find((x) => x.id === r.rencanaId);
                     const akunText = r.akunBelanja || refRnc?.akunBelanja || '-';
+                    const uraianText = refRnc?.uraian || r.uraian || '';
+                    const isFaSource =
+                      r.sourceType === 'fa-detail-16' ||
+                      String(r.batchId || '').startsWith('RLS-FA-') ||
+                      String(r.realisasiId || '').startsWith('RLS-FA-');
                     const jenisKode = resolveJenisBelanjaKode(akunText, r.jenisBelanja || refRnc?.jenisBelanja);
                     return (
                       <tr key={r.realisasiId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                         <td className="font-mono-tabular py-3 pr-4 font-semibold text-slate-900 dark:text-white">
-                          {r.tahun} · {formatBulanNama(r.bulan) || `Bulan ${r.bulan}`} (TW {r.triwulan})
+                          <span>
+                            {r.tahun} · {formatBulanNama(r.bulan) || `Bulan ${r.bulan}`} (TW {r.triwulan})
+                          </span>
+                          {isFaSource && (
+                            <p className="font-sans text-[10px] font-medium text-pintu-ink dark:text-pintu-accent-dark">
+                              Impor FA Detail
+                            </p>
+                          )}
                         </td>
                         <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">{unit?.namaUnit || r.unitId}</td>
                         <td className="py-3 pr-4">
@@ -3268,11 +3546,11 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                             {formatJenisBelanjaLabel(jenisKode)}
                           </p>
                           <p className="font-medium text-slate-900 dark:text-white">{akunText}</p>
-                          {refRnc?.uraian && (
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">{refRnc.uraian}</p>
+                          {uraianText && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">{uraianText}</p>
                           )}
                         </td>
-                        <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">{r.keterangan}</td>
+                        <td className="max-w-xs py-3 pr-4 text-slate-700 dark:text-slate-200">{r.keterangan}</td>
                         <td className="font-mono-tabular py-3 text-right font-semibold text-emerald-700 dark:text-emerald-400">
                           {formatRupiah(r.nominalRealisasi)}
                         </td>
@@ -4525,6 +4803,409 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
             </div>
           </div>
         )}
+      </ModalShell>
+
+      <ModalShell
+        open={realisasiFaOpen}
+        onClose={() => {
+          if (!realisasiFaSubmitting) setRealisasiFaOpen(false);
+        }}
+        title="Rekam Realisasi Belanja via PDF FA Detail"
+        subtitle="Ambil akun, uraian kegiatan/subkomponen, dan realisasi bulanan dari kolom Periode Ini (nilai > Rp 0)"
+        maxWidthClass="max-w-5xl"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-2.5 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 py-2.5 text-[11px] text-slate-600 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-300">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+            <p className="leading-relaxed">
+              Aplikasi membaca nominal pada kolom <strong>Periode Ini</strong> (hanya akun bernilai{' '}
+              <strong>&gt; Rp 0</strong>) di level <strong>Akun + Kegiatan/SubKomponen</strong> dan merangkum rincian
+              item positif di kolom <strong>Keterangan</strong>. Mengunggah ulang pada{' '}
+              <strong>Tahun &amp; Bulan yang sama</strong> akan menggantikan batch impor FA Detail bulan tersebut
+              tanpa menghapus catatan manual.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-[#E5EAF1] bg-[#FAFBFD] p-3.5 sm:grid-cols-3 dark:border-[#1E3557] dark:bg-[#091830]">
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                Tahun Anggaran
+              </label>
+              <input
+                type="number"
+                min={2000}
+                max={2100}
+                value={realisasiFaTahun}
+                onChange={(e) => {
+                  const yr = Number(e.target.value) || currentYear;
+                  setRealisasiFaTahun(yr);
+                  if (realisasiFaFileBuffer) void reparseRealisasiFaFile({ tahun: yr });
+                }}
+                className="font-mono-tabular min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                Bulan Realisasi (Periode Ini)
+              </label>
+              <select
+                value={realisasiFaBulan}
+                onChange={(e) => setRealisasiFaBulan(Number(e.target.value) || 1)}
+                className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+              >
+                {BULAN_NAMES.map((nama, idx) => {
+                  const m = idx + 1;
+                  const tw = Math.ceil(m / 3) as 1 | 2 | 3 | 4;
+                  return (
+                    <option key={nama} value={m}>
+                      {nama} (TW {TRIWULAN_ROMAN[tw]})
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                Unit Kerja Default (jika belum terpetakan)
+              </label>
+              <select
+                value={realisasiFaDefaultUnitId}
+                onChange={(e) => {
+                  const u = e.target.value;
+                  setRealisasiFaDefaultUnitId(u);
+                  if (realisasiFaFileBuffer) void reparseRealisasiFaFile({ defaultUnitId: u });
+                }}
+                className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+              >
+                {unit2List.map((u) => (
+                  <option key={u.unitId} value={u.unitId}>
+                    {u.kodeUnit} — {u.namaUnit}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {existingFaBatchCountForSelectedMonth > 0 && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                Sudah ada <strong>{existingFaBatchCountForSelectedMonth} akun</strong> realisasi hasil impor FA Detail
+                pada <strong>{formatBulanNama(realisasiFaBulan) || `Bulan ${realisasiFaBulan}`} {realisasiFaTahun}</strong>.
+                Menyimpan unggahan ini akan otomatis menggantikan batch impor bulan tersebut agar tidak terjadi
+                duplikasi.
+              </span>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-3 rounded-xl border border-dashed border-[#CBD5E1] bg-white p-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#2A4A77] dark:bg-[#0C1E3A]">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                Unggah PDF Laporan Realisasi SP2D / FA Detail (16 Segmen)
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Unit kerja akan dicocokkan otomatis dengan Daftar Pagu Default TA {realisasiFaTahun} bila akun &amp;
+                kegiatan sudah terdaftar.
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-0 sm:py-1.5">
+                  <Upload className="h-3.5 w-3.5 shrink-0 text-pintu-accent" />
+                  {realisasiFaParsing
+                    ? 'Membaca PDF...'
+                    : realisasiFaFileName
+                      ? 'Ganti File PDF FA Detail'
+                      : 'Pilih File PDF FA Detail'}
+                  <input
+                    type="file"
+                    accept=".pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      void handleRealisasiFaFileSelect(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                {realisasiFaFileName && (
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-[#E5EAF1] bg-[#FAFBFD] px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200">
+                    <FileText className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
+                    {realisasiFaFileName}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {realisasiFaParseError && (
+            <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-200">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{realisasiFaParseError}</span>
+            </div>
+          )}
+
+          {realisasiFaParseResult && (
+            <div className="space-y-3">
+              <div className="flex flex-col gap-2.5 rounded-xl border border-[#E5EAF1] bg-[#FAFBFD] p-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between dark:border-[#1E3557] dark:bg-[#091830]">
+                <div className="space-y-1 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-slate-900 dark:text-white">
+                      {realisasiFaParseResult.sheetName}
+                    </span>
+                    {realisasiFaParseResult.detectedMeta && (
+                      <span className="text-slate-600 dark:text-slate-300">
+                        · {realisasiFaParseResult.detectedMeta}
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-mono-tabular flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {realisasiFaSummaryStats.selectedCount} / {realisasiFaSummaryStats.validCount} akun (&gt; Rp 0)
+                      siap disimpan
+                    </span>
+                    {realisasiFaSummaryStats.skippedZeroCount > 0 && (
+                      <span className="text-slate-500 dark:text-slate-400">
+                        · {realisasiFaSummaryStats.skippedZeroCount} akun Rp 0 dilewati
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2 sm:items-end">
+                  <div className="font-mono-tabular text-xs font-bold text-slate-900 dark:text-white">
+                    Total Periode Ini: {formatRupiah(realisasiFaSummaryStats.totalSelectedNominal)}
+                  </div>
+                  {typeof realisasiFaParseResult.pdfReportedGrandTotal === 'number' && (
+                    <p
+                      className={`font-mono-tabular text-[11px] font-medium ${
+                        realisasiFaSummaryStats.totalSelectedNominal ===
+                        realisasiFaParseResult.pdfReportedGrandTotal
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {realisasiFaSummaryStats.totalSelectedNominal ===
+                      realisasiFaParseResult.pdfReportedGrandTotal
+                        ? `Cocok dengan total PDF (${formatRupiah(realisasiFaParseResult.pdfReportedGrandTotal)})`
+                        : `Total JUMLAH SELURUHNYA PDF: ${formatRupiah(realisasiFaParseResult.pdfReportedGrandTotal)}`}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="relative w-full min-w-0 sm:max-w-xs">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400 md:left-2.5 md:h-3.5 md:w-3.5" />
+                  <input
+                    type="text"
+                    value={realisasiFaSearch}
+                    onChange={(e) => setRealisasiFaSearch(e.target.value)}
+                    placeholder="Cari akun, uraian, item, atau unit..."
+                    className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-pintu-primary focus:outline-none md:min-h-[36px] md:py-1.5 md:pl-8 md:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleApplyDefaultUnitToAllRealisasiFaRows}
+                    className="inline-flex min-h-[36px] items-center rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    Terapkan Unit Default ke Semua
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleToggleAllRealisasiFaValid(
+                        realisasiFaSummaryStats.selectedCount < realisasiFaSummaryStats.validCount,
+                      )
+                    }
+                    className="inline-flex min-h-[36px] items-center rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    {realisasiFaSummaryStats.selectedCount < realisasiFaSummaryStats.validCount
+                      ? 'Pilih Semua Akun'
+                      : 'Batalkan Semua Pilihan'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Mobile preview cards */}
+              <div className="max-h-[46vh] space-y-2.5 overflow-y-auto pr-0.5 md:hidden">
+                {filteredRealisasiFaRows.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[#DFE4EC] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                    Tidak ada baris akun yang cocok dengan kata kunci pencarian.
+                  </div>
+                ) : (
+                  filteredRealisasiFaRows.map((row) => (
+                    <div
+                      key={row.rowNumber}
+                      className={`rounded-xl border p-3.5 ${
+                        row.selected
+                          ? 'border-[#E5EAF1] bg-[#FAFBFD] dark:border-[#1E3557] dark:bg-[#091830]'
+                          : 'border-[#E5EAF1] bg-slate-50/70 opacity-65 dark:border-[#1E3557] dark:bg-[#091830]/60'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <label className="flex min-h-[36px] cursor-pointer items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
+                          <input
+                            type="checkbox"
+                            checked={row.selected}
+                            onChange={() => handleToggleRealisasiFaRow(row.rowNumber)}
+                            className="h-4 w-4 rounded border-slate-300 text-pintu-primary"
+                          />
+                          <span>{row.akunBelanja}</span>
+                        </label>
+                        <span className="font-mono-tabular shrink-0 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                          {formatRupiah(row.nominalRealisasi)}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                        {row.uraian}
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                        {row.statusNote}
+                      </p>
+                      <div className="mt-2">
+                        <label className="mb-1 block text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                          Unit Kerja
+                        </label>
+                        <select
+                          aria-label={`Unit kerja ${row.akunBelanja}`}
+                          value={row.unitId}
+                          onChange={(e) => handleChangeRealisasiFaRowUnit(row.rowNumber, e.target.value)}
+                          className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                        >
+                          {unit2List.map((u) => (
+                            <option key={u.unitId} value={u.unitId}>
+                              {u.kodeUnit} — {u.namaUnit}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {row.keterangan && (
+                        <p className="mt-2 border-t border-[#E5EAF1] pt-2 text-[11px] leading-relaxed text-slate-600 dark:border-[#1E3557] dark:text-slate-300">
+                          <strong className="text-slate-700 dark:text-slate-200">Keterangan:</strong>{' '}
+                          {row.keterangan}
+                        </p>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Desktop preview table */}
+              <div className="hidden max-h-[46vh] overflow-auto rounded-xl border border-[#E5EAF1] md:block dark:border-[#1E3557]">
+                <table className="w-full min-w-[780px] text-left text-xs">
+                  <thead className="sticky top-0 z-10 border-b border-[#E5EAF1] bg-[#F8FAFC] text-slate-600 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-300">
+                    <tr>
+                      <th className="w-10 px-3 py-2.5 text-center">
+                        <input
+                          type="checkbox"
+                          aria-label="Pilih semua baris realisasi FA"
+                          checked={
+                            realisasiFaSummaryStats.validCount > 0 &&
+                            realisasiFaSummaryStats.selectedCount === realisasiFaSummaryStats.validCount
+                          }
+                          onChange={(e) => handleToggleAllRealisasiFaValid(e.target.checked)}
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-pintu-primary"
+                        />
+                      </th>
+                      <th className="px-3 py-2.5 font-medium">Unit Kerja</th>
+                      <th className="px-3 py-2.5 font-medium">Akun &amp; Uraian Kegiatan/SubKomponen</th>
+                      <th className="px-3 py-2.5 font-medium">Rincian Item (Keterangan)</th>
+                      <th className="px-3 py-2.5 text-right font-medium">Realisasi Periode Ini</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5EAF1] bg-white dark:divide-[#1E3557] dark:bg-[#0C1E3A]">
+                    {filteredRealisasiFaRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                          Tidak ada baris akun yang cocok dengan kata kunci pencarian.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredRealisasiFaRows.map((row) => (
+                        <tr
+                          key={row.rowNumber}
+                          className={
+                            row.selected
+                              ? 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                              : 'bg-slate-50/60 opacity-60 dark:bg-slate-900/40'
+                          }
+                        >
+                          <td className="px-3 py-2.5 text-center align-top">
+                            <input
+                              type="checkbox"
+                              checked={row.selected}
+                              onChange={() => handleToggleRealisasiFaRow(row.rowNumber)}
+                              className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-pintu-primary"
+                            />
+                          </td>
+                          <td className="px-3 py-2.5 align-top">
+                            <select
+                              aria-label={`Unit kerja ${row.akunBelanja}`}
+                              value={row.unitId}
+                              onChange={(e) => handleChangeRealisasiFaRowUnit(row.rowNumber, e.target.value)}
+                              className="w-44 rounded-lg border border-[#E5EAF1] bg-white px-2 py-1 text-[11px] text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                            >
+                              {unit2List.map((u) => (
+                                <option key={u.unitId} value={u.unitId}>
+                                  {u.kodeUnit} — {u.namaUnit}
+                                </option>
+                              ))}
+                            </select>
+                            <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                              {row.statusNote}
+                            </p>
+                          </td>
+                          <td className="px-3 py-2.5 align-top">
+                            <p className="text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                              {formatJenisBelanjaLabel(row.jenisBelanja)}
+                            </p>
+                            <p className="font-medium text-slate-900 dark:text-white">{row.akunBelanja}</p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">{row.uraian}</p>
+                          </td>
+                          <td className="max-w-xs px-3 py-2.5 align-top text-[11px] leading-relaxed text-slate-700 dark:text-slate-200">
+                            {row.keterangan || '-'}
+                          </td>
+                          <td className="font-mono-tabular px-3 py-2.5 text-right align-top font-semibold text-emerald-700 dark:text-emerald-400">
+                            {formatRupiah(row.nominalRealisasi)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
+            <button
+              type="button"
+              disabled={realisasiFaSubmitting}
+              onClick={() => setRealisasiFaOpen(false)}
+              className="min-h-[44px] rounded-lg border border-[#E5EAF1] px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 sm:min-h-0 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={
+                realisasiFaSubmitting ||
+                realisasiFaParsing ||
+                realisasiFaSummaryStats.selectedCount === 0
+              }
+              onClick={() => void handleSubmitRealisasiFaImport()}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-0"
+            >
+              <Save className="h-3.5 w-3.5 shrink-0 text-pintu-accent" />
+              {realisasiFaSubmitting
+                ? 'Menyimpan Realisasi...'
+                : `Simpan Realisasi FA Detail (${realisasiFaSummaryStats.selectedCount} Akun)`}
+            </button>
+          </div>
+        </div>
       </ModalShell>
     </div>
   );

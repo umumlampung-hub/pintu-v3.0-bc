@@ -293,8 +293,11 @@ export interface RealisasiBelanja {
   unitId: string;
   jenisBelanja?: JenisBelanjaKode | string;
   akunBelanja?: string;
+  uraian?: string;
   nominalRealisasi: number;
   keterangan: string;
+  batchId?: string;
+  sourceType?: 'fa-detail-16' | 'manual';
   createdBy: string;
   createdAt: string;
 }

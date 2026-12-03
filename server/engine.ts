@@ -17,6 +17,7 @@ import type {
   PengajuanLembur,
   PermintaanATK,
   PintuDatabaseSnapshot,
+  RealisasiBelanja,
   RencanaBelanja,
   RevisiBelanja,
   UserAccount,
@@ -1900,7 +1901,7 @@ export class PintuEngine {
         const akunBelanja = String(payload.akunBelanja || refSource?.akunBelanja || '');
         const inferredJenis = /^5[123]/.test(akunBelanja) ? akunBelanja.slice(0, 2) : '52';
         const jenisBelanja = String(payload.jenisBelanja || refSource?.jenisBelanja || inferredJenis);
-        const item = {
+        const item: RealisasiBelanja = {
           realisasiId: `RLS-${Date.now()}`,
           rencanaId: refId,
           tahun: Number(payload.tahun || refSource?.tahun || new Date().getFullYear()),
@@ -1909,8 +1910,10 @@ export class PintuEngine {
           unitId: String(payload.unitId || refSource?.unitId || ''),
           jenisBelanja,
           akunBelanja,
+          uraian: String(payload.uraian || refSource?.uraian || '').trim(),
           nominalRealisasi: Number(payload.nominalRealisasi),
           keterangan: String(payload.keterangan || ''),
+          sourceType: payload.sourceType === 'fa-detail-16' ? 'fa-detail-16' : 'manual',
           createdBy: user.userId,
           createdAt: new Date().toISOString(),
         };
@@ -1954,6 +1957,7 @@ export class PintuEngine {
         target.unitId = String(payload.unitId || refSource?.unitId || target.unitId);
         target.jenisBelanja = jenisBelanja;
         target.akunBelanja = akunBelanja;
+        target.uraian = String(payload.uraian ?? target.uraian ?? refSource?.uraian ?? '').trim();
         target.nominalRealisasi = nominalRealisasi;
         target.keterangan = String(payload.keterangan ?? target.keterangan ?? '').trim();
 
@@ -1985,6 +1989,102 @@ export class PintuEngine {
         );
         this.persist();
         return true;
+      }
+
+      case 'importFaRealisasi': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan']);
+        const tahun = Math.round(Number(payload.tahun || new Date().getFullYear()));
+        const bulanRaw = Math.round(Number(payload.bulan || 0));
+        if (!Number.isFinite(tahun) || tahun < 2000 || bulanRaw < 1 || bulanRaw > 12) {
+          throw new Error('Tahun dan bulan periode realisasi FA Detail wajib valid (1-12).');
+        }
+        const bulan = bulanRaw;
+        const triwulan = Math.ceil(bulan / 3) as 1 | 2 | 3 | 4;
+        const rawItems = Array.isArray(payload.items) ? (payload.items as Array<Record<string, unknown>>) : [];
+        const validItems = rawItems
+          .map((item) => ({
+            rencanaId: String(item.rencanaId || '').trim(),
+            unitId: String(item.unitId || 'UNIT-UMUM').trim() || 'UNIT-UMUM',
+            akunBelanja: String(item.akunBelanja || '').trim(),
+            jenisBelanja: String(item.jenisBelanja || '').trim(),
+            uraian: String(item.uraian || '').trim(),
+            nominalRealisasi: Math.round(Number(item.nominalRealisasi) || 0),
+            keterangan: String(item.keterangan || '').trim(),
+          }))
+          .filter((item) => item.nominalRealisasi > 0 && item.akunBelanja.length > 0);
+
+        if (validItems.length === 0) {
+          throw new Error('Tidak ada baris realisasi FA Detail bernilai lebih dari Rp 0 yang dipilih.');
+        }
+
+        const isFaRealisasiRow = (r: RealisasiBelanja): boolean =>
+          r.sourceType === 'fa-detail-16' ||
+          String(r.batchId || '').startsWith('RLS-FA-') ||
+          String(r.realisasiId || '').startsWith('RLS-FA-');
+        const resolveBulanRow = (r: RealisasiBelanja): number => {
+          const b = Number(r.bulan);
+          if (Number.isFinite(b) && b >= 1 && b <= 12) return Math.round(b);
+          const tw = Number(r.triwulan);
+          return tw >= 1 && tw <= 4 ? (tw - 1) * 3 + 1 : 1;
+        };
+
+        const removedIds: string[] = [];
+        this.state.snapshot.realisasiBelanja = this.state.snapshot.realisasiBelanja.filter((r) => {
+          const matchReplace =
+            Number(r.tahun) === tahun && resolveBulanRow(r) === bulan && isFaRealisasiRow(r);
+          if (matchReplace) {
+            removedIds.push(r.realisasiId);
+            return false;
+          }
+          return true;
+        });
+
+        const nowIso = new Date().toISOString();
+        const ts = Date.now();
+        const batchId = `RLS-FA-${ts}`;
+        const createdRealisasi: RealisasiBelanja[] = validItems.map((item, idx) => {
+          const inferredJenis = /^5[123]/.test(item.akunBelanja) ? item.akunBelanja.slice(0, 2) : '52';
+          const jenisBelanja = item.jenisBelanja || inferredJenis;
+          return {
+            realisasiId: `${batchId}-${idx}`,
+            rencanaId: item.rencanaId,
+            tahun,
+            triwulan,
+            bulan,
+            unitId: item.unitId,
+            jenisBelanja,
+            akunBelanja: item.akunBelanja,
+            uraian: item.uraian,
+            nominalRealisasi: item.nominalRealisasi,
+            keterangan: item.keterangan,
+            batchId,
+            sourceType: 'fa-detail-16',
+            createdBy: user.userId,
+            createdAt: nowIso,
+          };
+        });
+
+        this.state.snapshot.realisasiBelanja.unshift(...createdRealisasi);
+        const totalNominal = createdRealisasi.reduce((sum, r) => sum + r.nominalRealisasi, 0);
+        this.addAudit(
+          user,
+          'RealisasiBelanja',
+          'IMPORT_FA_REALISASI',
+          batchId,
+          `Impor FA Detail Realisasi TA ${tahun} Bulan ${bulan}: ${createdRealisasi.length} akun (Rp ${totalNominal}), ganti ${removedIds.length} data batch sebelumnya`,
+        );
+        this.persist();
+        return {
+          tahun,
+          bulan,
+          triwulan,
+          batchId,
+          insertedCount: createdRealisasi.length,
+          replacedCount: removedIds.length,
+          removedIds,
+          totalNominal,
+          createdRealisasi,
+        };
       }
 
       case 'saveRevisiBelanja': {

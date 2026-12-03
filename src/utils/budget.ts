@@ -1376,7 +1376,7 @@ export function computeMonthlyEffectivePagu(params: {
     if (scopeLabel === 'Output & Akun POK') {
       const rAkun = extractAkunCodeForMatch(r.akunBelanja || linked?.akunBelanja);
       if (rAkun !== targetAkunCode) return false;
-      const linkedUraian = normalizeTextForMatch(linked?.uraian);
+      const linkedUraian = normalizeTextForMatch(r.uraian || linked?.uraian);
       return !linkedUraian || linkedUraian === targetUraianNorm;
     }
     if (scopeLabel === 'Akun Belanja') {
@@ -1769,7 +1769,7 @@ export function computeMonthlyBudgetReport(params: {
     const linked = refById.get(r.rencanaId);
     const akunStr = r.akunBelanja || linked?.akunBelanja || '';
     const jenis = resolveJenisBelanjaKode(akunStr, r.jenisBelanja || linked?.jenisBelanja);
-    const uraianStr = linked?.uraian || '';
+    const uraianStr = r.uraian || linked?.uraian || '';
     let target = findTargetRow(r.unitId, jenis, akunStr, uraianStr);
     if (!target) {
       const aCode = extractAkunCodeForMatch(akunStr);

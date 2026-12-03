@@ -79,6 +79,44 @@ export interface PokParseOptions {
   existingRevisi?: RevisiBelanja[];
 }
 
+export interface ParsedFaRealisasiRow {
+  rowNumber: number;
+  selected: boolean;
+  valid: boolean;
+  statusNote: string;
+  unitId: string;
+  unitLabel: string;
+  rencanaId: string;
+  matchType: 'exact-pagu' | 'exact-rencana' | 'akun-only' | 'default';
+  jenisBelanja: JenisBelanjaKode;
+  akunKode: string;
+  akunBelanja: string;
+  uraian: string;
+  nominalRealisasi: number;
+  itemDetails: string[];
+  keterangan: string;
+}
+
+export interface FaRealisasiParseResult {
+  sheetName: string;
+  detectedMeta?: string;
+  detectedTahun?: number;
+  detectedBulan?: number;
+  pdfReportedGrandTotal?: number;
+  skippedZeroCount: number;
+  rows: ParsedFaRealisasiRow[];
+}
+
+export interface FaRealisasiParseOptions {
+  fileName: string;
+  defaultUnitId: string;
+  tahun: number;
+  unitKerja: UnitKerja[];
+  existingRencana: RencanaBelanja[];
+  existingPagu?: PaguBelanjaItem[];
+  existingRevisi?: RevisiBelanja[];
+}
+
 function normalizeHeader(value: unknown): string {
   return String(value ?? '')
     .toLowerCase()
@@ -1109,6 +1147,434 @@ export async function parseFaDetail16Pdf(
     throw new Error('File harus berformat PDF FA Detail 16 (.pdf).');
   }
   return parsePokPdf(buffer, options);
+}
+
+const PDF_MONTH_MAP: Record<string, number> = {
+  januari: 1,
+  februari: 2,
+  pebruari: 2,
+  maret: 3,
+  april: 4,
+  mei: 5,
+  juni: 6,
+  juli: 7,
+  agustus: 8,
+  september: 9,
+  oktober: 10,
+  november: 11,
+  nopember: 11,
+  desember: 12,
+};
+
+function findCombinedHeaderToken(
+  tokens: PdfTextToken[],
+  fullPattern: RegExp,
+  firstPartPattern: RegExp,
+  secondPartPattern: RegExp,
+): PdfTextToken | undefined {
+  const direct = tokens.find((t) => fullPattern.test(normalizeText(t.str)));
+  if (direct) return direct;
+  const sorted = [...tokens].sort((a, b) => a.y - b.y || a.x - b.x);
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const a = sorted[i];
+    if (!firstPartPattern.test(normalizeText(a.str))) continue;
+    for (let j = i + 1; j < sorted.length; j++) {
+      const b = sorted[j];
+      if (Math.abs(b.y - a.y) > 4) break;
+      const gap = b.x - (a.x + a.w);
+      if (gap >= -2 && gap <= 24 && secondPartPattern.test(normalizeText(b.str))) {
+        return {
+          x: a.x,
+          y: Math.min(a.y, b.y),
+          w: b.x + b.w - a.x,
+          str: `${normalizeText(a.str)} ${normalizeText(b.str)}`,
+        };
+      }
+    }
+  }
+  return undefined;
+}
+
+export async function parseFaDetailRealisasiPdf(
+  buffer: ArrayBuffer,
+  options: FaRealisasiParseOptions,
+): Promise<FaRealisasiParseResult> {
+  if (!options.fileName.toLowerCase().endsWith('.pdf')) {
+    throw new Error('File harus berformat PDF Laporan Realisasi FA Detail (.pdf).');
+  }
+
+  const loadingTask = pdfjsLib.getDocument({
+    data: new Uint8Array(buffer.slice(0)),
+    useSystemFonts: true,
+    disableWorker: typeof window === 'undefined',
+  } as Parameters<typeof pdfjsLib.getDocument>[0]);
+  const doc = await loadingTask.promise;
+
+  if (doc.numPages === 0) {
+    throw new Error('Dokumen PDF kosong atau tidak memiliki halaman.');
+  }
+
+  let detectedMeta = '';
+  let detectedTahun: number | undefined;
+  let detectedBulan: number | undefined;
+  let pdfReportedGrandTotal: number | undefined;
+
+  let uraianMaxX = 335;
+  let periodeIniMinX = 505;
+  let periodeIniMaxX = 595;
+  let hasHeader = false;
+
+  const ctx: HierarchyContext = {
+    program: '',
+    kegiatan: '',
+    output: '',
+    subOutput: '',
+    komponen: '',
+    subKomponen: '',
+  };
+
+  const rows: ParsedFaRealisasiRow[] = [];
+  let activeAccountEntry: ParsedFaRealisasiRow | null = null;
+  let rowSeq = 1;
+  let skippedZeroCount = 0;
+
+  const fallbackUnit = options.unitKerja.find((u) => u.unitId === options.defaultUnitId);
+  const defaultUnitLabel = fallbackUnit?.kodeUnit || fallbackUnit?.namaUnit || options.defaultUnitId;
+
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p);
+    const vp = page.getViewport({ scale: 1 });
+    const content = await page.getTextContent();
+
+    const tokens: PdfTextToken[] = [];
+    for (const rawItem of content.items) {
+      if (!('str' in rawItem) || !rawItem.str || !rawItem.str.trim()) continue;
+      const m = pdfjsLib.Util.transform(vp.transform, rawItem.transform);
+      tokens.push({
+        x: m[4],
+        y: m[5],
+        w: rawItem.width || 0,
+        str: rawItem.str.trim(),
+      });
+    }
+
+    if (p === 1) {
+      const topTokens = tokens.filter((t) => t.y < 155).sort((a, b) => a.y - b.y || a.x - b.x);
+      const fullTopText = topTokens.map((t) => t.str).join(' ');
+      const taMatch = fullTopText.match(/\bTA\s*(20\d{2})\b/i);
+      if (taMatch) {
+        detectedTahun = Number(taMatch[1]);
+      }
+      const periodeMatch = fullTopText.match(/Periode\s+([A-Za-z]+)\s+(20\d{2})/i);
+      if (periodeMatch) {
+        const monthKey = periodeMatch[1].toLowerCase();
+        if (PDF_MONTH_MAP[monthKey]) {
+          detectedBulan = PDF_MONTH_MAP[monthKey];
+        }
+        if (!detectedTahun) {
+          detectedTahun = Number(periodeMatch[2]);
+        }
+      }
+      const satkerLabelToken = topTokens.find((t) => /^Satuan Kerja/i.test(t.str));
+      const satkerLineText = satkerLabelToken
+        ? topTokens
+            .filter((t) => Math.abs(t.y - satkerLabelToken.y) <= 3)
+            .map((t) => t.str)
+            .join(' ')
+        : '';
+      const satkerMatch = satkerLineText.match(/Satuan Kerja\s*:\s*(.+?)(?:\s+Hal\s+\d|$)/i);
+      detectedMeta = [
+        satkerMatch ? `Satker ${normalizeText(satkerMatch[1])}` : '',
+        periodeMatch ? normalizeText(periodeMatch[0]) : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    }
+
+    const headerBandTokens = tokens.filter((t) => t.y >= 100 && t.y <= 185);
+    const paguHeaderToken = headerBandTokens.find((t) =>
+      /^(Pagu Revisi|Pagu Awal|Pagu DIPA|Pagu)$/i.test(normalizeText(t.str)),
+    );
+    const periodeLaluToken = findCombinedHeaderToken(
+      headerBandTokens,
+      /^Periode\s+Lalu$/i,
+      /^Periode$/i,
+      /^Lalu$/i,
+    );
+    const periodeIniToken = findCombinedHeaderToken(
+      headerBandTokens,
+      /^Periode\s+Ini$/i,
+      /^Periode$/i,
+      /^Ini$/i,
+    );
+    const sdPeriodeToken = findCombinedHeaderToken(
+      headerBandTokens,
+      /^s\.?\s*d\.?\s*Periode$/i,
+      /^s\.?\s*d\.?$/i,
+      /^Periode$/i,
+    );
+
+    if (periodeIniToken) {
+      hasHeader = true;
+      if (paguHeaderToken) {
+        uraianMaxX = Math.max(180, paguHeaderToken.x - 22);
+      }
+      const iniCenter = periodeIniToken.x + periodeIniToken.w / 2;
+      const laluCenter = periodeLaluToken
+        ? periodeLaluToken.x + periodeLaluToken.w / 2
+        : periodeIniToken.x - 70;
+      const sdCenter = sdPeriodeToken
+        ? sdPeriodeToken.x + sdPeriodeToken.w / 2
+        : periodeIniToken.x + periodeIniToken.w + 65;
+
+      periodeIniMinX = (laluCenter + iniCenter) / 2;
+      periodeIniMaxX = (iniCenter + sdCenter) / 2;
+    }
+
+    const minY = periodeIniToken
+      ? periodeIniToken.y + 10
+      : paguHeaderToken
+        ? paguHeaderToken.y + 18
+        : 155;
+    const footerToken = tokens.find(
+      (t) =>
+        t.str.startsWith('*Lock Pagu') ||
+        t.str.startsWith('*SPM Koreksi') ||
+        (/^Hal \d+ dari \d+/i.test(t.str) && t.y > vp.height - 40),
+    );
+    const maxY = footerToken ? footerToken.y - 4 : vp.height - 18;
+
+    const bodyTokens = tokens.filter((t) => t.y >= minY && t.y <= maxY);
+    bodyTokens.sort((a, b) => a.y - b.y || a.x - b.x);
+
+    const lines: { y: number; items: PdfTextToken[] }[] = [];
+    for (const tk of bodyTokens) {
+      const last = lines[lines.length - 1];
+      if (last && Math.abs(last.y - tk.y) <= 2.5) {
+        last.items.push(tk);
+      } else {
+        lines.push({ y: tk.y, items: [tk] });
+      }
+    }
+
+    interface MergedRealisasiLine {
+      y: number;
+      descParts: PdfTextToken[];
+      periodeIniStr: string;
+    }
+
+    const merged: MergedRealisasiLine[] = [];
+    for (const ln of lines) {
+      ln.items.sort((a, b) => a.x - b.x);
+      const numericCandidates = ln.items.filter(
+        (i) => i.x >= uraianMaxX && /^[-−(]?[\d.,]+\)?$/.test(i.str),
+      );
+      const periodeIniTokenLine = numericCandidates.find((i) => {
+        const centerX = i.x + i.w / 2;
+        return centerX >= periodeIniMinX && centerX <= periodeIniMaxX;
+      });
+      const descItems = ln.items.filter((i) => i.x < uraianMaxX);
+      if (periodeIniTokenLine) {
+        merged.push({
+          y: ln.y,
+          descParts: descItems,
+          periodeIniStr: periodeIniTokenLine.str,
+        });
+      } else if (descItems.length > 0) {
+        merged.push({
+          y: ln.y,
+          descParts: descItems,
+          periodeIniStr: '',
+        });
+      }
+    }
+
+    const resolved: { text: string; periodeIni: number }[] = [];
+    for (let idx = 0; idx < merged.length; idx++) {
+      const cur = merged[idx];
+      if (!cur.periodeIniStr) {
+        const next = merged[idx + 1];
+        const prev = merged[idx - 1];
+        if (next && next.periodeIniStr && Math.abs(next.y - cur.y) <= 10) {
+          next.descParts = [...cur.descParts, ...next.descParts];
+        } else if (prev && prev.periodeIniStr && Math.abs(cur.y - prev.y) <= 10 && resolved.length > 0) {
+          resolved[resolved.length - 1].text = normalizeText(
+            `${resolved[resolved.length - 1].text} ${cur.descParts.map((d) => d.str).join(' ')}`,
+          );
+        }
+        continue;
+      }
+
+      const orderedParts = [...cur.descParts].sort((a, b) => a.x - b.x || a.y - b.y);
+      const text = normalizeText(orderedParts.map((d) => d.str).join(' '));
+      const periodeIniVal = parseMoneyValue(cur.periodeIniStr) ?? 0;
+      resolved.push({ text, periodeIni: periodeIniVal });
+    }
+
+    const targetYear = detectedTahun || options.tahun;
+
+    for (const r of resolved) {
+      if (/^jumlah\s+seluruhnya\b/i.test(r.text)) {
+        pdfReportedGrandTotal = r.periodeIni;
+        activeAccountEntry = null;
+        continue;
+      }
+
+      // Item detail line (e.g., "000288. Konsumsi Makan")
+      if (/^\d{5,6}\./.test(r.text)) {
+        if (activeAccountEntry && r.periodeIni > 0) {
+          if (!activeAccountEntry.itemDetails.includes(r.text)) {
+            activeAccountEntry.itemDetails.push(r.text);
+            activeAccountEntry.keterangan = activeAccountEntry.itemDetails.join('; ');
+          }
+        }
+        continue;
+      }
+
+      if (updateHierarchyContext(ctx, r.text)) {
+        activeAccountEntry = null;
+        continue;
+      }
+
+      const akunMatch = r.text.match(/^(5[123]\d{4})\s+(.+)$/);
+      if (akunMatch) {
+        if (r.periodeIni <= 0) {
+          activeAccountEntry = null;
+          skippedZeroCount++;
+          continue;
+        }
+
+        const akunKode = akunMatch[1];
+        const namaAkun = normalizeText(akunMatch[2]);
+        const akunBelanja = `${akunKode} - ${namaAkun}`;
+        const namaKegiatan = buildHierarchyActivityName(ctx);
+        const normNamaKegiatan = normalizeHeader(namaKegiatan);
+        const nominalRealisasi = Math.round(r.periodeIni);
+
+        // Match Unit Kerja & Referensi Rencana/Pagu Belanja (Exact Akun + Uraian first)
+        const matchedPaguExact = (options.existingPagu || []).filter(
+          (p) =>
+            Number(p.tahun) === Number(targetYear) &&
+            extractAccountCode(p.akunBelanja) === akunKode &&
+            (!normNamaKegiatan || normalizeHeader(p.uraian) === normNamaKegiatan),
+        );
+        const matchedRevFaExact = (options.existingRevisi || []).filter(
+          (rev) =>
+            Number(rev.tahun) === Number(targetYear) &&
+            extractAccountCode(rev.akunBelanja) === akunKode &&
+            (!normNamaKegiatan || normalizeHeader(rev.uraian) === normNamaKegiatan),
+        );
+        const matchedRncExact = options.existingRencana.filter(
+          (item) =>
+            Number(item.tahun) === Number(targetYear) &&
+            extractAccountCode(item.akunBelanja) === akunKode &&
+            (!normNamaKegiatan || normalizeHeader(item.uraian) === normNamaKegiatan),
+        );
+
+        let resolvedUnitId = options.defaultUnitId;
+        let resolvedRencanaId = '';
+        let matchType: ParsedFaRealisasiRow['matchType'] = 'default';
+
+        if (matchedPaguExact.length > 0) {
+          const distinctPaguUnits = Array.from(
+            new Set(matchedPaguExact.map((item) => item.unitId).filter(Boolean)),
+          );
+          if (distinctPaguUnits.length === 1) {
+            resolvedUnitId = distinctPaguUnits[0];
+          }
+          resolvedRencanaId = matchedPaguExact[0].paguId;
+          matchType = 'exact-pagu';
+        } else if (matchedRevFaExact.length > 0) {
+          const distinctRevUnits = Array.from(
+            new Set(matchedRevFaExact.map((item) => item.unitId).filter(Boolean)),
+          );
+          if (distinctRevUnits.length === 1) {
+            resolvedUnitId = distinctRevUnits[0];
+          }
+          resolvedRencanaId = matchedRevFaExact[0].revisiId;
+          matchType = 'exact-pagu';
+        } else if (matchedRncExact.length > 0) {
+          const distinctRncUnits = Array.from(
+            new Set(matchedRncExact.map((item) => item.unitId).filter(Boolean)),
+          );
+          if (distinctRncUnits.length === 1) {
+            resolvedUnitId = distinctRncUnits[0];
+          }
+          resolvedRencanaId = matchedRncExact[0].rencanaId;
+          matchType = 'exact-rencana';
+        } else {
+          const akunPaguFallback = (options.existingPagu || []).filter(
+            (p) => Number(p.tahun) === Number(targetYear) && extractAccountCode(p.akunBelanja) === akunKode,
+          );
+          const akunRncFallback = options.existingRencana.filter(
+            (rItem) =>
+              Number(rItem.tahun) === Number(targetYear) &&
+              extractAccountCode(rItem.akunBelanja) === akunKode,
+          );
+          const fallbackPool = akunPaguFallback.length > 0 ? akunPaguFallback : akunRncFallback;
+          const fallbackUnits = Array.from(
+            new Set(fallbackPool.map((item) => item.unitId).filter(Boolean)),
+          );
+          if (fallbackUnits.length === 1) {
+            resolvedUnitId = fallbackUnits[0];
+            resolvedRencanaId =
+              'paguId' in fallbackPool[0]
+                ? fallbackPool[0].paguId
+                : fallbackPool[0].rencanaId;
+            matchType = 'akun-only';
+          }
+        }
+
+        const resolvedUnitObj = options.unitKerja.find((u) => u.unitId === resolvedUnitId);
+        const resolvedUnitLabel =
+          resolvedUnitObj?.kodeUnit || resolvedUnitObj?.namaUnit || defaultUnitLabel;
+        const statusNote =
+          matchType === 'exact-pagu'
+            ? `Cocok dengan Pagu (${resolvedUnitLabel})`
+            : matchType === 'exact-rencana'
+              ? `Cocok dengan Rencana (${resolvedUnitLabel})`
+              : matchType === 'akun-only'
+                ? `Cocok per Akun (${resolvedUnitLabel})`
+                : `Unit default (${resolvedUnitLabel}) — periksa unit bila perlu`;
+
+        const entry: ParsedFaRealisasiRow = {
+          rowNumber: rowSeq++,
+          selected: true,
+          valid: true,
+          statusNote,
+          unitId: resolvedUnitId,
+          unitLabel: resolvedUnitLabel,
+          rencanaId: resolvedRencanaId,
+          matchType,
+          jenisBelanja: resolveJenisBelanjaKode(akunKode, undefined),
+          akunKode,
+          akunBelanja,
+          uraian: namaKegiatan,
+          nominalRealisasi,
+          itemDetails: [],
+          keterangan: `Realisasi FA Detail · ${namaKegiatan}`,
+        };
+        rows.push(entry);
+        activeAccountEntry = entry;
+      }
+    }
+  }
+
+  if (!hasHeader && rows.length === 0) {
+    throw new Error(
+      'Format PDF tidak dikenali sebagai Laporan Realisasi SP2D / FA Detail 16 SAKTI (kolom "Periode Ini" tidak ditemukan).',
+    );
+  }
+
+  return {
+    sheetName: `PDF (${doc.numPages} Halaman)`,
+    detectedMeta: detectedMeta || undefined,
+    detectedTahun,
+    detectedBulan,
+    pdfReportedGrandTotal,
+    skippedZeroCount,
+    rows,
+  };
 }
 
 export async function parsePokFile(

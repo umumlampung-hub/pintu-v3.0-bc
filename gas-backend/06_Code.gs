@@ -892,13 +892,162 @@ function doPost(e) {
         requireRoles(['Admin', 'Pelaksana Keuangan']);
         var rlsAkun = String(payload.akunBelanja || '').trim();
         var rlsJenis = String(payload.jenisBelanja || (/^5[123]/.test(rlsAkun) ? rlsAkun.slice(0, 2) : '52'));
-        var rls = Object.assign({ realisasiId: 'RLS-' + Date.now(), createdBy: actor.userId, createdAt: new Date().toISOString() }, payload, {
+        var rls = Object.assign({
+          realisasiId: 'RLS-' + Date.now(),
+          uraian: String(payload.uraian || ''),
+          sourceType: payload.sourceType === 'fa-detail-16' ? 'fa-detail-16' : 'manual',
+          createdBy: actor.userId,
+          createdAt: new Date().toISOString()
+        }, payload, {
           jenisBelanja: rlsJenis,
           akunBelanja: rlsAkun
         });
         appendRecord_('DB_SUPPORT', 'RealisasiBelanja', rls);
         recordAudit_(actor.userId, actor.nama, 'RealisasiBelanja', 'CREATE', rls.realisasiId, 'Realisasi Rp ' + rls.nominalRealisasi);
         return jsonResponse_(true, rls);
+
+      case 'updateRealisasiBelanja':
+        requireRoles(['Admin', 'Pelaksana Keuangan']);
+        var updRlsId = String(payload.realisasiId || '').trim();
+        if (!updRlsId) return jsonResponse_(false, 'ID transaksi realisasi wajib diisi.');
+        var updRlsRows = readTable_('DB_SUPPORT', 'RealisasiBelanja');
+        var updRlsTarget = null;
+        for (var urIdx = 0; urIdx < updRlsRows.length; urIdx++) {
+          if (String(updRlsRows[urIdx].realisasiId || '') === updRlsId) {
+            updRlsTarget = updRlsRows[urIdx];
+            break;
+          }
+        }
+        if (!updRlsTarget) return jsonResponse_(false, 'Data transaksi realisasi belanja tidak ditemukan.');
+        var updRlsBlnRaw = Number(payload.bulan !== undefined ? payload.bulan : updRlsTarget.bulan);
+        var updRlsBln = Math.min(12, Math.max(1, Math.round(updRlsBlnRaw || 1)));
+        var updRlsTwRaw = Number(payload.triwulan !== undefined ? payload.triwulan : (updRlsTarget.triwulan || Math.ceil(updRlsBln / 3)));
+        var updRlsTw = (updRlsTwRaw >= 1 && updRlsTwRaw <= 4) ? updRlsTwRaw : Math.ceil(updRlsBln / 3);
+        var updRlsNom = Math.round(Number(payload.nominalRealisasi !== undefined ? payload.nominalRealisasi : updRlsTarget.nominalRealisasi) || 0);
+        if (updRlsNom <= 0) return jsonResponse_(false, 'Nominal realisasi harus lebih besar dari Rp 0.');
+        var updRlsAkun = String(payload.akunBelanja || updRlsTarget.akunBelanja || '').trim();
+        var updRlsJenis = String(payload.jenisBelanja || updRlsTarget.jenisBelanja || (/^5[123]/.test(updRlsAkun) ? updRlsAkun.slice(0, 2) : '52'));
+        var updRlsMerged = updateRecordById_('DB_SUPPORT', 'RealisasiBelanja', 'realisasiId', updRlsId, {
+          rencanaId: String(payload.rencanaId !== undefined ? payload.rencanaId : (updRlsTarget.rencanaId || '')),
+          tahun: Number(payload.tahun || updRlsTarget.tahun),
+          triwulan: updRlsTw,
+          bulan: updRlsBln,
+          unitId: String(payload.unitId || updRlsTarget.unitId || ''),
+          jenisBelanja: updRlsJenis,
+          akunBelanja: updRlsAkun,
+          uraian: String(payload.uraian !== undefined ? payload.uraian : (updRlsTarget.uraian || '')).trim(),
+          nominalRealisasi: updRlsNom,
+          keterangan: String(payload.keterangan !== undefined ? payload.keterangan : (updRlsTarget.keterangan || '')).trim()
+        });
+        recordAudit_(actor.userId, actor.nama, 'RealisasiBelanja', 'UPDATE', updRlsId, 'Ubah realisasi Rp ' + updRlsNom);
+        return jsonResponse_(true, updRlsMerged);
+
+      case 'deleteRealisasiBelanja':
+        requireRoles(['Admin', 'Pelaksana Keuangan']);
+        var delRlsId = String(payload.realisasiId || '').trim();
+        if (!delRlsId) return jsonResponse_(false, 'ID transaksi realisasi wajib diisi.');
+        deleteRecordById_('DB_SUPPORT', 'RealisasiBelanja', 'realisasiId', delRlsId);
+        recordAudit_(actor.userId, actor.nama, 'RealisasiBelanja', 'DELETE', delRlsId, 'Hapus realisasi belanja');
+        return jsonResponse_(true, true);
+
+      case 'importFaRealisasi':
+        requireRoles(['Admin', 'Pelaksana Keuangan']);
+        var faRlsTahun = Math.round(Number(payload.tahun || new Date().getFullYear()));
+        var faRlsBulanRaw = Math.round(Number(payload.bulan || 0));
+        if (!faRlsTahun || faRlsTahun < 2000 || faRlsBulanRaw < 1 || faRlsBulanRaw > 12) {
+          return jsonResponse_(false, 'Tahun dan bulan periode realisasi FA Detail wajib valid (1-12).');
+        }
+        var faRlsBulan = faRlsBulanRaw;
+        var faRlsTw = Math.ceil(faRlsBulan / 3);
+        var faRlsRawItems = Array.isArray(payload.items) ? payload.items : [];
+        var faRlsValidItems = [];
+        for (var fri = 0; fri < faRlsRawItems.length; fri++) {
+          var frItem = faRlsRawItems[fri] || {};
+          var frNom = Math.round(Number(frItem.nominalRealisasi) || 0);
+          var frAkun = String(frItem.akunBelanja || '').trim();
+          if (frNom > 0 && frAkun) {
+            faRlsValidItems.push({
+              rencanaId: String(frItem.rencanaId || '').trim(),
+              unitId: String(frItem.unitId || 'UNIT-UMUM').trim() || 'UNIT-UMUM',
+              akunBelanja: frAkun,
+              jenisBelanja: String(frItem.jenisBelanja || '').trim(),
+              uraian: String(frItem.uraian || '').trim(),
+              nominalRealisasi: frNom,
+              keterangan: String(frItem.keterangan || '').trim()
+            });
+          }
+        }
+        if (faRlsValidItems.length === 0) {
+          return jsonResponse_(false, 'Tidak ada baris realisasi FA Detail bernilai lebih dari Rp 0 yang dipilih.');
+        }
+        var existingRlsRows = readTable_('DB_SUPPORT', 'RealisasiBelanja');
+        var faRemovedIds = [];
+        for (var eri = 0; eri < existingRlsRows.length; eri++) {
+          var erRow = existingRlsRows[eri];
+          var isFaRow = (
+            erRow.sourceType === 'fa-detail-16' ||
+            String(erRow.batchId || '').indexOf('RLS-FA-') === 0 ||
+            String(erRow.realisasiId || '').indexOf('RLS-FA-') === 0
+          );
+          var erBlnNum = Number(erRow.bulan);
+          var erTwNum = Number(erRow.triwulan);
+          var erResolvedBln = (!isNaN(erBlnNum) && erBlnNum >= 1 && erBlnNum <= 12)
+            ? Math.round(erBlnNum)
+            : ((erTwNum >= 1 && erTwNum <= 4) ? (erTwNum - 1) * 3 + 1 : 1);
+          if (isFaRow && Number(erRow.tahun) === faRlsTahun && erResolvedBln === faRlsBulan && erRow.realisasiId) {
+            faRemovedIds.push(String(erRow.realisasiId));
+          }
+        }
+        if (faRemovedIds.length > 0) {
+          deleteRecordsByIds_('DB_SUPPORT', 'RealisasiBelanja', 'realisasiId', faRemovedIds);
+        }
+        var faRlsNow = new Date().toISOString();
+        var faRlsTs = Date.now();
+        var faRlsBatchId = 'RLS-FA-' + faRlsTs;
+        var faRlsCreated = [];
+        var faRlsTotal = 0;
+        for (var fci = 0; fci < faRlsValidItems.length; fci++) {
+          var fcItem = faRlsValidItems[fci];
+          var fcJenis = fcItem.jenisBelanja || (/^5[123]/.test(fcItem.akunBelanja) ? fcItem.akunBelanja.slice(0, 2) : '52');
+          faRlsTotal += fcItem.nominalRealisasi;
+          faRlsCreated.push({
+            realisasiId: faRlsBatchId + '-' + fci,
+            rencanaId: fcItem.rencanaId,
+            tahun: faRlsTahun,
+            triwulan: faRlsTw,
+            bulan: faRlsBulan,
+            unitId: fcItem.unitId,
+            jenisBelanja: fcJenis,
+            akunBelanja: fcItem.akunBelanja,
+            uraian: fcItem.uraian,
+            nominalRealisasi: fcItem.nominalRealisasi,
+            keterangan: fcItem.keterangan,
+            batchId: faRlsBatchId,
+            sourceType: 'fa-detail-16',
+            createdBy: actor.userId,
+            createdAt: faRlsNow
+          });
+        }
+        appendRecordsBatch_('DB_SUPPORT', 'RealisasiBelanja', faRlsCreated);
+        recordAudit_(
+          actor.userId,
+          actor.nama,
+          'RealisasiBelanja',
+          'IMPORT_FA_REALISASI',
+          faRlsBatchId,
+          'Impor FA Detail Realisasi TA ' + faRlsTahun + ' Bulan ' + faRlsBulan + ': ' + faRlsCreated.length + ' akun (Rp ' + faRlsTotal + '), ganti ' + faRemovedIds.length + ' data batch sebelumnya'
+        );
+        return jsonResponse_(true, {
+          tahun: faRlsTahun,
+          bulan: faRlsBulan,
+          triwulan: faRlsTw,
+          batchId: faRlsBatchId,
+          insertedCount: faRlsCreated.length,
+          replacedCount: faRemovedIds.length,
+          removedIds: faRemovedIds,
+          totalNominal: faRlsTotal,
+          createdRealisasi: faRlsCreated
+        });
 
       case 'saveRevisiBelanja':
         requireRoles(['Admin', 'Pelaksana Keuangan']);

@@ -584,6 +584,39 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             lastSyncedAt: nowIso,
           };
         }
+        case 'importFaRealisasi': {
+          const resObj =
+            result && typeof result === 'object'
+              ? (result as {
+                  tahun?: number;
+                  bulan?: number;
+                  removedIds?: string[];
+                  createdRealisasi?: PintuDatabaseSnapshot['realisasiBelanja'];
+                })
+              : null;
+          if (!resObj) return prev;
+          const removedSet = new Set(Array.isArray(resObj.removedIds) ? resObj.removedIds.map(String) : []);
+          const targetTahun = Number(resObj.tahun || payload.tahun || 0);
+          const targetBulan = Number(resObj.bulan || payload.bulan || 0);
+          const remaining = prev.realisasiBelanja.filter((r) => {
+            if (removedSet.has(r.realisasiId)) return false;
+            const isFa =
+              r.sourceType === 'fa-detail-16' ||
+              String(r.batchId || '').startsWith('RLS-FA-') ||
+              String(r.realisasiId || '').startsWith('RLS-FA-');
+            const rBulan = Number(r.bulan) || ((Number(r.triwulan) || 1) - 1) * 3 + 1;
+            if (isFa && targetTahun && targetBulan && Number(r.tahun) === targetTahun && rBulan === targetBulan) {
+              return false;
+            }
+            return true;
+          });
+          const createdList = Array.isArray(resObj.createdRealisasi) ? resObj.createdRealisasi : [];
+          return {
+            ...prev,
+            realisasiBelanja: [...createdList, ...remaining],
+            lastSyncedAt: nowIso,
+          };
+        }
         case 'saveRevisiBelanja': {
           if (!result || typeof result !== 'object') return prev;
           const item = result as NonNullable<PintuDatabaseSnapshot['revisiBelanja']>[number];

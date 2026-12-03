@@ -20,6 +20,8 @@ import type {
   RealisasiBelanja,
   RencanaBelanja,
   RevisiBelanja,
+  SipLaptopRecord,
+  SipLaptopStatus,
   UserAccount,
   UserRole,
 } from '../src/types/pintu.ts';
@@ -188,6 +190,9 @@ export class PintuEngine {
           }
           if (!Array.isArray(parsed.snapshot.dataPegawai)) {
             parsed.snapshot.dataPegawai = [];
+          }
+          if (!Array.isArray(parsed.snapshot.sipLaptop)) {
+            parsed.snapshot.sipLaptop = [];
           }
           if (envAdminPass.length >= 6) {
             const adminUser =
@@ -423,6 +428,7 @@ export class PintuEngine {
             drivers: [],
             peminjaman: [],
             pemeliharaanKendaraan: [],
+            sipLaptop: [],
             atkMaster: [],
             permintaanAtk: [],
             rencanaBelanja: [],
@@ -454,6 +460,7 @@ export class PintuEngine {
           drivers: structuredClone(snap.drivers),
           peminjaman: structuredClone(snap.peminjaman),
           pemeliharaanKendaraan: isTurt ? structuredClone(snap.pemeliharaanKendaraan) : [],
+          sipLaptop: structuredClone(snap.sipLaptop || []),
           atkMaster: structuredClone(snap.atkMaster),
           permintaanAtk: structuredClone(snap.permintaanAtk),
           rencanaBelanja: structuredClone(snap.rencanaBelanja),
@@ -509,6 +516,7 @@ export class PintuEngine {
             }));
           snap.peminjaman = [];
           snap.pemeliharaanKendaraan = [];
+          snap.sipLaptop = [];
           snap.atkMaster = [];
           snap.permintaanAtk = [];
           snap.rencanaBelanja = [];
@@ -1178,6 +1186,19 @@ export class PintuEngine {
         }
 
         const asetId = String(payload.asetId);
+        if (payload.jenisAset === 'Peralatan') {
+          const sipConflict = (this.state.snapshot.sipLaptop || []).find((s) => {
+            if (s.alatId !== asetId || s.status !== 'Aktif') return false;
+            const sipStart = s.tanggalMulai || '1900-01-01';
+            const sipEnd = s.tanggalBerakhir || '9999-12-31';
+            return tanggalMulai <= sipEnd && tanggalSelesai >= sipStart;
+          });
+          if (sipConflict) {
+            throw new Error(
+              `${String(payload.namaAset)} sedang dipinjam melalui SIP Laptop aktif oleh ${sipConflict.namaPeminjam}${sipConflict.nomorSip ? ` (${sipConflict.nomorSip})` : ''}.`,
+            );
+          }
+        }
         for (const tgl of dates) {
           for (const ln of this.state.snapshot.peminjaman) {
             if (ln.asetId !== asetId) continue;
@@ -1254,16 +1275,7 @@ export class PintuEngine {
             veh.status = hasActiveVeh ? 'Digunakan' : 'Tersedia';
           }
         } else if (loan.jenisAset === 'Peralatan' && loan.asetId) {
-          const eq = this.state.snapshot.peralatan.find((a) => a.alatId === loan.asetId);
-          if (eq) {
-            const hasActiveEq = this.state.snapshot.peminjaman.some(
-              (ln) =>
-                ln.jenisAset === 'Peralatan' &&
-                ln.asetId === loan.asetId &&
-                (ln.status === 'Disetujui' || ln.status === 'Digunakan'),
-            );
-            eq.status = hasActiveEq ? 'Dipinjam' : 'Tersedia';
-          }
+          this.syncEquipmentStatus(loan.asetId);
         }
         if (loan.driverId) {
           const drv = this.state.snapshot.drivers.find((d) => d.driverId === loan.driverId);
@@ -1371,6 +1383,228 @@ export class PintuEngine {
           'DELETE',
           maintenanceId,
           `Hapus catatan ${removed.jenisKegiatan} ${removed.namaKendaraan}`,
+        );
+        this.persist();
+        return true;
+      }
+
+      case 'saveSipLaptop': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana TURT']);
+        if (!Array.isArray(this.state.snapshot.sipLaptop)) {
+          this.state.snapshot.sipLaptop = [];
+        }
+        const editId = payload.sipId ? String(payload.sipId).trim() : '';
+        const existing = editId
+          ? this.state.snapshot.sipLaptop.find((s) => s.sipId === editId)
+          : undefined;
+        if (editId && !existing) {
+          throw new Error('Data Riwayat SIP Laptop tidak ditemukan.');
+        }
+
+        const rawAlatId = String(payload.alatId || '').trim();
+        const masterLaptop = rawAlatId
+          ? this.state.snapshot.peralatan.find((p) => p.alatId === rawAlatId)
+          : undefined;
+        const namaLaptop = (masterLaptop?.namaAlat || String(payload.namaLaptop || '')).trim();
+        if (!namaLaptop) {
+          throw new Error('Pilih atau masukkan nama perangkat laptop terlebih dahulu.');
+        }
+        const kodeAset = (masterLaptop?.kode || String(payload.kodeAset || '')).trim() || undefined;
+        const alatId = masterLaptop ? masterLaptop.alatId : rawAlatId || `MANUAL-${Date.now()}`;
+
+        const namaPeminjam = String(payload.namaPeminjam || '').trim();
+        if (!namaPeminjam) {
+          throw new Error('Nama pegawai pemegang laptop wajib diisi.');
+        }
+
+        const tanggalMulai = String(payload.tanggalMulai || '').trim();
+        if (!tanggalMulai) {
+          throw new Error('Tanggal mulai berlaku SIP laptop wajib diisi.');
+        }
+        const tanggalBerakhir = String(payload.tanggalBerakhir || '').trim() || undefined;
+        if (tanggalBerakhir && tanggalBerakhir < tanggalMulai) {
+          throw new Error('Tanggal berakhir SIP tidak boleh lebih awal dari tanggal mulai.');
+        }
+
+        const rawStatus = String(payload.status || 'Aktif').trim();
+        const status: SipLaptopStatus =
+          rawStatus === 'Dikembalikan' || rawStatus === 'Berakhir' ? rawStatus : 'Aktif';
+        const tanggalKembaliInput = String(payload.tanggalKembali || '').trim();
+        const tanggalKembali =
+          status === 'Dikembalikan'
+            ? tanggalKembaliInput || new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10)
+            : tanggalKembaliInput || undefined;
+
+        if (status === 'Aktif' && masterLaptop) {
+          const checkEnd = tanggalBerakhir || '9999-12-31';
+          const sipClash = this.state.snapshot.sipLaptop.find((s) => {
+            if (s.sipId === editId || s.status !== 'Aktif' || s.alatId !== masterLaptop.alatId) return false;
+            const sStart = s.tanggalMulai || '1900-01-01';
+            const sEnd = s.tanggalBerakhir || '9999-12-31';
+            return tanggalMulai <= sEnd && checkEnd >= sStart;
+          });
+          if (sipClash) {
+            throw new Error(
+              `Laptop "${masterLaptop.namaAlat}" sedang memiliki SIP aktif atas nama ${sipClash.namaPeminjam}.`,
+            );
+          }
+
+          const loanClash = this.state.snapshot.peminjaman.find((ln) => {
+            if (ln.jenisAset !== 'Peralatan' || ln.asetId !== masterLaptop.alatId) return false;
+            if (!['Disetujui', 'Digunakan'].includes(ln.status)) return false;
+            return tanggalMulai <= ln.tanggalSelesai && checkEnd >= ln.tanggalMulai;
+          });
+          if (loanClash) {
+            throw new Error(
+              `Laptop "${masterLaptop.namaAlat}" sedang dipinjam aktif oleh ${loanClash.namaPemohon} (${loanClash.tanggalMulai}).`,
+            );
+          }
+        }
+
+        const keperluan = String(payload.keperluan || '').trim() || 'Penggunaan laptop dinas jangka panjang';
+        const nowIso = new Date().toISOString();
+        const prevAlatId = existing?.alatId;
+
+        const nextDocDataUrl =
+          payload.docDataUrlSip !== undefined
+            ? String(payload.docDataUrlSip || '').trim() || undefined
+            : existing?.docDataUrlSip;
+        const nextDocName =
+          payload.namaDokumenSip !== undefined
+            ? String(payload.namaDokumenSip || '').trim() || undefined
+            : existing?.namaDokumenSip;
+
+        let saved: SipLaptopRecord;
+        if (existing) {
+          Object.assign(existing, {
+            alatId,
+            kodeAset,
+            namaLaptop,
+            spesifikasiAtauSn: String(payload.spesifikasiAtauSn || '').trim() || undefined,
+            peminjamId: String(payload.peminjamId || existing.peminjamId || '').trim(),
+            namaPeminjam,
+            nipPeminjam: String(payload.nipPeminjam || '-').trim() || '-',
+            jabatanPeminjam: String(payload.jabatanPeminjam || '').trim() || undefined,
+            unitId: String(payload.unitId || existing.unitId || 'UNIT-UMUM').trim(),
+            nomorSip: String(payload.nomorSip || '').trim() || undefined,
+            tanggalMulai,
+            tanggalBerakhir,
+            tanggalKembali,
+            keperluan,
+            kondisiPinjam: payload.kondisiPinjam === 'Perbaikan' ? 'Perbaikan' : 'Baik',
+            kondisiKembali: String(payload.kondisiKembali || '').trim() || undefined,
+            status,
+            namaDokumenSip: nextDocName,
+            docDataUrlSip: nextDocDataUrl,
+            catatan: String(payload.catatan || '').trim() || undefined,
+            updatedAt: nowIso,
+          });
+          saved = existing;
+          this.addAudit(
+            user,
+            'SipLaptop',
+            'UPDATE',
+            existing.sipId,
+            `Ubah SIP Laptop ${namaLaptop} (${namaPeminjam}) [${status}]`,
+          );
+        } else {
+          saved = {
+            sipId: `SIP-LTP-${Date.now()}`,
+            alatId,
+            kodeAset,
+            namaLaptop,
+            spesifikasiAtauSn: String(payload.spesifikasiAtauSn || '').trim() || undefined,
+            peminjamId: String(payload.peminjamId || '').trim() || `PGW-MAN-${Date.now()}`,
+            namaPeminjam,
+            nipPeminjam: String(payload.nipPeminjam || '-').trim() || '-',
+            jabatanPeminjam: String(payload.jabatanPeminjam || '').trim() || undefined,
+            unitId: String(payload.unitId || 'UNIT-UMUM').trim(),
+            nomorSip: String(payload.nomorSip || '').trim() || undefined,
+            tanggalMulai,
+            tanggalBerakhir,
+            tanggalKembali,
+            keperluan,
+            kondisiPinjam: payload.kondisiPinjam === 'Perbaikan' ? 'Perbaikan' : 'Baik',
+            kondisiKembali: String(payload.kondisiKembali || '').trim() || undefined,
+            status,
+            namaDokumenSip: nextDocName,
+            docDataUrlSip: nextDocDataUrl,
+            catatan: String(payload.catatan || '').trim() || undefined,
+            dicatatOleh: user.nama,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+          this.state.snapshot.sipLaptop.unshift(saved);
+          this.addAudit(
+            user,
+            'SipLaptop',
+            'CREATE',
+            saved.sipId,
+            `Rekam SIP Laptop ${namaLaptop} -> ${namaPeminjam}`,
+          );
+        }
+
+        if (prevAlatId && prevAlatId !== alatId) {
+          this.syncEquipmentStatus(prevAlatId);
+        }
+        this.syncEquipmentStatus(alatId);
+        this.persist();
+        return saved;
+      }
+
+      case 'returnSipLaptop': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana TURT']);
+        const sipId = String(payload.sipId || '').trim();
+        const rec = (this.state.snapshot.sipLaptop || []).find((s) => s.sipId === sipId);
+        if (!rec) throw new Error('Data Riwayat SIP Laptop tidak ditemukan.');
+
+        const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const tanggalKembali = String(payload.tanggalKembali || todayWib).trim();
+        if (tanggalKembali < rec.tanggalMulai) {
+          throw new Error('Tanggal pengembalian tidak boleh lebih awal dari tanggal mulai SIP.');
+        }
+
+        const kondisiKembali = String(payload.kondisiKembali || 'Baik').trim();
+        const catatanTambahan = String(payload.catatan || '').trim();
+
+        rec.status = 'Dikembalikan';
+        rec.tanggalKembali = tanggalKembali;
+        rec.kondisiKembali = kondisiKembali;
+        if (catatanTambahan) {
+          rec.catatan = rec.catatan ? `${rec.catatan} · Kembali: ${catatanTambahan}` : catatanTambahan;
+        }
+        rec.updatedAt = new Date().toISOString();
+
+        const eq = this.state.snapshot.peralatan.find((a) => a.alatId === rec.alatId);
+        if (eq && kondisiKembali === 'Perbaikan') {
+          eq.kondisi = 'Perbaikan';
+        }
+        this.syncEquipmentStatus(rec.alatId);
+        this.addAudit(
+          user,
+          'SipLaptop',
+          'RETURN',
+          rec.sipId,
+          `Pengembalian SIP Laptop ${rec.namaLaptop} dari ${rec.namaPeminjam} (${kondisiKembali})`,
+        );
+        this.persist();
+        return rec;
+      }
+
+      case 'deleteSipLaptop': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana TURT']);
+        const sipId = String(payload.sipId || '').trim();
+        const list = this.state.snapshot.sipLaptop || [];
+        const idx = list.findIndex((s) => s.sipId === sipId);
+        if (idx === -1) throw new Error('Data Riwayat SIP Laptop tidak ditemukan.');
+        const [removed] = list.splice(idx, 1);
+        this.syncEquipmentStatus(removed.alatId);
+        this.addAudit(
+          user,
+          'SipLaptop',
+          'DELETE',
+          sipId,
+          `Hapus riwayat SIP Laptop ${removed.namaLaptop} (${removed.namaPeminjam})`,
         );
         this.persist();
         return true;
@@ -3268,9 +3502,18 @@ export class PintuEngine {
       }
 
       case 'getPrivateFile': {
-        this.requireRoles(actor, ['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM', 'Pelaksana TURT', 'Approver']);
         const fileId = String(payload.fileId || '').trim();
         if (!fileId) throw new Error('Parameter fileId wajib diisi.');
+        const sipOwnerMatch = actor
+          ? (this.state.snapshot.sipLaptop || []).some(
+              (s) =>
+                (s.sipId === fileId || s.docDriveIdSip === fileId) &&
+                (s.peminjamId === actor.userId || (actor.nip && actor.nip !== '-' && s.nipPeminjam === actor.nip)),
+            )
+          : false;
+        if (!sipOwnerMatch) {
+          this.requireRoles(actor, ['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM', 'Pelaksana TURT', 'Approver']);
+        }
         const fromAbs = this.state.snapshot.ketidakhadiran.find((k) => k.absenId === fileId && k.docDataUrl);
         if (fromAbs?.docDataUrl) {
           return { fileName: fromAbs.namaDokumen || `${fileId}.pdf`, mimeType: 'application/octet-stream', dataUrl: fromAbs.docDataUrl };
@@ -3287,12 +3530,38 @@ export class PintuEngine {
         if (fromHun?.docDataUrlSip) {
           return { fileName: fromHun.namaDokumenSip || `SIP_${fileId}.pdf`, mimeType: 'application/octet-stream', dataUrl: fromHun.docDataUrlSip };
         }
+        const fromSipLaptop = (this.state.snapshot.sipLaptop || []).find(
+          (s) => (s.sipId === fileId || s.docDriveIdSip === fileId) && s.docDataUrlSip,
+        );
+        if (fromSipLaptop?.docDataUrlSip) {
+          return {
+            fileName: fromSipLaptop.namaDokumenSip || `SIP_Laptop_${fileId}.pdf`,
+            mimeType: 'application/octet-stream',
+            dataUrl: fromSipLaptop.docDataUrlSip,
+          };
+        }
         throw new Error('Berkas privat hanya tersedia saat terhubung ke Google Drive GAS.');
       }
 
       default:
         throw new Error(`Aksi tidak dikenali: ${action}`);
     }
+  }
+
+  private syncEquipmentStatus(alatId: string): void {
+    if (!alatId) return;
+    const eq = this.state.snapshot.peralatan.find((a) => a.alatId === alatId);
+    if (!eq) return;
+    const hasActiveLoan = this.state.snapshot.peminjaman.some(
+      (ln) =>
+        ln.jenisAset === 'Peralatan' &&
+        ln.asetId === alatId &&
+        (ln.status === 'Disetujui' || ln.status === 'Digunakan'),
+    );
+    const hasActiveSip = (this.state.snapshot.sipLaptop || []).some(
+      (s) => s.alatId === alatId && s.status === 'Aktif',
+    );
+    eq.status = hasActiveLoan || hasActiveSip ? 'Dipinjam' : 'Tersedia';
   }
 
   private sanitizeAvatarUrlInput(raw: unknown): string {

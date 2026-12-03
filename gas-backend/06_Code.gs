@@ -330,12 +330,7 @@ function doPost(e) {
           } catch (eVeh) {}
         } else if (loanUpd.jenisAset === 'Peralatan' && loanUpd.asetId) {
           try {
-            var hasActiveEq = allLoansAfter.some(function (ln) {
-              return ln.jenisAset === 'Peralatan' &&
-                String(ln.asetId) === String(loanUpd.asetId) &&
-                (ln.status === 'Disetujui' || ln.status === 'Digunakan');
-            });
-            updateRecordById_('DB_CORE', 'Peralatan', 'alatId', loanUpd.asetId, { status: hasActiveEq ? 'Dipinjam' : 'Tersedia' });
+            syncGasEquipmentStatus_(loanUpd.asetId);
           } catch (eEq) {}
         }
 
@@ -415,6 +410,170 @@ function doPost(e) {
         requireRoles(['Admin', 'Pelaksana TURT']);
         deleteRecordById_('DB_OPERATIONAL', 'PemeliharaanKendaraan', 'maintenanceId', payload.maintenanceId);
         recordAudit_(actor.userId, actor.nama, 'PemeliharaanKendaraan', 'DELETE', payload.maintenanceId, 'Hapus catatan pemeliharaan/BBM');
+        return jsonResponse_(true, true);
+
+      case 'saveSipLaptop':
+        requireRoles(['Admin', 'Pelaksana TURT']);
+        var sipAlatIdRaw = String(payload.alatId || '').trim();
+        var allPeralatan = readTable_('DB_CORE', 'Peralatan');
+        var chosenEq = null;
+        for (var eqi = 0; eqi < allPeralatan.length; eqi++) {
+          if (String(allPeralatan[eqi].alatId) === sipAlatIdRaw) {
+            chosenEq = allPeralatan[eqi];
+            break;
+          }
+        }
+        var sipNamaLaptop = String((chosenEq ? chosenEq.namaAlat : '') || payload.namaLaptop || '').trim();
+        if (!sipNamaLaptop) throw new Error('Pilih atau masukkan nama perangkat laptop terlebih dahulu.');
+        var sipKodeAset = String((chosenEq ? chosenEq.kode : '') || payload.kodeAset || '').trim();
+        var sipAlatId = chosenEq ? chosenEq.alatId : (sipAlatIdRaw || ('MANUAL-' + Date.now()));
+        var sipNamaPeminjam = String(payload.namaPeminjam || '').trim();
+        if (!sipNamaPeminjam) throw new Error('Nama pegawai pemegang laptop wajib diisi.');
+        var sipTglMulai = String(payload.tanggalMulai || '').trim();
+        if (!sipTglMulai) throw new Error('Tanggal mulai berlaku SIP laptop wajib diisi.');
+        var sipTglBerakhir = String(payload.tanggalBerakhir || '').trim();
+        if (sipTglBerakhir && sipTglBerakhir < sipTglMulai) {
+          throw new Error('Tanggal berakhir SIP tidak boleh lebih awal dari tanggal mulai.');
+        }
+        var sipStatus = (payload.status === 'Dikembalikan' || payload.status === 'Berakhir') ? payload.status : 'Aktif';
+        var sipWibToday = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        var sipTglKembali = sipStatus === 'Dikembalikan' ? (String(payload.tanggalKembali || '').trim() || sipWibToday) : String(payload.tanggalKembali || '').trim();
+        var sipEditId = String(payload.sipId || '').trim();
+        var existingSips = readTable_('DB_OPERATIONAL', 'SipLaptop');
+        var existingSipRow = null;
+        if (sipEditId) {
+          for (var esi = 0; esi < existingSips.length; esi++) {
+            if (String(existingSips[esi].sipId) === sipEditId) {
+              existingSipRow = existingSips[esi];
+              break;
+            }
+          }
+          if (!existingSipRow) throw new Error('Data Riwayat SIP Laptop tidak ditemukan.');
+        }
+
+        if (sipStatus === 'Aktif' && chosenEq) {
+          var sipCheckEnd = sipTglBerakhir || '9999-12-31';
+          for (var sci = 0; sci < existingSips.length; sci++) {
+            var otherSip = existingSips[sci];
+            if (String(otherSip.sipId) === sipEditId || otherSip.status !== 'Aktif' || String(otherSip.alatId) !== String(chosenEq.alatId)) continue;
+            var oStart = otherSip.tanggalMulai || '1900-01-01';
+            var oEnd = otherSip.tanggalBerakhir || '9999-12-31';
+            if (sipTglMulai <= oEnd && sipCheckEnd >= oStart) {
+              throw new Error('Laptop "' + chosenEq.namaAlat + '" sedang memiliki SIP aktif atas nama ' + otherSip.namaPeminjam + '.');
+            }
+          }
+          var eqLoans = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
+          for (var eli = 0; eli < eqLoans.length; eli++) {
+            var eln = eqLoans[eli];
+            if (eln.jenisAset !== 'Peralatan' || String(eln.asetId) !== String(chosenEq.alatId)) continue;
+            if (eln.status !== 'Disetujui' && eln.status !== 'Digunakan') continue;
+            if (sipTglMulai <= eln.tanggalSelesai && sipCheckEnd >= eln.tanggalMulai) {
+              throw new Error('Laptop "' + chosenEq.namaAlat + '" sedang dipinjam aktif oleh ' + eln.namaPemohon + ' (' + eln.tanggalMulai + ').');
+            }
+          }
+        }
+
+        var rawSipLaptopDoc = payload.docBase64Sip || payload.docDataUrlSip || '';
+        var sipLaptopDocDriveId = rawSipLaptopDoc
+          ? savePrivateDriveFile_(rawSipLaptopDoc, payload.namaDokumenSip || ('sip_laptop_' + Date.now() + '.pdf'), 'DokumenSIPLaptop')
+          : (payload.docDataUrlSip === '' ? '' : (existingSipRow ? (existingSipRow.docDriveIdSip || '') : ''));
+        var sipLaptopDocName = payload.namaDokumenSip !== undefined
+          ? String(payload.namaDokumenSip || '').trim()
+          : (existingSipRow ? (existingSipRow.namaDokumenSip || '') : '');
+        var sipNowIso = new Date().toISOString();
+        var sipPrevAlatId = existingSipRow ? String(existingSipRow.alatId || '') : '';
+        var sipSaved;
+
+        var sipFields = {
+          alatId: sipAlatId,
+          kodeAset: sipKodeAset,
+          namaLaptop: sipNamaLaptop,
+          spesifikasiAtauSn: String(payload.spesifikasiAtauSn || '').trim(),
+          peminjamId: String(payload.peminjamId || (existingSipRow ? existingSipRow.peminjamId : '') || ('PGW-MAN-' + Date.now())).trim(),
+          namaPeminjam: sipNamaPeminjam,
+          nipPeminjam: String(payload.nipPeminjam || '-').trim() || '-',
+          jabatanPeminjam: String(payload.jabatanPeminjam || '').trim(),
+          unitId: String(payload.unitId || (existingSipRow ? existingSipRow.unitId : '') || 'UNIT-UMUM').trim(),
+          nomorSip: String(payload.nomorSip || '').trim(),
+          tanggalMulai: sipTglMulai,
+          tanggalBerakhir: sipTglBerakhir,
+          tanggalKembali: sipTglKembali,
+          keperluan: String(payload.keperluan || '').trim() || 'Penggunaan laptop dinas jangka panjang',
+          kondisiPinjam: payload.kondisiPinjam === 'Perbaikan' ? 'Perbaikan' : 'Baik',
+          kondisiKembali: String(payload.kondisiKembali || '').trim(),
+          status: sipStatus,
+          namaDokumenSip: sipLaptopDocName,
+          docDriveIdSip: sipLaptopDocDriveId,
+          catatan: String(payload.catatan || '').trim(),
+          updatedAt: sipNowIso
+        };
+
+        if (sipEditId) {
+          sipSaved = updateRecordById_('DB_OPERATIONAL', 'SipLaptop', 'sipId', sipEditId, sipFields);
+          recordAudit_(actor.userId, actor.nama, 'SipLaptop', 'UPDATE', sipEditId, 'Ubah SIP Laptop ' + sipNamaLaptop + ' (' + sipNamaPeminjam + ')');
+        } else {
+          sipSaved = appendRecord_('DB_OPERATIONAL', 'SipLaptop', Object.assign({
+            sipId: 'SIP-LTP-' + Date.now(),
+            dicatatOleh: actor.nama,
+            createdAt: sipNowIso
+          }, sipFields));
+          recordAudit_(actor.userId, actor.nama, 'SipLaptop', 'CREATE', sipSaved.sipId, 'Rekam SIP Laptop ' + sipNamaLaptop + ' -> ' + sipNamaPeminjam);
+        }
+        if (sipPrevAlatId && sipPrevAlatId !== sipAlatId) {
+          try { syncGasEquipmentStatus_(sipPrevAlatId); } catch (ePrevEq) {}
+        }
+        try { syncGasEquipmentStatus_(sipAlatId); } catch (eCurEq) {}
+        return jsonResponse_(true, sipSaved);
+
+      case 'returnSipLaptop':
+        requireRoles(['Admin', 'Pelaksana TURT']);
+        var retSipId = String(payload.sipId || '').trim();
+        var retList = readTable_('DB_OPERATIONAL', 'SipLaptop');
+        var retTarget = null;
+        for (var rsi = 0; rsi < retList.length; rsi++) {
+          if (String(retList[rsi].sipId) === retSipId) { retTarget = retList[rsi]; break; }
+        }
+        if (!retTarget) throw new Error('Data Riwayat SIP Laptop tidak ditemukan.');
+        var retWibToday = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        var retTglKembali = String(payload.tanggalKembali || retWibToday).trim();
+        if (retTglKembali < retTarget.tanggalMulai) {
+          throw new Error('Tanggal pengembalian tidak boleh lebih awal dari tanggal mulai SIP.');
+        }
+        var retKondisi = String(payload.kondisiKembali || 'Baik').trim();
+        var retCat = String(payload.catatan || '').trim();
+        var retCombinedNote = retCat ? (retTarget.catatan ? (retTarget.catatan + ' · Kembali: ' + retCat) : retCat) : (retTarget.catatan || '');
+        var retSaved = updateRecordById_('DB_OPERATIONAL', 'SipLaptop', 'sipId', retSipId, {
+          status: 'Dikembalikan',
+          tanggalKembali: retTglKembali,
+          kondisiKembali: retKondisi,
+          catatan: retCombinedNote,
+          updatedAt: new Date().toISOString()
+        });
+        if (retKondisi === 'Perbaikan' && retTarget.alatId) {
+          try { updateRecordById_('DB_CORE', 'Peralatan', 'alatId', retTarget.alatId, { kondisi: 'Perbaikan' }); } catch (eKnd) {}
+        }
+        if (retTarget.alatId) {
+          try { syncGasEquipmentStatus_(retTarget.alatId); } catch (eRetEq) {}
+        }
+        recordAudit_(actor.userId, actor.nama, 'SipLaptop', 'RETURN', retSipId, 'Pengembalian SIP Laptop ' + retTarget.namaLaptop + ' (' + retKondisi + ')');
+        return jsonResponse_(true, retSaved);
+
+      case 'deleteSipLaptop':
+        requireRoles(['Admin', 'Pelaksana TURT']);
+        var delSipId = String(payload.sipId || '').trim();
+        var delSipRows = readTable_('DB_OPERATIONAL', 'SipLaptop');
+        var delSipAlatId = '';
+        for (var dsi = 0; dsi < delSipRows.length; dsi++) {
+          if (String(delSipRows[dsi].sipId) === delSipId) {
+            delSipAlatId = String(delSipRows[dsi].alatId || '');
+            break;
+          }
+        }
+        deleteRecordById_('DB_OPERATIONAL', 'SipLaptop', 'sipId', delSipId);
+        if (delSipAlatId) {
+          try { syncGasEquipmentStatus_(delSipAlatId); } catch (eDelEq) {}
+        }
+        recordAudit_(actor.userId, actor.nama, 'SipLaptop', 'DELETE', delSipId, 'Hapus riwayat SIP Laptop');
         return jsonResponse_(true, true);
 
       case 'createAtkRequest':
@@ -1917,7 +2076,22 @@ function doPost(e) {
           throw new Error('Parameter fileId wajib diisi.');
         }
         var isOwnAvatarFile = String(actor._rawAvatarUrl || actor.avatarUrl || '') === ('drive:' + reqFileId);
+        var isOwnSipFile = false;
         if (!isOwnAvatarFile) {
+          try {
+            var sipFilesList = readTable_('DB_OPERATIONAL', 'SipLaptop');
+            for (var sfi = 0; sfi < sipFilesList.length; sfi++) {
+              var srow = sipFilesList[sfi];
+              if (String(srow.docDriveIdSip || '') === reqFileId || String(srow.sipId || '') === reqFileId) {
+                if (String(srow.peminjamId || '') === String(actor.userId) || (actor.nip && actor.nip !== '-' && String(srow.nipPeminjam || '') === String(actor.nip))) {
+                  isOwnSipFile = true;
+                  break;
+                }
+              }
+            }
+          } catch (eSipFile) {}
+        }
+        if (!isOwnAvatarFile && !isOwnSipFile) {
           requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM', 'Pelaksana TURT', 'Approver']);
         }
         return jsonResponse_(true, readPrivateDriveFile_(reqFileId));
@@ -1928,6 +2102,24 @@ function doPost(e) {
   } catch (err) {
     return jsonResponse_(false, err.message || err);
   }
+}
+
+function syncGasEquipmentStatus_(alatId) {
+  if (!alatId) return;
+  var eqRows = readTable_('DB_CORE', 'Peralatan');
+  var eqExists = eqRows.some(function (eq) { return String(eq.alatId) === String(alatId); });
+  if (!eqExists) return;
+  var allLoansAfter = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
+  var hasActiveEq = allLoansAfter.some(function (ln) {
+    return ln.jenisAset === 'Peralatan' &&
+      String(ln.asetId) === String(alatId) &&
+      (ln.status === 'Disetujui' || ln.status === 'Digunakan');
+  });
+  var allSips = readTable_('DB_OPERATIONAL', 'SipLaptop');
+  var hasActiveSip = allSips.some(function (sp) {
+    return String(sp.alatId) === String(alatId) && sp.status === 'Aktif';
+  });
+  updateRecordById_('DB_CORE', 'Peralatan', 'alatId', alatId, { status: (hasActiveEq || hasActiveSip) ? 'Dipinjam' : 'Tersedia' });
 }
 
 function executeSwitchRoleFallback_(userId, selectedRole) {

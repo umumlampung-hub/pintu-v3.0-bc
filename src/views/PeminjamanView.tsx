@@ -2,18 +2,35 @@ import React, { useMemo, useState } from 'react';
 import {
   Car,
   CheckCircle2,
+  ClipboardCheck,
+  ClipboardPlus,
+  Download,
   Edit3,
+  Eye,
+  FileText,
   Fuel,
   Laptop,
   MessageCircle,
   Plus,
+  RotateCcw,
+  Search,
   Trash2,
+  Upload,
+  UserCheck,
   Users,
 } from 'lucide-react';
 import { FormAssetAvailabilityStrip, RealTimeAvailabilityWidget } from '../components/AvailabilityWidget';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { usePintu } from '../context/PintuContext';
-import type { Kendaraan, PemeliharaanJenis, PemeliharaanKendaraanBbm, PeminjamanAset } from '../types/pintu';
+import { callPintuApi } from '../services/pintuApi';
+import type {
+  Kendaraan,
+  PemeliharaanJenis,
+  PemeliharaanKendaraanBbm,
+  PeminjamanAset,
+  SipLaptopRecord,
+  SipLaptopStatus,
+} from '../types/pintu';
 import {
   buildWhatsAppLink,
   formatRentangJamWib,
@@ -23,6 +40,8 @@ import {
   paginateList,
 } from '../utils/formatters';
 import { canAccessMenu, canApproveTransactions, hasRole } from '../utils/rbac';
+
+const MAX_SIP_FILE_BYTES = 3 * 1024 * 1024;
 
 const JENIS_PEMELIHARAAN_OPTIONS: PemeliharaanJenis[] = [
   'Pengisian BBM',
@@ -35,10 +54,10 @@ const JENIS_PEMELIHARAAN_OPTIONS: PemeliharaanJenis[] = [
 const JENIS_BBM_OPTIONS = ['Pertamax', 'Pertamax Turbo', 'Pertalite', 'Dexlite', 'Pertamina Dex', 'Solar / Biosolar'];
 
 export const PeminjamanView: React.FC = () => {
-  const { snapshot, currentUser, performAction, notify, setActiveMenu } = usePintu();
+  const { snapshot, currentUser, token, performAction, notify, setActiveMenu } = usePintu();
   const today = getTodayWib();
 
-  const [subTab, setSubTab] = useState<'permohonan' | 'ketersediaan' | 'pemeliharaan'>('permohonan');
+  const [subTab, setSubTab] = useState<'permohonan' | 'ketersediaan' | 'sip-laptop' | 'pemeliharaan'>('permohonan');
   const [page, setPage] = useState(1);
   const [formOpen, setFormOpen] = useState(false);
   const [approvalTarget, setApprovalTarget] = useState<PeminjamanAset | null>(null);
@@ -80,6 +99,44 @@ export const PeminjamanView: React.FC = () => {
   const [mntStatusKendaraan, setMntStatusKendaraan] = useState<string>('');
   const [mntKeterangan, setMntKeterangan] = useState<string>('');
 
+  // Riwayat SIP Laptop (Peminjaman Jangka Panjang Pegawai)
+  const [sipSearch, setSipSearch] = useState('');
+  const [sipFilterStatus, setSipFilterStatus] = useState<'ALL' | SipLaptopStatus>('ALL');
+  const [sipPage, setSipPage] = useState(1);
+  const [sipModalOpen, setSipModalOpen] = useState(false);
+  const [editingSip, setEditingSip] = useState<SipLaptopRecord | null>(null);
+  const [sipAlatId, setSipAlatId] = useState('');
+  const [sipManualNamaLaptop, setSipManualNamaLaptop] = useState('');
+  const [sipManualKodeAset, setSipManualKodeAset] = useState('');
+  const [sipSpesifikasiSn, setSipSpesifikasiSn] = useState('');
+  const [sipSumberPeminjam, setSipSumberPeminjam] = useState<'pegawai' | 'manual'>('pegawai');
+  const [sipPegawaiSearch, setSipPegawaiSearch] = useState('');
+  const [sipPegawaiId, setSipPegawaiId] = useState('');
+  const [sipManualNama, setSipManualNama] = useState('');
+  const [sipManualNip, setSipManualNip] = useState('');
+  const [sipManualJabatan, setSipManualJabatan] = useState('');
+  const [sipManualUnitId, setSipManualUnitId] = useState(snapshot.unitKerja[0]?.unitId || 'UNIT-UMUM');
+  const [sipNomor, setSipNomor] = useState('');
+  const [sipTglMulai, setSipTglMulai] = useState(today);
+  const [sipTanpaBatasAkhir, setSipTanpaBatasAkhir] = useState(true);
+  const [sipTglBerakhir, setSipTglBerakhir] = useState('');
+  const [sipTglKembali, setSipTglKembali] = useState(today);
+  const [sipStatus, setSipStatus] = useState<SipLaptopStatus>('Aktif');
+  const [sipKondisiPinjam, setSipKondisiPinjam] = useState<'Baik' | 'Perbaikan'>('Baik');
+  const [sipKondisiKembali, setSipKondisiKembali] = useState('Baik');
+  const [sipKeperluan, setSipKeperluan] = useState('');
+  const [sipCatatan, setSipCatatan] = useState('');
+  const [sipNamaDokumen, setSipNamaDokumen] = useState('');
+  const [sipDocDataUrl, setSipDocDataUrl] = useState<string | undefined>(undefined);
+
+  // Return SIP Laptop & Pratinjau Dokumen SIP
+  const [sipReturnTarget, setSipReturnTarget] = useState<SipLaptopRecord | null>(null);
+  const [sipReturnTanggal, setSipReturnTanggal] = useState(today);
+  const [sipReturnKondisi, setSipReturnKondisi] = useState<'Baik' | 'Perbaikan'>('Baik');
+  const [sipReturnCatatan, setSipReturnCatatan] = useState('');
+  const [sipPreview, setSipPreview] = useState<{ fileName: string; dataUrl: string; title: string } | null>(null);
+  const [loadingSipDocId, setLoadingSipDocId] = useState<string | null>(null);
+
   const canManageTurt = hasRole(currentUser, 'Admin', 'Pelaksana TURT');
   const activeSubTab =
     !canManageTurt && subTab === 'pemeliharaan' ? 'permohonan' : subTab;
@@ -93,6 +150,79 @@ export const PeminjamanView: React.FC = () => {
     'Pelaksana TURT',
     'Approver',
   );
+
+  const unitLabelMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const u of snapshot.unitKerja) {
+      map[u.unitId] = u.kodeUnit ? `${u.kodeUnit} · ${u.namaUnit}` : u.namaUnit;
+    }
+    return map;
+  }, [snapshot.unitKerja]);
+
+  const sortedPegawai = useMemo(() => {
+    return [...(snapshot.dataPegawai || [])].sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+  }, [snapshot.dataPegawai]);
+
+  const filteredSipPegawai = useMemo(() => {
+    const q = sipPegawaiSearch.trim().toLowerCase();
+    if (!q) return sortedPegawai;
+    return sortedPegawai.filter(
+      (p) =>
+        p.nama.toLowerCase().includes(q) ||
+        p.nip.toLowerCase().includes(q) ||
+        (p.jabatan || '').toLowerCase().includes(q) ||
+        (p.unitKerja || '').toLowerCase().includes(q),
+    );
+  }, [sortedPegawai, sipPegawaiSearch]);
+
+  const laptopMasterList = useMemo(() => {
+    const laptops = snapshot.peralatan.filter((p) => p.kategori === 'Laptop');
+    return laptops.length > 0 ? laptops : snapshot.peralatan;
+  }, [snapshot.peralatan]);
+
+  const sipLaptopLogs = useMemo(() => {
+    const list = snapshot.sipLaptop || [];
+    return [...list].sort((a, b) => {
+      if (a.status === 'Aktif' && b.status !== 'Aktif') return -1;
+      if (a.status !== 'Aktif' && b.status === 'Aktif') return 1;
+      return (b.tanggalMulai + b.createdAt).localeCompare(a.tanggalMulai + a.createdAt);
+    });
+  }, [snapshot.sipLaptop]);
+
+  const filteredSipLaptop = useMemo(() => {
+    const q = sipSearch.trim().toLowerCase();
+    return sipLaptopLogs.filter((s) => {
+      if (sipFilterStatus !== 'ALL' && s.status !== sipFilterStatus) return false;
+      if (!q) return true;
+      return (
+        s.namaLaptop.toLowerCase().includes(q) ||
+        (s.kodeAset || '').toLowerCase().includes(q) ||
+        (s.spesifikasiAtauSn || '').toLowerCase().includes(q) ||
+        s.namaPeminjam.toLowerCase().includes(q) ||
+        (s.nipPeminjam || '').toLowerCase().includes(q) ||
+        (s.nomorSip || '').toLowerCase().includes(q) ||
+        s.keperluan.toLowerCase().includes(q)
+      );
+    });
+  }, [sipLaptopLogs, sipFilterStatus, sipSearch]);
+
+  const pagedSipLaptop = paginateList(filteredSipLaptop, sipPage, 10);
+
+  const sipStats = useMemo(() => {
+    const activeSet = new Set(sipLaptopLogs.filter((s) => s.status === 'Aktif').map((s) => s.alatId));
+    const aktif = sipLaptopLogs.filter((s) => s.status === 'Aktif').length;
+    const dikembalikan = sipLaptopLogs.filter((s) => s.status === 'Dikembalikan').length;
+    const availableMaster = laptopMasterList.filter(
+      (l) => l.status !== 'Dipinjam' && l.kondisi !== 'Perbaikan' && !activeSet.has(l.alatId),
+    ).length;
+    return {
+      total: sipLaptopLogs.length,
+      aktif,
+      dikembalikan,
+      availableMaster,
+      masterTotal: laptopMasterList.length,
+    };
+  }, [sipLaptopLogs, laptopMasterList]);
 
   const assetOptions = useMemo(() => {
     if (jenisAset === 'Kendaraan') {
@@ -111,12 +241,13 @@ export const PeminjamanView: React.FC = () => {
     const carActive = snapshot.peminjaman.filter(
       (p) => p.jenisAset === 'Kendaraan' && ['Disetujui', 'Digunakan'].includes(p.status),
     ).length;
-    const eqActive = snapshot.peminjaman.filter(
+    const eqLoanActive = snapshot.peminjaman.filter(
       (p) => p.jenisAset === 'Peralatan' && ['Disetujui', 'Digunakan'].includes(p.status),
     ).length;
+    const sipActive = (snapshot.sipLaptop || []).filter((s) => s.status === 'Aktif').length;
     const waiting = snapshot.peminjaman.filter((p) => p.status === 'Menunggu').length;
-    return { carActive, eqActive, waiting, total: snapshot.peminjaman.length };
-  }, [snapshot.peminjaman]);
+    return { carActive, eqActive: eqLoanActive + sipActive, sipActive, waiting, total: snapshot.peminjaman.length };
+  }, [snapshot.peminjaman, snapshot.sipLaptop]);
 
   const handleSubmitLoan = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -315,6 +446,255 @@ export const PeminjamanView: React.FC = () => {
     }
   };
 
+  const openNewSipLaptopModal = () => {
+    if (!canManageTurt) return;
+    const activeLaptopIds = new Set(sipLaptopLogs.filter((s) => s.status === 'Aktif').map((s) => s.alatId));
+    const defaultLaptop =
+      laptopMasterList.find((l) => l.status !== 'Dipinjam' && l.kondisi !== 'Perbaikan' && !activeLaptopIds.has(l.alatId)) ||
+      laptopMasterList[0];
+
+    setEditingSip(null);
+    setSipAlatId(defaultLaptop ? defaultLaptop.alatId : '__MANUAL__');
+    setSipManualNamaLaptop('');
+    setSipManualKodeAset('');
+    setSipSpesifikasiSn('');
+    setSipSumberPeminjam(sortedPegawai.length > 0 ? 'pegawai' : 'manual');
+    setSipPegawaiSearch('');
+    setSipPegawaiId(sortedPegawai[0]?.pegawaiId || '');
+    setSipManualNama('');
+    setSipManualNip('');
+    setSipManualJabatan('');
+    setSipManualUnitId(snapshot.unitKerja[0]?.unitId || 'UNIT-UMUM');
+    setSipNomor('');
+    setSipTglMulai(today);
+    setSipTanpaBatasAkhir(true);
+    setSipTglBerakhir('');
+    setSipTglKembali(today);
+    setSipStatus('Aktif');
+    setSipKondisiPinjam(defaultLaptop?.kondisi === 'Perbaikan' ? 'Perbaikan' : 'Baik');
+    setSipKondisiKembali('Baik');
+    setSipKeperluan('');
+    setSipCatatan('');
+    setSipNamaDokumen('');
+    setSipDocDataUrl(undefined);
+    setSipModalOpen(true);
+  };
+
+  const openEditSipLaptopModal = (rec: SipLaptopRecord) => {
+    if (!canManageTurt) return;
+    const matchedMaster = snapshot.peralatan.find((p) => p.alatId === rec.alatId);
+    const matchedPegawai = sortedPegawai.find(
+      (p) => p.pegawaiId === rec.peminjamId || (rec.nipPeminjam && rec.nipPeminjam !== '-' && p.nip === rec.nipPeminjam),
+    );
+
+    setEditingSip(rec);
+    setSipAlatId(matchedMaster ? matchedMaster.alatId : '__MANUAL__');
+    setSipManualNamaLaptop(matchedMaster ? '' : rec.namaLaptop);
+    setSipManualKodeAset(matchedMaster ? '' : rec.kodeAset || '');
+    setSipSpesifikasiSn(rec.spesifikasiAtauSn || '');
+    setSipSumberPeminjam(matchedPegawai ? 'pegawai' : 'manual');
+    setSipPegawaiSearch('');
+    setSipPegawaiId(matchedPegawai?.pegawaiId || sortedPegawai[0]?.pegawaiId || '');
+    setSipManualNama(matchedPegawai ? '' : rec.namaPeminjam);
+    setSipManualNip(matchedPegawai ? '' : rec.nipPeminjam || '');
+    setSipManualJabatan(matchedPegawai ? '' : rec.jabatanPeminjam || '');
+    setSipManualUnitId(rec.unitId || snapshot.unitKerja[0]?.unitId || 'UNIT-UMUM');
+    setSipNomor(rec.nomorSip || '');
+    setSipTglMulai(rec.tanggalMulai);
+    setSipTanpaBatasAkhir(!rec.tanggalBerakhir);
+    setSipTglBerakhir(rec.tanggalBerakhir || '');
+    setSipTglKembali(rec.tanggalKembali || today);
+    setSipStatus(rec.status);
+    setSipKondisiPinjam(rec.kondisiPinjam === 'Perbaikan' ? 'Perbaikan' : 'Baik');
+    setSipKondisiKembali(rec.kondisiKembali || 'Baik');
+    setSipKeperluan(rec.keperluan || '');
+    setSipCatatan(rec.catatan || '');
+    setSipNamaDokumen(rec.namaDokumenSip || '');
+    setSipDocDataUrl(undefined);
+    setSipModalOpen(true);
+  };
+
+  const handleSipFileChange = (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > MAX_SIP_FILE_BYTES) {
+      notify('error', 'Ukuran dokumen SIP maksimal 3 MB.');
+      return;
+    }
+    setSipNamaDokumen(file.name);
+    const reader = new FileReader();
+    reader.onload = () => setSipDocDataUrl(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveSipLaptop = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageTurt) return;
+
+    const isManualLaptop = sipAlatId === '__MANUAL__' || !sipAlatId;
+    const masterEq = isManualLaptop ? undefined : snapshot.peralatan.find((p) => p.alatId === sipAlatId);
+    const resolvedNamaLaptop = isManualLaptop ? sipManualNamaLaptop.trim() : masterEq?.namaAlat || '';
+    if (!resolvedNamaLaptop) {
+      notify('error', 'Pilih unit laptop atau isi nama perangkat laptop secara manual.');
+      return;
+    }
+
+    let peminjamPayload: {
+      peminjamId: string;
+      namaPeminjam: string;
+      nipPeminjam: string;
+      jabatanPeminjam: string;
+      unitId: string;
+    };
+
+    if (sipSumberPeminjam === 'pegawai') {
+      const pgw = sortedPegawai.find((p) => p.pegawaiId === sipPegawaiId);
+      if (!pgw) {
+        notify('error', 'Pilih pegawai dari Database Pegawai atau gunakan Input Manual.');
+        return;
+      }
+      peminjamPayload = {
+        peminjamId: pgw.pegawaiId,
+        namaPeminjam: pgw.nama,
+        nipPeminjam: pgw.nip || '-',
+        jabatanPeminjam: pgw.jabatan || '',
+        unitId: pgw.unitId || pgw.unitKerja || 'UNIT-UMUM',
+      };
+    } else {
+      const namaManual = sipManualNama.trim();
+      if (!namaManual) {
+        notify('error', 'Nama lengkap pegawai pemegang laptop wajib diisi.');
+        return;
+      }
+      peminjamPayload = {
+        peminjamId: editingSip?.peminjamId || `PGW-MAN-${Date.now()}`,
+        namaPeminjam: namaManual,
+        nipPeminjam: sipManualNip.trim() || '-',
+        jabatanPeminjam: sipManualJabatan.trim(),
+        unitId: sipManualUnitId || 'UNIT-UMUM',
+      };
+    }
+
+    const effectiveEnd = sipTanpaBatasAkhir ? '' : sipTglBerakhir.trim();
+    if (effectiveEnd && effectiveEnd < sipTglMulai) {
+      notify('error', 'Tanggal berakhir SIP tidak boleh lebih awal dari tanggal mulai.');
+      return;
+    }
+    if (!sipKeperluan.trim()) {
+      notify('error', 'Uraian keperluan kerja wajib diisi.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await performAction('saveSipLaptop', {
+        sipId: editingSip?.sipId,
+        alatId: isManualLaptop ? (editingSip && !snapshot.peralatan.some((p) => p.alatId === editingSip.alatId) ? editingSip.alatId : '') : masterEq?.alatId,
+        kodeAset: isManualLaptop ? sipManualKodeAset.trim() : masterEq?.kode || '',
+        namaLaptop: resolvedNamaLaptop,
+        spesifikasiAtauSn: sipSpesifikasiSn.trim(),
+        ...peminjamPayload,
+        nomorSip: sipNomor.trim(),
+        tanggalMulai: sipTglMulai,
+        tanggalBerakhir: effectiveEnd,
+        tanggalKembali: sipStatus === 'Dikembalikan' ? sipTglKembali : '',
+        keperluan: sipKeperluan.trim(),
+        kondisiPinjam: sipKondisiPinjam,
+        kondisiKembali: sipStatus === 'Dikembalikan' ? sipKondisiKembali : '',
+        status: sipStatus,
+        namaDokumenSip: sipNamaDokumen,
+        ...(sipDocDataUrl !== undefined ? { docDataUrlSip: sipDocDataUrl } : {}),
+        catatan: sipCatatan.trim(),
+      });
+      notify(
+        'success',
+        editingSip
+          ? `Riwayat SIP Laptop ${resolvedNamaLaptop} berhasil diperbarui.`
+          : `SIP Laptop ${resolvedNamaLaptop} (${peminjamPayload.namaPeminjam}) berhasil direkam.`,
+      );
+      setSipModalOpen(false);
+      setSipPage(1);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menyimpan Riwayat SIP Laptop.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmReturnSip = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageTurt || !sipReturnTarget) return;
+    if (sipReturnTanggal < sipReturnTarget.tanggalMulai) {
+      notify('error', 'Tanggal pengembalian tidak boleh lebih awal dari tanggal mulai SIP.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await performAction('returnSipLaptop', {
+        sipId: sipReturnTarget.sipId,
+        tanggalKembali: sipReturnTanggal,
+        kondisiKembali: sipReturnKondisi,
+        catatan: sipReturnCatatan.trim(),
+      });
+      notify('success', `Laptop ${sipReturnTarget.namaLaptop} dicatat sudah dikembalikan.`);
+      setSipReturnTarget(null);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal memproses pengembalian laptop.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeleteSipLaptop = async (rec: SipLaptopRecord) => {
+    if (!canManageTurt) return;
+    try {
+      await performAction('deleteSipLaptop', { sipId: rec.sipId });
+      notify('success', `Riwayat SIP Laptop ${rec.namaLaptop} (${rec.namaPeminjam}) dihapus.`);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menghapus Riwayat SIP Laptop.');
+    }
+  };
+
+  const handleOpenSipDocument = async (rec: SipLaptopRecord) => {
+    const fallbackName = rec.namaDokumenSip || `Dokumen_SIP_Laptop_${rec.sipId}.pdf`;
+    if (rec.docDataUrlSip) {
+      setSipPreview({
+        fileName: fallbackName,
+        dataUrl: rec.docDataUrlSip,
+        title: `${rec.namaLaptop} · ${rec.namaPeminjam}`,
+      });
+      return;
+    }
+    const fileId = rec.docDriveIdSip || rec.sipId;
+    if (!token) {
+      notify('error', 'Sesi login diperlukan untuk membuka dokumen SIP.');
+      return;
+    }
+    setLoadingSipDocId(rec.sipId);
+    try {
+      const res = await callPintuApi<{ fileName?: string; dataUrl?: string }>('getPrivateFile', { fileId }, token);
+      if (res?.dataUrl) {
+        setSipPreview({
+          fileName: res.fileName || fallbackName,
+          dataUrl: res.dataUrl,
+          title: `${rec.namaLaptop} · ${rec.namaPeminjam}`,
+        });
+      } else {
+        notify('error', 'Dokumen SIP tidak ditemukan.');
+      }
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal memuat dokumen SIP.');
+    } finally {
+      setLoadingSipDocId(null);
+    }
+  };
+
+  const triggerDownloadDataUrl = (dataUrl: string, fileName: string) => {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = fileName;
+    a.click();
+  };
+
   const turtWaContact = snapshot.config.waContacts[0];
 
   return (
@@ -353,6 +733,11 @@ export const PeminjamanView: React.FC = () => {
         <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
           <p className="text-xs text-slate-500 dark:text-slate-400">Peralatan Dipinjam</p>
           <p className="font-mono-tabular mt-1 text-2xl font-bold text-slate-900 dark:text-white">{kpiStats.eqActive}</p>
+          {kpiStats.sipActive > 0 && (
+            <p className="font-mono-tabular mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              Termasuk {kpiStats.sipActive} SIP Laptop aktif
+            </p>
+          )}
         </div>
         <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
           <p className="text-xs text-slate-500 dark:text-slate-400">Menunggu Persetujuan</p>
@@ -388,6 +773,7 @@ export const PeminjamanView: React.FC = () => {
         {[
           { id: 'permohonan' as const, label: 'Daftar Permohonan & Approval' },
           { id: 'ketersediaan' as const, label: 'Status Ketersediaan Armada & Alat' },
+          { id: 'sip-laptop' as const, label: 'Riwayat SIP Laptop' },
           ...(canManageTurt
             ? [{ id: 'pemeliharaan' as const, label: 'Pemeliharaan Kendaraan dan BBM' }]
             : []),
@@ -669,8 +1055,11 @@ export const PeminjamanView: React.FC = () => {
                     ln.asetId === a.alatId &&
                     (ln.status === 'Digunakan' || ln.status === 'Disetujui'),
                 );
+                const activeSipEq = (snapshot.sipLaptop || []).find(
+                  (s) => s.alatId === a.alatId && s.status === 'Aktif',
+                );
                 const resolvedEqStatus =
-                  a.status === 'Dipinjam' || Boolean(activeEqLoan) ? 'Dipinjam' : 'Tersedia';
+                  a.status === 'Dipinjam' || Boolean(activeEqLoan) || Boolean(activeSipEq) ? 'Dipinjam' : 'Tersedia';
                 return (
                   <div
                     key={a.alatId}
@@ -681,6 +1070,12 @@ export const PeminjamanView: React.FC = () => {
                       <p className="text-slate-500 dark:text-slate-400">
                         {a.kode} · Kategori: {a.kategori} · Kondisi: {a.kondisi}
                       </p>
+                      {activeSipEq && (
+                        <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-blue-300">
+                          SIP Jangka Panjang · {activeSipEq.namaPeminjam}
+                          {activeSipEq.nomorSip ? ` (${activeSipEq.nomorSip})` : ''}
+                        </p>
+                      )}
                     </div>
                     <StatusLabel status={resolvedEqStatus} />
                   </div>
@@ -740,6 +1135,343 @@ export const PeminjamanView: React.FC = () => {
                 })}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {activeSubTab === 'sip-laptop' && (
+        <div className="space-y-5">
+          {/* Header Tab Riwayat SIP Laptop */}
+          <div className="flex flex-col gap-3 rounded-xl border border-[#E5EAF1] bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+            <div className="min-w-0 flex-1">
+              <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-white">
+                <Laptop className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                Riwayat SIP Laptop (Peminjaman Jangka Panjang)
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Pencatatan Surat Izin Pemakaian (SIP) laptop inventaris untuk mendukung penugasan jangka panjang pegawai
+              </p>
+            </div>
+            {canManageTurt && (
+              <button
+                type="button"
+                onClick={openNewSipLaptopModal}
+                className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-0 sm:w-auto"
+              >
+                <ClipboardPlus className="h-4 w-4 shrink-0 text-pintu-accent" />
+                Rekam SIP Laptop
+              </button>
+            )}
+          </div>
+
+          {/* Ringkasan KPI SIP Laptop */}
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+              <p className="text-xs text-slate-500 dark:text-slate-400">Total Riwayat SIP</p>
+              <p className="font-mono-tabular mt-1 text-2xl font-bold text-slate-900 dark:text-white">{sipStats.total}</p>
+            </div>
+            <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+              <p className="text-xs text-slate-500 dark:text-slate-400">SIP Aktif (Digunakan)</p>
+              <p className="font-mono-tabular mt-1 text-2xl font-bold text-pintu-ink dark:text-pintu-accent-dark">
+                {sipStats.aktif}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+              <p className="text-xs text-slate-500 dark:text-slate-400">Sudah Dikembalikan</p>
+              <p className="font-mono-tabular mt-1 text-2xl font-bold text-emerald-700 dark:text-emerald-400">
+                {sipStats.dikembalikan}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+              <p className="text-xs text-slate-500 dark:text-slate-400">Laptop Master Siap Pakai</p>
+              <p className="font-mono-tabular mt-1 text-2xl font-bold text-slate-900 dark:text-white">
+                {sipStats.availableMaster}
+                <span className="ml-1 text-xs font-medium text-slate-400">/ {sipStats.masterTotal}</span>
+              </p>
+            </div>
+          </div>
+
+          {/* Filter & Daftar Riwayat SIP Laptop */}
+          <div className="min-w-0 rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative min-w-0 flex-1 sm:max-w-sm">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={sipSearch}
+                  onChange={(e) => {
+                    setSipSearch(e.target.value);
+                    setSipPage(1);
+                  }}
+                  placeholder="Cari nomor SIP, nama laptop, NUP/SN, pegawai, atau NIP..."
+                  className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] py-2 pr-3 pl-9 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={sipFilterStatus}
+                  onChange={(e) => {
+                    setSipFilterStatus(e.target.value as 'ALL' | SipLaptopStatus);
+                    setSipPage(1);
+                  }}
+                  aria-label="Filter status SIP Laptop"
+                  className="min-h-[42px] rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                >
+                  <option value="ALL">Semua Status SIP</option>
+                  <option value="Aktif">Aktif (Dipinjam)</option>
+                  <option value="Dikembalikan">Dikembalikan</option>
+                  <option value="Berakhir">Berakhir</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Mobile Card List */}
+            <div className="space-y-3 md:hidden">
+              {pagedSipLaptop.rows.length === 0 ? (
+                <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] px-4 py-8 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-400">
+                  Belum ada riwayat SIP laptop yang tercatat.
+                </div>
+              ) : (
+                pagedSipLaptop.rows.map((rec) => {
+                  const hasDoc = Boolean(rec.docDataUrlSip || rec.docDriveIdSip || rec.namaDokumenSip);
+                  const canViewDoc =
+                    hasDoc &&
+                    (hasRole(currentUser, 'Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM', 'Pelaksana TURT', 'Approver') ||
+                      rec.peminjamId === currentUser?.userId ||
+                      (currentUser?.nip && currentUser.nip !== '-' && rec.nipPeminjam === currentUser.nip));
+                  const unitLabel = unitLabelMap[rec.unitId] || rec.unitId || '-';
+                  return (
+                    <div
+                      key={rec.sipId}
+                      className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 text-xs dark:border-[#1E3557] dark:bg-[#091830]"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-mono-tabular truncate text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                            {rec.nomorSip || rec.sipId}
+                          </p>
+                          <p className="mt-0.5 font-semibold text-slate-900 dark:text-white">{rec.namaLaptop}</p>
+                        </div>
+                        <StatusLabel status={rec.status} />
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                        {[rec.kodeAset, rec.spesifikasiAtauSn].filter(Boolean).join(' · ') || 'Inventaris Kantor'}
+                      </p>
+                      <div className="mt-2 border-t border-[#E5EAF1] pt-2 dark:border-[#1E3557]">
+                        <p className="font-semibold text-slate-900 dark:text-white">{rec.namaPeminjam}</p>
+                        <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                          {[rec.nipPeminjam && rec.nipPeminjam !== '-' ? `NIP ${rec.nipPeminjam}` : '', rec.jabatanPeminjam, unitLabel]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      </div>
+                      <div className="mt-2 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                        <p className="font-mono-tabular">
+                          Mulai {formatTanggalIndo(rec.tanggalMulai)} ·{' '}
+                          {rec.tanggalBerakhir ? `s.d. ${formatTanggalIndo(rec.tanggalBerakhir)}` : 'Selama masa tugas'}
+                        </p>
+                        {rec.tanggalKembali && (
+                          <p className="font-mono-tabular text-emerald-700 dark:text-emerald-400">
+                            Dikembalikan {formatTanggalIndo(rec.tanggalKembali)}
+                            {rec.kondisiKembali ? ` (${rec.kondisiKembali})` : ''}
+                          </p>
+                        )}
+                        <p className="text-slate-500 dark:text-slate-400">{rec.keperluan}</p>
+                      </div>
+                      {(canViewDoc || canManageTurt) && (
+                        <div className="mt-3 flex flex-wrap gap-2 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
+                          {canViewDoc && (
+                            <button
+                              type="button"
+                              disabled={loadingSipDocId === rec.sipId}
+                              onClick={() => handleOpenSipDocument(rec)}
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              {loadingSipDocId === rec.sipId ? 'Memuat...' : 'Dokumen SIP'}
+                            </button>
+                          )}
+                          {canManageTurt && rec.status === 'Aktif' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSipReturnTarget(rec);
+                                setSipReturnTanggal(today);
+                                setSipReturnKondisi('Baik');
+                                setSipReturnCatatan('');
+                              }}
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              Kembalikan
+                            </button>
+                          )}
+                          {canManageTurt && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openEditSipLaptopModal(rec)}
+                                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                                Ubah
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSipLaptop(rec)}
+                                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:bg-[#0C1E3A] dark:text-rose-300"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Hapus
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full min-w-[920px] text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[#E5EAF1] text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                    <th className="py-2.5 pr-3 font-medium">Nomor SIP</th>
+                    <th className="py-2.5 pr-3 font-medium">Perangkat Laptop</th>
+                    <th className="py-2.5 pr-3 font-medium">Pemegang / Pegawai</th>
+                    <th className="py-2.5 pr-3 font-medium">Masa Berlaku &amp; Keperluan</th>
+                    <th className="py-2.5 pr-3 font-medium">Status</th>
+                    <th className="py-2.5 text-right font-medium">Dokumen &amp; Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
+                  {pagedSipLaptop.rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                        Belum ada riwayat SIP laptop yang sesuai filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    pagedSipLaptop.rows.map((rec) => {
+                      const hasDoc = Boolean(rec.docDataUrlSip || rec.docDriveIdSip || rec.namaDokumenSip);
+                      const canViewDoc =
+                        hasDoc &&
+                        (hasRole(currentUser, 'Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM', 'Pelaksana TURT', 'Approver') ||
+                          rec.peminjamId === currentUser?.userId ||
+                          (currentUser?.nip && currentUser.nip !== '-' && rec.nipPeminjam === currentUser.nip));
+                      const unitLabel = unitLabelMap[rec.unitId] || rec.unitId || '-';
+                      return (
+                        <tr key={rec.sipId} className="hover:bg-[#F8FAFC] dark:hover:bg-[#091830]/60">
+                          <td className="py-3 pr-3 align-top whitespace-nowrap">
+                            <p className="font-mono-tabular font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                              {rec.nomorSip || 'Tanpa No. SIP'}
+                            </p>
+                            <p className="font-mono-tabular text-[11px] text-slate-400">{rec.sipId}</p>
+                          </td>
+                          <td className="py-3 pr-3 align-top">
+                            <p className="font-semibold text-slate-900 dark:text-white">{rec.namaLaptop}</p>
+                            <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                              {[rec.kodeAset, rec.spesifikasiAtauSn, rec.kondisiPinjam ? `Kondisi ${rec.kondisiPinjam}` : '']
+                                .filter(Boolean)
+                                .join(' · ') || 'Inventaris Kantor'}
+                            </p>
+                          </td>
+                          <td className="py-3 pr-3 align-top">
+                            <p className="font-semibold text-slate-900 dark:text-white">{rec.namaPeminjam}</p>
+                            <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                              {[rec.nipPeminjam && rec.nipPeminjam !== '-' ? `NIP ${rec.nipPeminjam}` : '', rec.jabatanPeminjam]
+                                .filter(Boolean)
+                                .join(' · ') || unitLabel}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">{unitLabel}</p>
+                          </td>
+                          <td className="max-w-xs py-3 pr-3 align-top">
+                            <p className="font-mono-tabular font-medium text-slate-800 dark:text-slate-200">
+                              {formatTanggalIndo(rec.tanggalMulai)} ·{' '}
+                              {rec.tanggalBerakhir ? `s.d. ${formatTanggalIndo(rec.tanggalBerakhir)}` : 'Selama masa tugas'}
+                            </p>
+                            {rec.tanggalKembali && (
+                              <p className="font-mono-tabular text-[11px] text-emerald-700 dark:text-emerald-400">
+                                Kembali {formatTanggalIndo(rec.tanggalKembali)}
+                                {rec.kondisiKembali ? ` (${rec.kondisiKembali})` : ''}
+                              </p>
+                            )}
+                            <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400">
+                              {rec.keperluan}
+                              {rec.catatan ? ` · ${rec.catatan}` : ''}
+                            </p>
+                          </td>
+                          <td className="py-3 pr-3 align-top">
+                            <StatusLabel status={rec.status} />
+                          </td>
+                          <td className="py-3 text-right align-top">
+                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                              {canViewDoc && (
+                                <button
+                                  type="button"
+                                  disabled={loadingSipDocId === rec.sipId}
+                                  onClick={() => handleOpenSipDocument(rec)}
+                                  title={rec.namaDokumenSip || 'Lihat dokumen SIP'}
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                                >
+                                  <Eye className="h-3 w-3" />
+                                  {loadingSipDocId === rec.sipId ? '...' : 'SIP'}
+                                </button>
+                              )}
+                              {canManageTurt && rec.status === 'Aktif' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSipReturnTarget(rec);
+                                    setSipReturnTanggal(today);
+                                    setSipReturnKondisi('Baik');
+                                    setSipReturnCatatan('');
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  Kembalikan
+                                </button>
+                              )}
+                              {canManageTurt && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditSipLaptopModal(rec)}
+                                    title="Ubah data SIP Laptop"
+                                    className="inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                                  >
+                                    <Edit3 className="h-3 w-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteSipLaptop(rec)}
+                                    title="Hapus riwayat SIP Laptop"
+                                    className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/40"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <PaginationControls
+              page={pagedSipLaptop.safePage}
+              totalPages={pagedSipLaptop.totalPages}
+              totalItems={filteredSipLaptop.length}
+              onPageChange={setSipPage}
+            />
           </div>
         </div>
       )}
@@ -1621,6 +2353,563 @@ export const PeminjamanView: React.FC = () => {
             </button>
           </div>
         </form>
+      </ModalShell>
+
+      {/* Modal Rekam / Ubah Riwayat SIP Laptop (Khusus Admin & Pelaksana TURT) */}
+      <ModalShell
+        open={sipModalOpen && canManageTurt}
+        onClose={() => setSipModalOpen(false)}
+        title={editingSip ? 'Ubah Riwayat SIP Laptop' : 'Rekam SIP Laptop Jangka Panjang'}
+        subtitle="Pencatatan pemegang laptop inventaris kantor untuk kebutuhan penugasan jangka panjang pegawai"
+        maxWidthClass="max-w-xl"
+      >
+        <form onSubmit={handleSaveSipLaptop} className="space-y-4">
+          {/* 1. Data Perangkat Laptop */}
+          <div className="space-y-3 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Perangkat Laptop (Master Peralatan) *
+                </label>
+                <select
+                  value={sipAlatId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setSipAlatId(nextId);
+                    const eq = snapshot.peralatan.find((p) => p.alatId === nextId);
+                    if (eq) {
+                      setSipKondisiPinjam(eq.kondisi);
+                    }
+                  }}
+                  className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                >
+                  {laptopMasterList.map((eq) => {
+                    const activeHolder = sipLaptopLogs.find(
+                      (s) => s.alatId === eq.alatId && s.status === 'Aktif' && s.sipId !== editingSip?.sipId,
+                    );
+                    return (
+                      <option key={eq.alatId} value={eq.alatId}>
+                        {eq.kode} — {eq.namaAlat} ({activeHolder ? `SIP Aktif: ${activeHolder.namaPeminjam}` : eq.status})
+                      </option>
+                    );
+                  })}
+                  <option value="__MANUAL__">+ Input Manual (Belum Terdaftar di Master Peralatan)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Status SIP
+                </label>
+                <select
+                  value={sipStatus}
+                  onChange={(e) => setSipStatus(e.target.value as SipLaptopStatus)}
+                  className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                >
+                  <option value="Aktif">Aktif (Dipinjam)</option>
+                  <option value="Dikembalikan">Dikembalikan</option>
+                  <option value="Berakhir">Berakhir</option>
+                </select>
+              </div>
+            </div>
+
+            {sipAlatId === '__MANUAL__' && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Nama / Tipe Laptop *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={sipManualNamaLaptop}
+                    onChange={(e) => setSipManualNamaLaptop(e.target.value)}
+                    placeholder="Contoh: Lenovo ThinkPad X1 Carbon Gen 11"
+                    className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Kode BMN / Inventaris
+                  </label>
+                  <input
+                    type="text"
+                    value={sipManualKodeAset}
+                    onChange={(e) => setSipManualKodeAset(e.target.value)}
+                    placeholder="Contoh: 3100102003"
+                    className="font-mono-tabular min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  NUP / Serial Number / Kelengkapan (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={sipSpesifikasiSn}
+                  onChange={(e) => setSipSpesifikasiSn(e.target.value)}
+                  placeholder="Contoh: NUP 04 · SN PF3ABCD · Charger + Tas"
+                  className="font-mono-tabular min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Kondisi Awal Unit
+                </label>
+                <select
+                  value={sipKondisiPinjam}
+                  onChange={(e) => setSipKondisiPinjam(e.target.value as 'Baik' | 'Perbaikan')}
+                  className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                >
+                  <option value="Baik">Baik</option>
+                  <option value="Perbaikan">Perlu Perbaikan</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. Data Pegawai Pemegang Laptop */}
+          <div className="space-y-3 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
+            <div>
+              <span className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Pegawai Pemegang Laptop *
+              </span>
+              <div className="grid grid-cols-1 gap-1.5 rounded-lg bg-[#E5EAF1]/70 p-1 sm:grid-cols-2 dark:bg-[#0C1E3A]">
+                <button
+                  type="button"
+                  onClick={() => setSipSumberPeminjam('pegawai')}
+                  className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition sm:min-h-[36px] ${
+                    sipSumberPeminjam === 'pegawai'
+                      ? 'bg-pintu-primary text-pintu-on-primary shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                  }`}
+                >
+                  <Users className="h-3.5 w-3.5 shrink-0" />
+                  Database Pegawai
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSipSumberPeminjam('manual')}
+                  className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition sm:min-h-[36px] ${
+                    sipSumberPeminjam === 'manual'
+                      ? 'bg-pintu-primary text-pintu-on-primary shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                  }`}
+                >
+                  <UserCheck className="h-3.5 w-3.5 shrink-0" />
+                  Input Manual Pegawai
+                </button>
+              </div>
+            </div>
+
+            {sipSumberPeminjam === 'pegawai' ? (
+              sortedPegawai.length === 0 ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+                  Database Pegawai masih kosong. Gunakan mode{' '}
+                  <button
+                    type="button"
+                    onClick={() => setSipSumberPeminjam('manual')}
+                    className="font-semibold underline"
+                  >
+                    Input Manual Pegawai
+                  </button>{' '}
+                  untuk mencatat pemegang laptop.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={sipPegawaiSearch}
+                      onChange={(e) => setSipPegawaiSearch(e.target.value)}
+                      placeholder="Cari nama, NIP, atau jabatan pegawai..."
+                      className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white py-2 pr-3 pl-8 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                    />
+                  </div>
+                  <select
+                    required
+                    value={sipPegawaiId}
+                    onChange={(e) => setSipPegawaiId(e.target.value)}
+                    className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                  >
+                    {filteredSipPegawai.length === 0 ? (
+                      <option value="">-- Tidak ada pegawai yang cocok --</option>
+                    ) : (
+                      filteredSipPegawai.map((p) => (
+                        <option key={p.pegawaiId} value={p.pegawaiId}>
+                          {p.nama}
+                          {p.jabatan ? ` — ${p.jabatan}` : ''} (NIP {p.nip})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+              )
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Nama Lengkap Pegawai *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={sipManualNama}
+                    onChange={(e) => setSipManualNama(e.target.value)}
+                    placeholder="Contoh: Budi Santoso"
+                    className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    NIP (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={sipManualNip}
+                    onChange={(e) => setSipManualNip(e.target.value)}
+                    placeholder="Contoh: 199001012015021001"
+                    className="font-mono-tabular min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Jabatan (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={sipManualJabatan}
+                    onChange={(e) => setSipManualJabatan(e.target.value)}
+                    placeholder="Contoh: Analis Pengelolaan APBN"
+                    className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Bidang / Bagian
+                  </label>
+                  <select
+                    value={sipManualUnitId}
+                    onChange={(e) => setSipManualUnitId(e.target.value)}
+                    className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                  >
+                    {snapshot.unitKerja.map((u) => (
+                      <option key={u.unitId} value={u.unitId}>
+                        {u.kodeUnit} — {u.namaUnit}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 3. Nomor SIP & Masa Berlaku */}
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Nomor SIP / BAST (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={sipNomor}
+                  onChange={(e) => setSipNomor(e.target.value)}
+                  placeholder="Contoh: SIP-BMN-014/WPB.08/2026"
+                  className="font-mono-tabular min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Tanggal Mulai / Penyerahan *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={sipTglMulai}
+                  onChange={(e) => {
+                    const nextStart = e.target.value;
+                    setSipTglMulai(nextStart);
+                    if (sipTglBerakhir && sipTglBerakhir < nextStart) setSipTglBerakhir(nextStart);
+                  }}
+                  className="font-mono-tabular min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-3 dark:border-[#1E3557] dark:bg-[#091830]">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={sipTanpaBatasAkhir}
+                  onChange={(e) => setSipTanpaBatasAkhir(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-pintu-primary"
+                />
+                Berlaku selama masa penugasan / jabatan (tanpa tanggal berakhir tetap)
+              </label>
+              {!sipTanpaBatasAkhir && (
+                <div className="mt-2.5">
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Tanggal Berakhir SIP / Target Pengembalian *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    min={sipTglMulai}
+                    value={sipTglBerakhir}
+                    onChange={(e) => setSipTglBerakhir(e.target.value)}
+                    className="font-mono-tabular min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                  />
+                </div>
+              )}
+            </div>
+
+            {sipStatus === 'Dikembalikan' && (
+              <div className="grid grid-cols-1 gap-3 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 sm:grid-cols-2 dark:border-emerald-900 dark:bg-emerald-950/25">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Tanggal Dikembalikan *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    min={sipTglMulai}
+                    value={sipTglKembali}
+                    onChange={(e) => setSipTglKembali(e.target.value)}
+                    className="font-mono-tabular min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Kondisi Saat Dikembalikan
+                  </label>
+                  <select
+                    value={sipKondisiKembali}
+                    onChange={(e) => setSipKondisiKembali(e.target.value)}
+                    className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  >
+                    <option value="Baik">Baik / Lengkap</option>
+                    <option value="Perbaikan">Perlu Perbaikan</option>
+                  </select>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 4. Keperluan Kerja & Dokumen SIP */}
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Keperluan Pekerjaan / Penugasan *
+            </label>
+            <input
+              type="text"
+              required
+              value={sipKeperluan}
+              onChange={(e) => setSipKeperluan(e.target.value)}
+              placeholder="Contoh: Dukungan pekerjaan analisis & penyusunan Kajian Fiskal Regional"
+              className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Unggah Dokumen SIP / BAST (PDF, JPG, PNG · maks. 3 MB, opsional)
+            </label>
+            {sipNamaDokumen ? (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs dark:border-emerald-800/60 dark:bg-emerald-950/30">
+                <div className="flex min-w-0 items-center gap-2">
+                  <FileText className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-slate-900 dark:text-white">{sipNamaDokumen}</p>
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-300">Dokumen SIP siap disimpan</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSipNamaDokumen('');
+                    setSipDocDataUrl('');
+                  }}
+                  aria-label="Hapus dokumen SIP"
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:bg-[#091830] dark:text-rose-300"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Hapus
+                </button>
+              </div>
+            ) : (
+              <label className="flex min-h-[56px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] px-4 py-3 text-xs font-medium text-slate-700 transition hover:border-pintu-primary hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:border-pintu-accent">
+                <Upload className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                <span className="text-center">Pilih / Ketuk untuk Unggah Dokumen SIP</span>
+                <input
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png"
+                  onChange={(e) => handleSipFileChange(e.target.files?.[0])}
+                  className="sr-only"
+                />
+              </label>
+            )}
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Catatan Tambahan (Opsional)
+            </label>
+            <input
+              type="text"
+              value={sipCatatan}
+              onChange={(e) => setSipCatatan(e.target.value)}
+              placeholder="Contoh: Disertai adaptor daya original dan tas laptop"
+              className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2.5 border-t border-[#E5EAF1] pt-4 dark:border-[#1E3557]">
+            <button
+              type="button"
+              onClick={() => setSipModalOpen(false)}
+              className="min-h-[42px] rounded-lg border border-[#E5EAF1] px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 sm:min-h-0 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-pintu-primary px-5 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-0"
+            >
+              <ClipboardCheck className="h-3.5 w-3.5" />
+              {submitting ? 'Menyimpan...' : editingSip ? 'Simpan Perubahan' : 'Simpan SIP Laptop'}
+            </button>
+          </div>
+        </form>
+      </ModalShell>
+
+      {/* Modal Pengembalian SIP Laptop */}
+      <ModalShell
+        open={Boolean(sipReturnTarget) && canManageTurt}
+        onClose={() => setSipReturnTarget(null)}
+        title="Pengembalian Laptop SIP"
+        subtitle={sipReturnTarget ? `${sipReturnTarget.namaLaptop} · ${sipReturnTarget.namaPeminjam}` : ''}
+        maxWidthClass="max-w-md"
+      >
+        {sipReturnTarget && (
+          <form onSubmit={handleConfirmReturnSip} className="space-y-4">
+            <div className="rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-3 text-xs dark:border-[#1E3557] dark:bg-[#091830]">
+              <p className="font-mono-tabular font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                {sipReturnTarget.nomorSip || sipReturnTarget.sipId}
+              </p>
+              <p className="mt-0.5 text-slate-600 dark:text-slate-300">
+                Dipinjam sejak {formatTanggalIndo(sipReturnTarget.tanggalMulai)}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Tanggal Pengembalian *
+                </label>
+                <input
+                  type="date"
+                  required
+                  min={sipReturnTarget.tanggalMulai}
+                  value={sipReturnTanggal}
+                  onChange={(e) => setSipReturnTanggal(e.target.value)}
+                  className="font-mono-tabular min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Kondisi Saat Dikembalikan
+                </label>
+                <select
+                  value={sipReturnKondisi}
+                  onChange={(e) => setSipReturnKondisi(e.target.value as 'Baik' | 'Perbaikan')}
+                  className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                >
+                  <option value="Baik">Baik / Lengkap</option>
+                  <option value="Perbaikan">Perlu Perbaikan</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Catatan Pengembalian (Opsional)
+              </label>
+              <input
+                type="text"
+                value={sipReturnCatatan}
+                onChange={(e) => setSipReturnCatatan(e.target.value)}
+                placeholder="Contoh: Unit, charger, dan tas lengkap"
+                className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2.5 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
+              <button
+                type="button"
+                onClick={() => setSipReturnTarget(null)}
+                className="rounded-lg border border-[#E5EAF1] px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {submitting ? 'Memproses...' : 'Konfirmasi Pengembalian'}
+              </button>
+            </div>
+          </form>
+        )}
+      </ModalShell>
+
+      {/* Modal Pratinjau & Unduh Dokumen SIP Laptop */}
+      <ModalShell
+        open={Boolean(sipPreview)}
+        onClose={() => setSipPreview(null)}
+        title="Dokumen Surat Izin Pemakaian (SIP) Laptop"
+        subtitle={sipPreview?.title}
+        maxWidthClass="max-w-2xl"
+      >
+        {sipPreview && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 py-2.5 text-xs dark:border-[#1E3557] dark:bg-[#091830]">
+              <span className="min-w-0 truncate font-medium text-slate-800 dark:text-slate-100">
+                {sipPreview.fileName}
+              </span>
+              <button
+                type="button"
+                onClick={() => triggerDownloadDataUrl(sipPreview.dataUrl, sipPreview.fileName)}
+                className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg bg-pintu-primary px-3.5 py-1.5 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-0"
+              >
+                <Download className="h-3.5 w-3.5 shrink-0" />
+                Unduh Dokumen
+              </button>
+            </div>
+
+            {sipPreview.dataUrl.startsWith('data:image/') ? (
+              <div className="overflow-hidden rounded-xl border border-[#E5EAF1] bg-slate-100 dark:border-[#1E3557] dark:bg-[#091830]">
+                <img
+                  src={sipPreview.dataUrl}
+                  alt={sipPreview.fileName}
+                  className="max-h-[65vh] w-full object-contain"
+                />
+              </div>
+            ) : (
+              <iframe
+                title={sipPreview.fileName}
+                src={sipPreview.dataUrl}
+                className="h-[65vh] w-full rounded-xl border border-[#E5EAF1] bg-white dark:border-[#1E3557]"
+              />
+            )}
+          </div>
+        )}
       </ModalShell>
     </div>
   );

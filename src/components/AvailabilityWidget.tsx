@@ -531,10 +531,17 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                             <p className="text-[11px] text-slate-500 dark:text-slate-400">
                               {item.equipment.kode} · {item.equipment.kategori} · Kondisi {item.equipment.kondisi}
                             </p>
-                            {conflict && (
-                              <p className="mt-0.5 truncate text-[11px] text-amber-700 dark:text-amber-300">
-                                {formatRentangJamWib(conflict.jamMulai, conflict.jamSelesai)} · {conflict.namaPemohon}
+                            {item.activeSip ? (
+                              <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-blue-300">
+                                SIP Jangka Panjang · {item.activeSip.namaPeminjam}
+                                {item.activeSip.nomorSip ? ` (${item.activeSip.nomorSip})` : ''}
                               </p>
+                            ) : (
+                              conflict && (
+                                <p className="mt-0.5 truncate text-[11px] text-amber-700 dark:text-amber-300">
+                                  {formatRentangJamWib(conflict.jamMulai, conflict.jamSelesai)} · {conflict.namaPemohon}
+                                </p>
+                              )
                             )}
                           </div>
                           <div className="flex shrink-0 items-center gap-2">

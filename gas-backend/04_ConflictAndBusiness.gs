@@ -252,6 +252,19 @@ function saveLoanWithValidation_(actor, payload) {
       throw new Error('Jam selesai harus lebih besar dari jam mulai.');
     }
     var dates = dateRangeDays_(payload.tanggalMulai, payload.tanggalSelesai || payload.tanggalMulai);
+    var endRangeDate = payload.tanggalSelesai || payload.tanggalMulai;
+    if (payload.jenisAset === 'Peralatan') {
+      var activeSips = readTable_('DB_OPERATIONAL', 'SipLaptop');
+      for (var si = 0; si < activeSips.length; si++) {
+        var sp = activeSips[si];
+        if (String(sp.alatId) !== String(payload.asetId) || sp.status !== 'Aktif') continue;
+        var spStart = sp.tanggalMulai || '1900-01-01';
+        var spEnd = sp.tanggalBerakhir || '9999-12-31';
+        if (payload.tanggalMulai <= spEnd && endRangeDate >= spStart) {
+          throw new Error(payload.namaAset + ' sedang dipinjam melalui SIP Laptop aktif oleh ' + sp.namaPeminjam + (sp.nomorSip ? ' (' + sp.nomorSip + ')' : '') + '.');
+        }
+      }
+    }
     var existingLoans = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
 
     for (var d = 0; d < dates.length; d++) {

@@ -103,6 +103,7 @@ export function createKanwilSeedData(): PintuDatabaseSnapshot {
     agenda: [],
     peminjaman: [],
     pemeliharaanKendaraan: [],
+    sipLaptop: [],
     atkMaster: [],
     permintaanAtk: [],
     rencanaBelanja: [],

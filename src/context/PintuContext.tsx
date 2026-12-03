@@ -190,6 +190,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
       jamSelesai: cleanTime(item.jamSelesai),
     })),
     pemeliharaanKendaraan: arr(data.pemeliharaanKendaraan),
+    sipLaptop: arr(data.sipLaptop),
     atkMaster: arr(data.atkMaster),
     permintaanAtk: arr(data.permintaanAtk),
     rencanaBelanja: arr(data.rencanaBelanja),
@@ -238,6 +239,7 @@ function sanitizeSnapshotForSekelik(snap: PintuDatabaseSnapshot): PintuDatabaseS
       })),
     peminjaman: [],
     pemeliharaanKendaraan: [],
+    sipLaptop: [],
     atkMaster: [],
     permintaanAtk: [],
     rencanaBelanja: [],
@@ -833,13 +835,16 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const nextPeralatan = changedLoan?.jenisAset === 'Peralatan'
             ? prev.peralatan.map((a) => {
                 if (a.alatId !== changedLoan.asetId) return a;
-                const active = nextPeminjaman.some(
+                const activeLoan = nextPeminjaman.some(
                   (ln) =>
                     ln.jenisAset === 'Peralatan' &&
                     ln.asetId === a.alatId &&
                     (ln.status === 'Disetujui' || ln.status === 'Digunakan'),
                 );
-                return { ...a, status: active ? ('Dipinjam' as const) : ('Tersedia' as const) };
+                const activeSip = (prev.sipLaptop || []).some(
+                  (sp) => sp.alatId === a.alatId && sp.status === 'Aktif',
+                );
+                return { ...a, status: activeLoan || activeSip ? ('Dipinjam' as const) : ('Tersedia' as const) };
               })
             : prev.peralatan;
           const nextDrivers = changedLoan?.driverId
@@ -885,6 +890,69 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             pemeliharaanKendaraan: prev.pemeliharaanKendaraan.filter((m) => m.maintenanceId !== maintenanceId),
             lastSyncedAt: nowIso,
           };
+        }
+        case 'saveSipLaptop': {
+          if (!result || typeof result !== 'object') return prev;
+          const item = result as NonNullable<PintuDatabaseSnapshot['sipLaptop']>[number];
+          const curList = prev.sipLaptop || [];
+          const prevItem = curList.find((s) => s.sipId === item.sipId);
+          const nextSipList = prevItem
+            ? curList.map((s) => (s.sipId === item.sipId ? item : s))
+            : [item, ...curList];
+          const affectedAlatIds = new Set([item.alatId, prevItem?.alatId].filter(Boolean) as string[]);
+          const nextPeralatan = prev.peralatan.map((eq) => {
+            if (!affectedAlatIds.has(eq.alatId)) return eq;
+            const activeLoan = prev.peminjaman.some(
+              (ln) =>
+                ln.jenisAset === 'Peralatan' &&
+                ln.asetId === eq.alatId &&
+                (ln.status === 'Disetujui' || ln.status === 'Digunakan'),
+            );
+            const activeSip = nextSipList.some((s) => s.alatId === eq.alatId && s.status === 'Aktif');
+            return { ...eq, status: activeLoan || activeSip ? ('Dipinjam' as const) : ('Tersedia' as const) };
+          });
+          return { ...prev, sipLaptop: nextSipList, peralatan: nextPeralatan, lastSyncedAt: nowIso };
+        }
+        case 'returnSipLaptop': {
+          if (!result || typeof result !== 'object') return prev;
+          const item = result as NonNullable<PintuDatabaseSnapshot['sipLaptop']>[number];
+          const nextSipList = (prev.sipLaptop || []).map((s) => (s.sipId === item.sipId ? item : s));
+          const nextPeralatan = prev.peralatan.map((eq) => {
+            if (eq.alatId !== item.alatId) return eq;
+            const activeLoan = prev.peminjaman.some(
+              (ln) =>
+                ln.jenisAset === 'Peralatan' &&
+                ln.asetId === eq.alatId &&
+                (ln.status === 'Disetujui' || ln.status === 'Digunakan'),
+            );
+            const activeSip = nextSipList.some((s) => s.alatId === eq.alatId && s.status === 'Aktif');
+            return {
+              ...eq,
+              kondisi: item.kondisiKembali === 'Perbaikan' ? ('Perbaikan' as const) : eq.kondisi,
+              status: activeLoan || activeSip ? ('Dipinjam' as const) : ('Tersedia' as const),
+            };
+          });
+          return { ...prev, sipLaptop: nextSipList, peralatan: nextPeralatan, lastSyncedAt: nowIso };
+        }
+        case 'deleteSipLaptop': {
+          const sipId = String(payload.sipId || '');
+          const curList = prev.sipLaptop || [];
+          const removed = curList.find((s) => s.sipId === sipId);
+          const nextSipList = curList.filter((s) => s.sipId !== sipId);
+          const nextPeralatan = removed
+            ? prev.peralatan.map((eq) => {
+                if (eq.alatId !== removed.alatId) return eq;
+                const activeLoan = prev.peminjaman.some(
+                  (ln) =>
+                    ln.jenisAset === 'Peralatan' &&
+                    ln.asetId === eq.alatId &&
+                    (ln.status === 'Disetujui' || ln.status === 'Digunakan'),
+                );
+                const activeSip = nextSipList.some((s) => s.alatId === eq.alatId && s.status === 'Aktif');
+                return { ...eq, status: activeLoan || activeSip ? ('Dipinjam' as const) : ('Tersedia' as const) };
+              })
+            : prev.peralatan;
+          return { ...prev, sipLaptop: nextSipList, peralatan: nextPeralatan, lastSyncedAt: nowIso };
         }
         case 'createAtkRequest': {
           if (!result || typeof result !== 'object') return prev;

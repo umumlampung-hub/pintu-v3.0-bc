@@ -6,6 +6,7 @@ import type {
   PeralatanElektronik,
   PintuDatabaseSnapshot,
   Ruangan,
+  SipLaptopRecord,
 } from '../types/pintu';
 import { getTodayWib } from './formatters';
 
@@ -33,6 +34,7 @@ export interface EquipmentAvailabilityItem {
   equipment: PeralatanElektronik;
   status: 'Tersedia' | 'Dipinjam' | 'Dipesan' | 'Perbaikan';
   conflicts: PeminjamanAset[];
+  activeSip?: SipLaptopRecord;
 }
 
 export interface DriverAvailabilityItem {
@@ -175,16 +177,26 @@ export function getVehicleAvailability(
 }
 
 export function getEquipmentAvailability(
-  snapshot: Pick<PintuDatabaseSnapshot, 'peralatan' | 'peminjaman'>,
+  snapshot: Pick<PintuDatabaseSnapshot, 'peralatan' | 'peminjaman' | 'sipLaptop'>,
   range: AvailabilityRange,
 ): EquipmentAvailabilityItem[] {
   const today = getTodayWib();
   const includesToday = range.tanggalMulai <= today && range.tanggalSelesai >= today;
   const overlapping = getOverlappingLoans(snapshot.peminjaman, 'Peralatan', range);
+  const activeSips = (snapshot.sipLaptop || []).filter((s) => {
+    if (s.status !== 'Aktif' || !s.alatId) return false;
+    const sipStart = s.tanggalMulai || '1900-01-01';
+    const sipEnd = s.tanggalBerakhir || '9999-12-31';
+    return range.tanggalMulai <= sipEnd && range.tanggalSelesai >= sipStart;
+  });
 
   return snapshot.peralatan.map((equipment) => {
     if (equipment.kondisi === 'Perbaikan') {
       return { equipment, status: 'Perbaikan', conflicts: [] };
+    }
+    const activeSip = activeSips.find((s) => s.alatId === equipment.alatId);
+    if (activeSip) {
+      return { equipment, status: 'Dipinjam', conflicts: [], activeSip };
     }
     const conflicts = overlapping.filter((ln) => ln.asetId === equipment.alatId);
     const hasApprovedOrActive = conflicts.some((ln) => ln.status === 'Disetujui' || ln.status === 'Digunakan');

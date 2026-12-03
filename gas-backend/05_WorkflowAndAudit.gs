@@ -108,6 +108,7 @@ function buildBootstrapRestTables_(roles, isPublicOnly) {
     pemeliharaanKendaraan: (roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana TURT') !== -1)
       ? readTable_('DB_OPERATIONAL', 'PemeliharaanKendaraan')
       : [],
+    sipLaptop: isPublicOnly ? [] : readTable_('DB_OPERATIONAL', 'SipLaptop'),
     atkMaster: isPublicOnly ? [] : readTable_('DB_SUPPORT', 'ATKMaster'),
     permintaanAtk: isPublicOnly ? [] : readTable_('DB_SUPPORT', 'PermintaanATK').map(function (r) {
       r.items = JSON.parse(r.itemsJson || '[]');

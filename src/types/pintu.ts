@@ -217,6 +217,36 @@ export interface PemeliharaanKendaraanBbm {
   createdAt: string;
 }
 
+export type SipLaptopStatus = 'Aktif' | 'Dikembalikan' | 'Berakhir';
+
+export interface SipLaptopRecord {
+  sipId: string;
+  alatId: string;
+  kodeAset?: string;
+  namaLaptop: string;
+  spesifikasiAtauSn?: string;
+  peminjamId: string;
+  namaPeminjam: string;
+  nipPeminjam?: string;
+  jabatanPeminjam?: string;
+  unitId: string;
+  nomorSip?: string;
+  tanggalMulai: string; // YYYY-MM-DD
+  tanggalBerakhir?: string; // YYYY-MM-DD
+  tanggalKembali?: string; // YYYY-MM-DD
+  keperluan: string;
+  kondisiPinjam?: 'Baik' | 'Perbaikan';
+  kondisiKembali?: string;
+  status: SipLaptopStatus;
+  namaDokumenSip?: string;
+  docDataUrlSip?: string;
+  docDriveIdSip?: string;
+  catatan?: string;
+  dicatatOleh?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface ATKMasterItem {
   atkId: string;
   kode: string;
@@ -525,6 +555,7 @@ export interface PintuDatabaseSnapshot {
   agenda: AgendaItem[];
   peminjaman: PeminjamanAset[];
   pemeliharaanKendaraan: PemeliharaanKendaraanBbm[];
+  sipLaptop?: SipLaptopRecord[];
   atkMaster: ATKMasterItem[];
   permintaanAtk: PermintaanATK[];
   rencanaBelanja: RencanaBelanja[];

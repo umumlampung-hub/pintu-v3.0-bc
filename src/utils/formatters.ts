@@ -56,6 +56,19 @@ export function formatClockWib(date: Date): { dateText: string; timeText: string
   return { dateText, timeText: `${timeText} WIB` };
 }
 
+export function getGreetingWib(date: Date = new Date()): string {
+  const hourStr = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Jakarta',
+    hour: 'numeric',
+    hour12: false,
+  }).format(date);
+  const hour = Number(hourStr) % 24;
+  if (hour >= 4 && hour < 11) return 'Selamat Pagi';
+  if (hour >= 11 && hour < 15) return 'Selamat Siang';
+  if (hour >= 15 && hour < 18) return 'Selamat Sore';
+  return 'Selamat Malam';
+}
+
 export function formatRupiah(nominal: number): string {
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',

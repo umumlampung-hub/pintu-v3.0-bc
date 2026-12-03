@@ -4,6 +4,7 @@ import {
   Building2,
   CalendarClock,
   Car,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -712,23 +713,30 @@ export const FormRoomAvailabilityPanel: React.FC<FormRoomAvailabilityPanelProps>
 interface FormAssetAvailabilityStripProps {
   jenisAset: 'Kendaraan' | 'Peralatan';
   selectedAsetId: string;
+  selectedAsetIds?: string[];
+  multiSelect?: boolean;
   tanggalMulai: string;
   tanggalSelesai: string;
   jamMulai: string;
   jamSelesai: string;
   onSelectAsetId: (asetId: string) => void;
+  onToggleAsetId?: (asetId: string) => void;
 }
 
 export const FormAssetAvailabilityStrip: React.FC<FormAssetAvailabilityStripProps> = ({
   jenisAset,
   selectedAsetId,
+  selectedAsetIds = [],
+  multiSelect = false,
   tanggalMulai,
   tanggalSelesai,
   jamMulai,
   jamSelesai,
   onSelectAsetId,
+  onToggleAsetId,
 }) => {
   const { snapshot } = usePintu();
+  const [kategoriFilter, setKategoriFilter] = useState<string>('ALL');
   const range: AvailabilityRange = { tanggalMulai, tanggalSelesai, jamMulai, jamSelesai };
 
   const items = useMemo(() => {
@@ -737,6 +745,7 @@ export const FormAssetAvailabilityStrip: React.FC<FormAssetAvailabilityStripProp
         id: v.vehicle.kendaraanId,
         name: v.vehicle.merkJenis,
         meta: `${v.vehicle.nopol} · ${v.vehicle.kapasitas} org`,
+        kategori: 'Kendaraan',
         status: v.status,
         conflict: v.conflicts[0],
       }));
@@ -745,74 +754,175 @@ export const FormAssetAvailabilityStrip: React.FC<FormAssetAvailabilityStripProp
       id: e.equipment.alatId,
       name: e.equipment.namaAlat,
       meta: `${e.equipment.kode} · ${e.equipment.kategori}`,
+      kategori: e.equipment.kategori,
       status: e.status,
       conflict: e.conflicts[0],
     }));
   }, [jenisAset, snapshot, tanggalMulai, tanggalSelesai, jamMulai, jamSelesai]);
 
-  const selectedItem = items.find((x) => x.id === selectedAsetId);
+  const equipmentCategories = useMemo(() => {
+    if (jenisAset !== 'Peralatan') return [];
+    const cats = Array.from(new Set(items.map((x) => x.kategori).filter(Boolean)));
+    return cats;
+  }, [jenisAset, items]);
+
+  const activeCategory =
+    jenisAset === 'Peralatan' && kategoriFilter !== 'ALL' && equipmentCategories.includes(kategoriFilter)
+      ? kategoriFilter
+      : 'ALL';
+
+  const visibleItems = useMemo(() => {
+    if (jenisAset !== 'Peralatan' || activeCategory === 'ALL') return items;
+    return items.filter((x) => x.kategori === activeCategory);
+  }, [jenisAset, activeCategory, items]);
+
+  const selectedItems = useMemo(() => {
+    if (multiSelect) {
+      const idSet = new Set(selectedAsetIds);
+      return items.filter((x) => idSet.has(x.id));
+    }
+    return items.filter((x) => x.id === selectedAsetId);
+  }, [multiSelect, selectedAsetIds, selectedAsetId, items]);
+
+  const unavailableSelected = selectedItems.filter((x) => x.status !== 'Tersedia');
   const freeItems = items.filter((x) => x.status === 'Tersedia');
 
   return (
     <div className="space-y-2.5 rounded-xl border border-[#E5EAF1] bg-[#F3F5F9]/80 p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-semibold text-slate-900 dark:text-white">
-          Cek Ketersediaan {jenisAset === 'Kendaraan' ? 'Armada' : 'Peralatan'} pada Jadwal Dipilih
+          {multiSelect
+            ? 'Pilih & Cek Ketersediaan Peralatan (bisa lebih dari 1 jenis/unit)'
+            : `Cek Ketersediaan ${jenisAset === 'Kendaraan' ? 'Armada' : 'Peralatan'} pada Jadwal Dipilih`}
         </span>
         <span className="font-mono-tabular text-[11px] font-medium text-slate-600 dark:text-slate-300">
           {freeItems.length}/{items.length} unit tersedia
         </span>
       </div>
 
-      {selectedItem && (
-        <div
-          className={`flex items-start gap-2 rounded-lg border p-2.5 text-xs ${
-            selectedItem.status === 'Tersedia'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
-              : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
-          }`}
-        >
-          {selectedItem.status === 'Tersedia' ? (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-          ) : (
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          )}
-          <div className="min-w-0 flex-1">
-            <p className="font-semibold">
-              {selectedItem.name}: {selectedItem.status}
-            </p>
-            {selectedItem.conflict ? (
-              <p className="mt-0.5 text-[11px]">
-                Bentrok slot {formatRentangJamWib(selectedItem.conflict.jamMulai, selectedItem.conflict.jamSelesai)} oleh{' '}
-                {selectedItem.conflict.namaPemohon} ({selectedItem.conflict.status}).
-              </p>
-            ) : selectedItem.status === 'Perawatan' || selectedItem.status === 'Perbaikan' ? (
-              <p className="mt-0.5 text-[11px]">
-                Unit sedang dalam {selectedItem.status.toLowerCase()}, pilih unit lain yang berstatus Tersedia di bawah.
-              </p>
-            ) : null}
-          </div>
+      {multiSelect && equipmentCategories.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {['ALL', ...equipmentCategories].map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setKategoriFilter(cat)}
+              className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                activeCategory === cat
+                  ? 'bg-pintu-primary text-pintu-on-primary'
+                  : 'border border-[#E5EAF1] bg-white text-slate-600 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              {cat === 'ALL' ? `Semua (${items.length})` : cat}
+            </button>
+          ))}
         </div>
       )}
 
-      {items.length > 0 && (
-        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-          {items.map((item) => {
-            const active = item.id === selectedAsetId;
+      {multiSelect ? (
+        selectedItems.length > 0 && (
+          <div
+            className={`flex items-start gap-2 rounded-lg border p-2.5 text-xs ${
+              unavailableSelected.length === 0
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
+                : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
+            }`}
+          >
+            {unavailableSelected.length === 0 ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            ) : (
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            )}
+            <div className="min-w-0 flex-1">
+              {unavailableSelected.length === 0 ? (
+                <p className="font-semibold">
+                  {selectedItems.length} peralatan dipilih dan seluruhnya tersedia pada jadwal ini.
+                </p>
+              ) : (
+                <>
+                  <p className="font-semibold">
+                    {unavailableSelected.length} dari {selectedItems.length} peralatan terpilih sedang tidak tersedia:
+                  </p>
+                  <ul className="mt-1 space-y-0.5 text-[11px]">
+                    {unavailableSelected.map((u) => (
+                      <li key={u.id}>
+                        • <span className="font-semibold">{u.name}</span> ({u.status}
+                        {u.conflict
+                          ? ` — bentrok ${formatRentangJamWib(u.conflict.jamMulai, u.conflict.jamSelesai)} oleh ${u.conflict.namaPemohon}`
+                          : ''}
+                        )
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          </div>
+        )
+      ) : (
+        selectedItems[0] && (
+          <div
+            className={`flex items-start gap-2 rounded-lg border p-2.5 text-xs ${
+              selectedItems[0].status === 'Tersedia'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
+                : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
+            }`}
+          >
+            {selectedItems[0].status === 'Tersedia' ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            ) : (
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">
+                {selectedItems[0].name}: {selectedItems[0].status}
+              </p>
+              {selectedItems[0].conflict ? (
+                <p className="mt-0.5 text-[11px]">
+                  Bentrok slot {formatRentangJamWib(selectedItems[0].conflict.jamMulai, selectedItems[0].conflict.jamSelesai)} oleh{' '}
+                  {selectedItems[0].conflict.namaPemohon} ({selectedItems[0].conflict.status}).
+                </p>
+              ) : selectedItems[0].status === 'Perawatan' || selectedItems[0].status === 'Perbaikan' ? (
+                <p className="mt-0.5 text-[11px]">
+                  Unit sedang dalam {selectedItems[0].status.toLowerCase()}, pilih unit lain yang berstatus Tersedia di bawah.
+                </p>
+              ) : null}
+            </div>
+          </div>
+        )
+      )}
+
+      {visibleItems.length > 0 && (
+        <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+          {visibleItems.map((item) => {
+            const active = multiSelect ? selectedAsetIds.includes(item.id) : item.id === selectedAsetId;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => onSelectAsetId(item.id)}
+                onClick={() => (multiSelect && onToggleAsetId ? onToggleAsetId(item.id) : onSelectAsetId(item.id))}
                 className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition ${
                   active
                     ? 'border-pintu-primary bg-white ring-1 ring-pintu-primary/30 dark:border-pintu-accent dark:bg-[#0C1E3A] dark:ring-pintu-accent/30'
                     : 'border-[#E5EAF1] bg-white hover:border-slate-300 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:hover:border-slate-600'
                 }`}
               >
-                <div className="min-w-0">
-                  <p className="truncate font-semibold text-slate-900 dark:text-white">{item.name}</p>
-                  <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">{item.meta}</p>
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  {multiSelect && (
+                    <span
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                        active
+                          ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
+                          : 'border-slate-300 bg-white dark:border-slate-600 dark:bg-[#091830]'
+                      }`}
+                    >
+                      {active && <Check className="h-3 w-3" />}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-slate-900 dark:text-white">{item.name}</p>
+                    <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">{item.meta}</p>
+                  </div>
                 </div>
                 <StatusLabel status={item.status} />
               </button>

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, CalendarPlus, Car, CheckCircle2, Edit3, X } from 'lucide-react';
+import { AlertTriangle, CalendarPlus, Car, CheckCircle2, Edit3, Laptop, X } from 'lucide-react';
 import { FormAssetAvailabilityStrip, FormRoomAvailabilityPanel } from '../components/AvailabilityWidget';
 import { ModalShell } from '../components/CommonUI';
 import { usePintu } from '../context/PintuContext';
@@ -25,7 +25,7 @@ function toMins(hhmm: string): number {
 }
 
 export const RekamAgendaView: React.FC = () => {
-  const { snapshot, performAction, notify, editingAgenda, setEditingAgenda, setActiveMenu } = usePintu();
+  const { snapshot, performAction, notify, editingAgenda, setEditingAgenda, setActiveMenu, setPeminjamanPrefill } = usePintu();
   const today = getTodayWib();
 
   const [judul, setJudul] = useState(editingAgenda?.judul || '');
@@ -43,6 +43,7 @@ export const RekamAgendaView: React.FC = () => {
   const [prioritas, setPrioritas] = useState<AgendaPrioritas>(editingAgenda?.prioritas || 'Sedang');
   const [catatanDisposisi, setCatatanDisposisi] = useState(editingAgenda?.catatanDisposisi || '');
   const [butuhMobil, setButuhMobil] = useState(editingAgenda?.butuhMobil || false);
+  const [butuhPeralatan, setButuhPeralatan] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Pop-up Pengajuan Peminjaman Kendaraan / Peralatan saat checkbox dicentang
@@ -556,6 +557,35 @@ export const RekamAgendaView: React.FC = () => {
                 </button>
               </div>
             )}
+
+            <label className="flex cursor-pointer items-center gap-2.5 border-t border-[#E5EAF1] pt-2.5 text-xs font-medium text-slate-800 dark:border-[#1E3557] dark:text-slate-200">
+              <input
+                type="checkbox"
+                checked={butuhPeralatan}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setButuhPeralatan(checked);
+                  if (checked) {
+                    setPeminjamanPrefill({
+                      jenisAset: 'Peralatan',
+                      tanggalMulai,
+                      tanggalSelesai: isMultiDay ? tanggalSelesai : tanggalMulai,
+                      jamMulai,
+                      jamSelesai,
+                      tujuan: effectiveLokasi || '',
+                      keperluan: judul.trim() ? `Kebutuhan Peralatan Agenda: ${judul.trim()}` : '',
+                      openForm: true,
+                    });
+                    setActiveMenu('peminjaman');
+                  }
+                }}
+                className="h-4 w-4 rounded border-slate-300 accent-pintu-primary"
+              />
+              <Laptop className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+              <span>
+                Kebutuhan Peralatan (Otomatis cek peralatan tersedia &amp; terbitkan status disetujui)
+              </span>
+            </label>
           </div>
         )}
 

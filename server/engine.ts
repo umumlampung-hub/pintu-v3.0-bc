@@ -1185,41 +1185,69 @@ export class PintuEngine {
           throw new Error('Jam selesai harus lebih besar dari jam mulai.');
         }
 
-        const asetId = String(payload.asetId);
-        if (payload.jenisAset === 'Peralatan') {
-          const sipConflict = (this.state.snapshot.sipLaptop || []).find((s) => {
-            if (s.alatId !== asetId || s.status !== 'Aktif') return false;
-            const sipStart = s.tanggalMulai || '1900-01-01';
-            const sipEnd = s.tanggalBerakhir || '9999-12-31';
-            return tanggalMulai <= sipEnd && tanggalSelesai >= sipStart;
-          });
-          if (sipConflict) {
-            throw new Error(
-              `${String(payload.namaAset)} sedang dipinjam melalui SIP Laptop aktif oleh ${sipConflict.namaPeminjam}${sipConflict.nomorSip ? ` (${sipConflict.nomorSip})` : ''}.`,
-            );
-          }
+        const isBatchPayload = Array.isArray(payload.asetItems) && payload.asetItems.length > 0;
+        const rawItems: Array<{ asetId: string; namaAset: string }> = isBatchPayload
+          ? (payload.asetItems as Array<Record<string, unknown>>).map((it) => ({
+              asetId: String(it?.asetId || '').trim(),
+              namaAset: String(it?.namaAset || it?.asetId || '').trim(),
+            }))
+          : [
+              {
+                asetId: String(payload.asetId || '').trim(),
+                namaAset: String(payload.namaAset || payload.asetId || '').trim(),
+              },
+            ];
+
+        const seenIds = new Set<string>();
+        const itemsToCreate: Array<{ asetId: string; namaAset: string }> = [];
+        for (const it of rawItems) {
+          if (!it.asetId || seenIds.has(it.asetId)) continue;
+          seenIds.add(it.asetId);
+          itemsToCreate.push(it);
         }
-        for (const tgl of dates) {
-          for (const ln of this.state.snapshot.peminjaman) {
-            if (ln.asetId !== asetId) continue;
-            if (['Ditolak', 'Dibatalkan', 'Selesai'].includes(ln.status)) continue;
-            if (
-              tgl >= ln.tanggalMulai &&
-              tgl <= ln.tanggalSelesai &&
-              timeOverlaps(jamMulai, jamSelesai, ln.jamMulai, ln.jamSelesai)
-            ) {
+        if (itemsToCreate.length === 0) {
+          throw new Error('Pilih minimal 1 aset yang akan dipinjam.');
+        }
+
+        for (const item of itemsToCreate) {
+          if (payload.jenisAset === 'Peralatan') {
+            const sipConflict = (this.state.snapshot.sipLaptop || []).find((s) => {
+              if (s.alatId !== item.asetId || s.status !== 'Aktif') return false;
+              const sipStart = s.tanggalMulai || '1900-01-01';
+              const sipEnd = s.tanggalBerakhir || '9999-12-31';
+              return tanggalMulai <= sipEnd && tanggalSelesai >= sipStart;
+            });
+            if (sipConflict) {
               throw new Error(
-                `Bentrok peminjaman ${String(payload.namaAset)} pada ${tgl} (${ln.jamMulai}–${ln.jamSelesai}) oleh ${ln.namaPemohon}`,
+                `${item.namaAset} sedang dipinjam melalui SIP Laptop aktif oleh ${sipConflict.namaPeminjam}${sipConflict.nomorSip ? ` (${sipConflict.nomorSip})` : ''}.`,
               );
+            }
+          }
+          for (const tgl of dates) {
+            for (const ln of this.state.snapshot.peminjaman) {
+              if (ln.asetId !== item.asetId) continue;
+              if (['Ditolak', 'Dibatalkan', 'Selesai'].includes(ln.status)) continue;
+              if (
+                tgl >= ln.tanggalMulai &&
+                tgl <= ln.tanggalSelesai &&
+                timeOverlaps(jamMulai, jamSelesai, ln.jamMulai, ln.jamSelesai)
+              ) {
+                throw new Error(
+                  `Bentrok peminjaman ${item.namaAset} pada ${tgl} (${ln.jamMulai}–${ln.jamSelesai}) oleh ${ln.namaPemohon}`,
+                );
+              }
             }
           }
         }
 
-        const loan: PeminjamanAset = {
-          pinjamId: `PJM-${Date.now()}`,
+        const baseTs = Date.now();
+        const nowIso = new Date().toISOString();
+        const sharedBatchId = dates.length > 1 || itemsToCreate.length > 1 ? `BATCH-PJM-${baseTs}` : undefined;
+        const createdLoans: PeminjamanAset[] = itemsToCreate.map((item, idx) => ({
+          pinjamId: itemsToCreate.length > 1 ? `PJM-${baseTs}-${idx}` : `PJM-${baseTs}`,
           jenisAset: payload.jenisAset as PeminjamanAset['jenisAset'],
-          asetId,
-          namaAset: String(payload.namaAset),
+          asetId: item.asetId,
+          namaAset: item.namaAset,
           pemohonId: user.userId,
           namaPemohon: user.nama,
           noWaPemohon: payload.noWaPemohon ? String(payload.noWaPemohon) : user.noWa,
@@ -1232,20 +1260,33 @@ export class PintuEngine {
           keperluan: String(payload.keperluan),
           penumpang: Number(payload.penumpang || 1),
           status: 'Menunggu',
-          batchMultiHariId: dates.length > 1 ? `BATCH-PJM-${Date.now()}` : undefined,
-          createdAt: new Date().toISOString(),
-        };
-        this.state.snapshot.peminjaman.unshift(loan);
+          batchMultiHariId: sharedBatchId,
+          createdAt: nowIso,
+        }));
+
+        for (let i = createdLoans.length - 1; i >= 0; i--) {
+          this.state.snapshot.peminjaman.unshift(createdLoans[i]);
+        }
+
+        const summaryNames = createdLoans.map((l) => l.namaAset).join(', ');
         this.addNotification(
           ['Approver', 'Pelaksana TURT', 'Admin'],
-          `Permohonan Peminjaman ${loan.jenisAset}`,
-          `${user.nama} mengajukan ${loan.namaAset} (${tanggalMulai})`,
+          `Permohonan Peminjaman ${createdLoans[0].jenisAset}`,
+          createdLoans.length > 1
+            ? `${user.nama} mengajukan ${createdLoans.length} peralatan (${summaryNames}) pada ${tanggalMulai}`
+            : `${user.nama} mengajukan ${createdLoans[0].namaAset} (${tanggalMulai})`,
           'peminjaman',
-          loan.pinjamId,
+          createdLoans[0].pinjamId,
         );
-        this.addAudit(user, 'PeminjamanAset', 'CREATE', loan.pinjamId, `Pengajuan ${loan.namaAset}`);
+        this.addAudit(
+          user,
+          'PeminjamanAset',
+          'CREATE',
+          createdLoans[0].pinjamId,
+          createdLoans.length > 1 ? `Pengajuan ${createdLoans.length} peralatan: ${summaryNames}` : `Pengajuan ${createdLoans[0].namaAset}`,
+        );
         this.persist();
-        return loan;
+        return isBatchPayload ? createdLoans : createdLoans[0];
       }
 
       case 'approveLoan': {

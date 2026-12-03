@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Car,
   CheckCircle2,
@@ -18,6 +18,7 @@ import {
   Upload,
   UserCheck,
   Users,
+  X,
 } from 'lucide-react';
 import { FormAssetAvailabilityStrip, RealTimeAvailabilityWidget } from '../components/AvailabilityWidget';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
@@ -54,7 +55,8 @@ const JENIS_PEMELIHARAAN_OPTIONS: PemeliharaanJenis[] = [
 const JENIS_BBM_OPTIONS = ['Pertamax', 'Pertamax Turbo', 'Pertalite', 'Dexlite', 'Pertamina Dex', 'Solar / Biosolar'];
 
 export const PeminjamanView: React.FC = () => {
-  const { snapshot, currentUser, token, performAction, notify, setActiveMenu } = usePintu();
+  const { snapshot, currentUser, token, performAction, notify, setActiveMenu, peminjamanPrefill, setPeminjamanPrefill } =
+    usePintu();
   const today = getTodayWib();
 
   const [subTab, setSubTab] = useState<'permohonan' | 'ketersediaan' | 'sip-laptop' | 'pemeliharaan'>('permohonan');
@@ -65,6 +67,7 @@ export const PeminjamanView: React.FC = () => {
   // Form Pengajuan
   const [jenisAset, setJenisAset] = useState<'Kendaraan' | 'Peralatan'>('Kendaraan');
   const [asetId, setAsetId] = useState<string>(snapshot.kendaraan[0]?.kendaraanId || '');
+  const [selectedEquipmentIds, setSelectedEquipmentIds] = useState<string[]>([]);
   const [tanggalMulai, setTanggalMulai] = useState(today);
   const [tanggalSelesai, setTanggalSelesai] = useState(today);
   const [jamMulai, setJamMulai] = useState('08:00');
@@ -150,6 +153,35 @@ export const PeminjamanView: React.FC = () => {
     'Pelaksana TURT',
     'Approver',
   );
+
+  useEffect(() => {
+    if (!peminjamanPrefill) return;
+    setSubTab('permohonan');
+    const nextJenis = peminjamanPrefill.jenisAset || 'Peralatan';
+    setJenisAset(nextJenis);
+    if (nextJenis === 'Kendaraan') {
+      setAsetId(peminjamanPrefill.asetId || snapshot.kendaraan[0]?.kendaraanId || '');
+    } else {
+      setSelectedEquipmentIds(peminjamanPrefill.asetId ? [peminjamanPrefill.asetId] : []);
+      setAsetId(peminjamanPrefill.asetId || snapshot.peralatan[0]?.alatId || '');
+    }
+    if (peminjamanPrefill.tanggalMulai) setTanggalMulai(peminjamanPrefill.tanggalMulai);
+    if (peminjamanPrefill.tanggalSelesai) setTanggalSelesai(peminjamanPrefill.tanggalSelesai);
+    if (peminjamanPrefill.jamMulai) setJamMulai(peminjamanPrefill.jamMulai);
+    if (peminjamanPrefill.jamSelesai) setJamSelesai(peminjamanPrefill.jamSelesai);
+    if (peminjamanPrefill.tujuan !== undefined) setTujuan(peminjamanPrefill.tujuan);
+    if (peminjamanPrefill.keperluan !== undefined) setKeperluan(peminjamanPrefill.keperluan);
+    if (peminjamanPrefill.openForm !== false && canRequest) {
+      setFormOpen(true);
+    }
+    setPeminjamanPrefill(null);
+  }, [
+    peminjamanPrefill,
+    setPeminjamanPrefill,
+    canRequest,
+    snapshot.kendaraan,
+    snapshot.peralatan,
+  ]);
 
   const unitLabelMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -249,26 +281,95 @@ export const PeminjamanView: React.FC = () => {
     return { carActive, eqActive: eqLoanActive + sipActive, sipActive, waiting, total: snapshot.peminjaman.length };
   }, [snapshot.peminjaman, snapshot.sipLaptop]);
 
+  const toggleEquipmentId = (id: string) => {
+    setSelectedEquipmentIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
   const handleSubmitLoan = async (e: React.FormEvent) => {
     e.preventDefault();
-    const chosen = assetOptions.find((o) => o.id === asetId) || assetOptions[0];
-    if (!chosen) return;
     setSubmitting(true);
     try {
-      const created = await performAction<PeminjamanAset>('createLoan', {
-        jenisAset,
-        asetId: chosen.id,
-        namaAset: chosen.label,
-        tanggalMulai,
-        tanggalSelesai,
-        jamMulai,
-        jamSelesai,
-        tujuan,
-        keperluan,
-        penumpang,
-      });
-      notify('success', `Permohonan ${created.namaAset} berhasil dikirim.`);
+      if (jenisAset === 'Peralatan') {
+        const chosenItems = selectedEquipmentIds
+          .map((id) => assetOptions.find((o) => o.id === id))
+          .filter((o): o is { id: string; label: string } => Boolean(o));
+        if (chosenItems.length === 0) {
+          notify('error', 'Pilih minimal 1 peralatan yang akan dipinjam.');
+          return;
+        }
+        if (chosenItems.length === 1) {
+          const created = await performAction<PeminjamanAset>('createLoan', {
+            jenisAset,
+            asetId: chosenItems[0].id,
+            namaAset: chosenItems[0].label,
+            tanggalMulai,
+            tanggalSelesai,
+            jamMulai,
+            jamSelesai,
+            tujuan,
+            keperluan,
+            penumpang,
+          });
+          notify('success', `Permohonan ${created.namaAset} berhasil dikirim.`);
+        } else {
+          const createdRes = await performAction<PeminjamanAset | PeminjamanAset[]>('createLoan', {
+            jenisAset,
+            asetId: chosenItems[0].id,
+            namaAset: chosenItems[0].label,
+            asetItems: chosenItems.map((c) => ({ asetId: c.id, namaAset: c.label })),
+            tanggalMulai,
+            tanggalSelesai,
+            jamMulai,
+            jamSelesai,
+            tujuan,
+            keperluan,
+            penumpang,
+          });
+          if (!Array.isArray(createdRes)) {
+            for (let i = 1; i < chosenItems.length; i++) {
+              await performAction<PeminjamanAset>('createLoan', {
+                jenisAset,
+                asetId: chosenItems[i].id,
+                namaAset: chosenItems[i].label,
+                tanggalMulai,
+                tanggalSelesai,
+                jamMulai,
+                jamSelesai,
+                tujuan,
+                keperluan,
+                penumpang,
+              });
+            }
+          }
+          notify(
+            'success',
+            `Permohonan ${chosenItems.length} peralatan (${chosenItems.map((c) => c.label).join(', ')}) berhasil dikirim.`,
+          );
+        }
+      } else {
+        const chosen = assetOptions.find((o) => o.id === asetId) || assetOptions[0];
+        if (!chosen) {
+          notify('error', 'Pilih unit kendaraan terlebih dahulu.');
+          return;
+        }
+        const created = await performAction<PeminjamanAset>('createLoan', {
+          jenisAset,
+          asetId: chosen.id,
+          namaAset: chosen.label,
+          tanggalMulai,
+          tanggalSelesai,
+          jamMulai,
+          jamSelesai,
+          tujuan,
+          keperluan,
+          penumpang,
+        });
+        notify('success', `Permohonan ${created.namaAset} berhasil dikirim.`);
+      }
       setFormOpen(false);
+      setSelectedEquipmentIds([]);
       setTujuan('');
       setKeperluan('');
     } catch (err) {
@@ -715,6 +816,7 @@ export const PeminjamanView: React.FC = () => {
             onClick={() => {
               setJenisAset('Kendaraan');
               setAsetId(snapshot.kendaraan[0]?.kendaraanId || '');
+              setSelectedEquipmentIds([]);
               setFormOpen(true);
             }}
             className="inline-flex shrink-0 items-center gap-2 self-start rounded-lg bg-pintu-primary px-4 py-2.5 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary sm:self-auto"
@@ -759,6 +861,7 @@ export const PeminjamanView: React.FC = () => {
         onPickAsset={(payload) => {
           setJenisAset(payload.jenisAset);
           setAsetId(payload.asetId);
+          setSelectedEquipmentIds(payload.jenisAset === 'Peralatan' ? [payload.asetId] : []);
           setTanggalMulai(payload.tanggalMulai);
           setTanggalSelesai(payload.tanggalSelesai);
           setJamMulai(payload.jamMulai);
@@ -1844,7 +1947,7 @@ export const PeminjamanView: React.FC = () => {
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={handleSubmitLoan} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className={`grid gap-3 ${jenisAset === 'Peralatan' ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Jenis Fasilitas</label>
               <select
@@ -1852,11 +1955,11 @@ export const PeminjamanView: React.FC = () => {
                 onChange={(e) => {
                   const j = e.target.value as 'Kendaraan' | 'Peralatan';
                   setJenisAset(j);
-                  setAsetId(
-                    j === 'Kendaraan'
-                      ? snapshot.kendaraan[0]?.kendaraanId || ''
-                      : snapshot.peralatan[0]?.alatId || '',
-                  );
+                  if (j === 'Kendaraan') {
+                    setAsetId(snapshot.kendaraan[0]?.kendaraanId || '');
+                  } else {
+                    setAsetId(snapshot.peralatan[0]?.alatId || '');
+                  }
                 }}
                 className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               >
@@ -1864,20 +1967,69 @@ export const PeminjamanView: React.FC = () => {
                 <option value="Peralatan">Peralatan Elektronik (Laptop/Kamera/Proyektor)</option>
               </select>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Pilih Unit</label>
-              <select
-                value={asetId}
-                onChange={(e) => setAsetId(e.target.value)}
-                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              >
-                {assetOptions.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {jenisAset === 'Kendaraan' ? (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Pilih Unit</label>
+                <select
+                  value={asetId}
+                  onChange={(e) => setAsetId(e.target.value)}
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                >
+                  {assetOptions.length === 0 && (
+                    <option value="">Belum ada master kendaraan</option>
+                  )}
+                  {assetOptions.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Peralatan Dipilih ({selectedEquipmentIds.length})
+                  </label>
+                  {selectedEquipmentIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedEquipmentIds([])}
+                      className="text-[11px] font-medium text-rose-600 hover:underline dark:text-rose-400"
+                    >
+                      Kosongkan pilihan
+                    </button>
+                  )}
+                </div>
+                {selectedEquipmentIds.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-400">
+                    Centang 1 atau lebih peralatan (mis. 1 laptop dan 1 kamera) pada daftar ketersediaan di bawah.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-2 dark:border-[#1E3557] dark:bg-[#091830]">
+                    {selectedEquipmentIds.map((id) => {
+                      const opt = assetOptions.find((o) => o.id === id);
+                      return (
+                        <span
+                          key={id}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-pintu-primary/30 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 dark:border-pintu-accent/40 dark:bg-[#0C1E3A] dark:text-slate-100"
+                        >
+                          <span>{opt?.label || id}</span>
+                          <button
+                            type="button"
+                            onClick={() => toggleEquipmentId(id)}
+                            aria-label={`Hapus ${opt?.label || id}`}
+                            className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -1930,11 +2082,14 @@ export const PeminjamanView: React.FC = () => {
           <FormAssetAvailabilityStrip
             jenisAset={jenisAset}
             selectedAsetId={asetId}
+            multiSelect={jenisAset === 'Peralatan'}
+            selectedAsetIds={selectedEquipmentIds}
             tanggalMulai={tanggalMulai}
             tanggalSelesai={tanggalSelesai}
             jamMulai={jamMulai}
             jamSelesai={jamSelesai}
             onSelectAsetId={(id) => setAsetId(id)}
+            onToggleAsetId={toggleEquipmentId}
           />
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -1988,10 +2143,14 @@ export const PeminjamanView: React.FC = () => {
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || (jenisAset === 'Peralatan' && selectedEquipmentIds.length === 0)}
               className="rounded-lg bg-pintu-primary px-5 py-2 text-sm font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50"
             >
-              {submitting ? 'Mengajukan...' : 'Kirim Permohonan'}
+              {submitting
+                ? 'Mengajukan...'
+                : jenisAset === 'Peralatan' && selectedEquipmentIds.length > 1
+                  ? `Kirim Permohonan (${selectedEquipmentIds.length} Peralatan)`
+                  : 'Kirim Permohonan'}
             </button>
           </div>
         </form>

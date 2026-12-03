@@ -38,6 +38,18 @@ export interface ColorThemeOverride {
   temaWarna?: string;
 }
 
+export interface PeminjamanFormPrefill {
+  jenisAset: 'Kendaraan' | 'Peralatan';
+  asetId?: string;
+  tanggalMulai?: string;
+  tanggalSelesai?: string;
+  jamMulai?: string;
+  jamSelesai?: string;
+  tujuan?: string;
+  keperluan?: string;
+  openForm?: boolean;
+}
+
 interface PintuContextValue {
   snapshot: PintuDatabaseSnapshot;
   currentUser: UserAccount | null;
@@ -62,6 +74,8 @@ interface PintuContextValue {
   setSelectedAgendaDetail: (agenda: AgendaItem | null) => void;
   editingAgenda: AgendaItem | null;
   setEditingAgenda: (agenda: AgendaItem | null) => void;
+  peminjamanPrefill: PeminjamanFormPrefill | null;
+  setPeminjamanPrefill: (prefill: PeminjamanFormPrefill | null) => void;
   authModalMode: 'login' | 'register' | 'forgot' | 'profile' | null;
   setAuthModalMode: (mode: 'login' | 'register' | 'forgot' | 'profile' | null) => void;
   refreshData: (silent?: boolean) => Promise<void>;
@@ -284,6 +298,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAgendaDetail, setSelectedAgendaDetail] = useState<AgendaItem | null>(null);
   const [editingAgenda, setEditingAgenda] = useState<AgendaItem | null>(null);
+  const [peminjamanPrefill, setPeminjamanPrefill] = useState<PeminjamanFormPrefill | null>(null);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | 'forgot' | 'profile' | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -804,11 +819,18 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           };
         }
         case 'createLoan': {
-          if (!result || typeof result !== 'object') return prev;
-          const item = result as PintuDatabaseSnapshot['peminjaman'][number];
+          const items = (
+            Array.isArray(result)
+              ? result
+              : result && typeof result === 'object'
+                ? [result]
+                : []
+          ) as PintuDatabaseSnapshot['peminjaman'];
+          if (items.length === 0) return prev;
+          const createdIds = new Set(items.map((it) => it.pinjamId));
           return {
             ...prev,
-            peminjaman: [item, ...prev.peminjaman.filter((p) => p.pinjamId !== item.pinjamId)],
+            peminjaman: [...items, ...prev.peminjaman.filter((p) => !createdIds.has(p.pinjamId))],
             lastSyncedAt: nowIso,
           };
         }
@@ -1523,6 +1545,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCurrentUser(null);
     setSnapshot((prev) => sanitizeSnapshotForSekelik(prev));
     setActiveMenuState('dashboard');
+    setPeminjamanPrefill(null);
     setAuthModalMode(null);
     notify('info', 'Anda telah keluar. Kembali ke mode tamu Sekelik.');
     callPintuApi('logout', {}, activeTok)
@@ -1560,6 +1583,8 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setSelectedAgendaDetail,
         editingAgenda,
         setEditingAgenda,
+        peminjamanPrefill,
+        setPeminjamanPrefill,
         authModalMode,
         setAuthModalMode,
         refreshData,

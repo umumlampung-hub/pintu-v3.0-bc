@@ -253,57 +253,112 @@ function saveLoanWithValidation_(actor, payload) {
     }
     var dates = dateRangeDays_(payload.tanggalMulai, payload.tanggalSelesai || payload.tanggalMulai);
     var endRangeDate = payload.tanggalSelesai || payload.tanggalMulai;
-    if (payload.jenisAset === 'Peralatan') {
-      var activeSips = readTable_('DB_OPERATIONAL', 'SipLaptop');
-      for (var si = 0; si < activeSips.length; si++) {
-        var sp = activeSips[si];
-        if (String(sp.alatId) !== String(payload.asetId) || sp.status !== 'Aktif') continue;
-        var spStart = sp.tanggalMulai || '1900-01-01';
-        var spEnd = sp.tanggalBerakhir || '9999-12-31';
-        if (payload.tanggalMulai <= spEnd && endRangeDate >= spStart) {
-          throw new Error(payload.namaAset + ' sedang dipinjam melalui SIP Laptop aktif oleh ' + sp.namaPeminjam + (sp.nomorSip ? ' (' + sp.nomorSip + ')' : '') + '.');
-        }
-      }
+
+    var isBatchPayload = Array.isArray(payload.asetItems) && payload.asetItems.length > 0;
+    var rawItems = isBatchPayload
+      ? payload.asetItems.map(function (it) {
+          return {
+            asetId: String((it && it.asetId) || '').trim(),
+            namaAset: String((it && (it.namaAset || it.asetId)) || '').trim()
+          };
+        })
+      : [
+          {
+            asetId: String(payload.asetId || '').trim(),
+            namaAset: String(payload.namaAset || payload.asetId || '').trim()
+          }
+        ];
+
+    var seenMap = {};
+    var itemsToCreate = [];
+    for (var ri = 0; ri < rawItems.length; ri++) {
+      var item = rawItems[ri];
+      if (!item.asetId || seenMap[item.asetId]) continue;
+      seenMap[item.asetId] = true;
+      itemsToCreate.push(item);
     }
+    if (itemsToCreate.length === 0) {
+      throw new Error('Pilih minimal 1 aset yang akan dipinjam.');
+    }
+
+    var activeSips = payload.jenisAset === 'Peralatan' ? readTable_('DB_OPERATIONAL', 'SipLaptop') : [];
     var existingLoans = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
 
-    for (var d = 0; d < dates.length; d++) {
-      var tgl = dates[d];
-      for (var i = 0; i < existingLoans.length; i++) {
-        var ln = existingLoans[i];
-        if (ln.asetId !== payload.asetId) continue;
-        if (ln.status === 'Ditolak' || ln.status === 'Dibatalkan' || ln.status === 'Selesai') continue;
-        if (tgl >= ln.tanggalMulai && tgl <= ln.tanggalSelesai &&
-            timeOverlaps_(payload.jamMulai, payload.jamSelesai, ln.jamMulai, ln.jamSelesai)) {
-          throw new Error('Bentrok peminjaman ' + payload.namaAset + ' pada ' + tgl + ' (' + ln.jamMulai + '-' + ln.jamSelesai + ')');
+    for (var ii = 0; ii < itemsToCreate.length; ii++) {
+      var targetItem = itemsToCreate[ii];
+      if (payload.jenisAset === 'Peralatan') {
+        for (var si = 0; si < activeSips.length; si++) {
+          var sp = activeSips[si];
+          if (String(sp.alatId) !== targetItem.asetId || sp.status !== 'Aktif') continue;
+          var spStart = sp.tanggalMulai || '1900-01-01';
+          var spEnd = sp.tanggalBerakhir || '9999-12-31';
+          if (payload.tanggalMulai <= spEnd && endRangeDate >= spStart) {
+            throw new Error(targetItem.namaAset + ' sedang dipinjam melalui SIP Laptop aktif oleh ' + sp.namaPeminjam + (sp.nomorSip ? ' (' + sp.nomorSip + ')' : '') + '.');
+          }
+        }
+      }
+
+      for (var d = 0; d < dates.length; d++) {
+        var tgl = dates[d];
+        for (var i = 0; i < existingLoans.length; i++) {
+          var ln = existingLoans[i];
+          if (String(ln.asetId) !== targetItem.asetId) continue;
+          if (ln.status === 'Ditolak' || ln.status === 'Dibatalkan' || ln.status === 'Selesai') continue;
+          if (tgl >= ln.tanggalMulai && tgl <= ln.tanggalSelesai &&
+              timeOverlaps_(payload.jamMulai, payload.jamSelesai, ln.jamMulai, ln.jamSelesai)) {
+            throw new Error('Bentrok peminjaman ' + targetItem.namaAset + ' pada ' + tgl + ' (' + ln.jamMulai + '-' + ln.jamSelesai + ')');
+          }
         }
       }
     }
 
-    var record = {
-      pinjamId: 'PJM-' + Date.now(),
-      jenisAset: payload.jenisAset,
-      asetId: payload.asetId,
-      namaAset: payload.namaAset,
-      pemohonId: actor.userId,
-      namaPemohon: actor.nama,
-      noWaPemohon: payload.noWaPemohon || actor.noWa || '',
-      unitId: actor.unitId,
-      tanggalMulai: payload.tanggalMulai,
-      tanggalSelesai: payload.tanggalSelesai || payload.tanggalMulai,
-      jamMulai: payload.jamMulai,
-      jamSelesai: payload.jamSelesai,
-      tujuan: payload.tujuan,
-      keperluan: payload.keperluan,
-      penumpang: Number(payload.penumpang || 1),
-      status: 'Menunggu',
-      batchMultiHariId: dates.length > 1 ? ('BATCH-PJM-' + Date.now()) : '',
-      createdAt: new Date().toISOString()
-    };
-    appendRecord_('DB_OPERATIONAL', 'PeminjamanAset', record);
-    createNotification_(['Approver', 'Pelaksana TURT', 'Admin'], '', 'Pengajuan Peminjaman ' + payload.jenisAset, actor.nama + ' mengajukan ' + payload.namaAset, 'peminjaman', record.pinjamId);
-    recordAudit_(actor.userId, actor.nama, 'PeminjamanAset', 'SUBMIT', record.pinjamId, 'Pengajuan ' + payload.namaAset);
-    return record;
+    var baseTs = Date.now();
+    var nowIso = new Date().toISOString();
+    var sharedBatchId = (dates.length > 1 || itemsToCreate.length > 1) ? ('BATCH-PJM-' + baseTs) : '';
+    var records = itemsToCreate.map(function (it, idx) {
+      return {
+        pinjamId: itemsToCreate.length > 1 ? ('PJM-' + baseTs + '-' + idx) : ('PJM-' + baseTs),
+        jenisAset: payload.jenisAset,
+        asetId: it.asetId,
+        namaAset: it.namaAset,
+        pemohonId: actor.userId,
+        namaPemohon: actor.nama,
+        noWaPemohon: payload.noWaPemohon || actor.noWa || '',
+        unitId: actor.unitId,
+        tanggalMulai: payload.tanggalMulai,
+        tanggalSelesai: endRangeDate,
+        jamMulai: payload.jamMulai,
+        jamSelesai: payload.jamSelesai,
+        tujuan: payload.tujuan,
+        keperluan: payload.keperluan,
+        penumpang: Number(payload.penumpang || 1),
+        status: 'Menunggu',
+        batchMultiHariId: sharedBatchId,
+        createdAt: nowIso
+      };
+    });
+
+    appendRecordsBatch_('DB_OPERATIONAL', 'PeminjamanAset', records);
+    var summaryNames = records.map(function (r) { return r.namaAset; }).join(', ');
+    createNotification_(
+      ['Approver', 'Pelaksana TURT', 'Admin'],
+      '',
+      'Pengajuan Peminjaman ' + payload.jenisAset,
+      records.length > 1
+        ? actor.nama + ' mengajukan ' + records.length + ' peralatan: ' + summaryNames
+        : actor.nama + ' mengajukan ' + records[0].namaAset,
+      'peminjaman',
+      records[0].pinjamId
+    );
+    recordAudit_(
+      actor.userId,
+      actor.nama,
+      'PeminjamanAset',
+      'SUBMIT',
+      records[0].pinjamId,
+      records.length > 1 ? ('Pengajuan ' + records.length + ' peralatan: ' + summaryNames) : ('Pengajuan ' + records[0].namaAset)
+    );
+    return isBatchPayload ? records : records[0];
   } finally {
     lock.releaseLock();
   }

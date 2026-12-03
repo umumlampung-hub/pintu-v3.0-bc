@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Bookmark,
@@ -19,7 +19,13 @@ import {
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
 import type { AgendaItem, MenuId } from '../types/pintu';
-import { addDaysIso, formatRentangJamWib, formatTanggalIndo, getTodayWib } from '../utils/formatters';
+import {
+  addDaysIso,
+  formatRentangJamWib,
+  formatTanggalIndo,
+  getGreetingWib,
+  getTodayWib,
+} from '../utils/formatters';
 import { canAccessMenu, isSekelikGuest } from '../utils/rbac';
 import { UserAvatar } from './UserAvatar';
 
@@ -42,7 +48,13 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
   } = usePintu();
 
   const isSekelik = isSekelikGuest(currentUser);
+  const [now, setNow] = useState(() => new Date());
   const today = getTodayWib();
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   const [mobileSearch, setMobileSearch] = useState('');
   const [heroSlide, setHeroSlide] = useState(0);
@@ -338,8 +350,10 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
     onOpenStaffModal,
   ]);
 
+  const greetingPrefix = getGreetingWib(now);
+
   const greetingName = useMemo(() => {
-    if (!currentUser?.nama) return 'Tamu PINTU';
+    if (!currentUser?.nama) return 'Sekelik';
     const first = currentUser.nama.split(',')[0].trim().split(' ');
     return first.slice(0, 2).join(' ');
   }, [currentUser]);
@@ -376,7 +390,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate font-display text-base font-bold text-slate-900 dark:text-white">
-              Halo, {greetingName}
+              {greetingPrefix}, {greetingName}
             </p>
             <p className="truncate text-xs text-slate-500 dark:text-slate-400">
               {formatTanggalIndo(today, true)}

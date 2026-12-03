@@ -194,6 +194,10 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   const [rencanaXlsTahun, setRencanaXlsTahun] = useState<number>(currentYear);
   const [rencanaXlsFormat, setRencanaXlsFormat] = useState<RencanaExcelTemplateFormat>('matrix-12');
   const [rencanaXlsBulan, setRencanaXlsBulan] = useState<number>(() => new Date().getMonth() + 1);
+  const [rencanaXlsTriwulan, setRencanaXlsTriwulan] = useState<1 | 2 | 3 | 4>(() => {
+    const q = Math.ceil((new Date().getMonth() + 1) / 3);
+    return (q >= 1 && q <= 4 ? q : 1) as 1 | 2 | 3 | 4;
+  });
   const [rencanaXlsTemplateUnitFilter, setRencanaXlsTemplateUnitFilter] = useState<string>('ALL');
   const [rencanaXlsDefaultUnitId, setRencanaXlsDefaultUnitId] = useState<string>('UNIT-UMUM');
   const [rencanaXlsDuplicateStrategy, setRencanaXlsDuplicateStrategy] = useState<'upsert' | 'append'>('upsert');
@@ -1848,9 +1852,11 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
           ? currentUser.unitId
           : 'ALL';
     const initialBulan = bulanFilter !== 'ALL' ? bulanFilter : new Date().getMonth() + 1;
+    const initialTw = Math.min(4, Math.max(1, Math.ceil(initialBulan / 3))) as 1 | 2 | 3 | 4;
     setRencanaXlsTahun(activeBudgetYear);
     setRencanaXlsFormat('matrix-12');
     setRencanaXlsBulan(initialBulan);
+    setRencanaXlsTriwulan(initialTw);
     setRencanaXlsTemplateUnitFilter(initialTemplateScope);
     setRencanaXlsDefaultUnitId(fallbackUnit);
     setRencanaXlsDuplicateStrategy('upsert');
@@ -1881,6 +1887,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
         tahun: rencanaXlsTahun,
         format: rencanaXlsFormat,
         bulan: rencanaXlsBulan,
+        triwulan: rencanaXlsTriwulan,
         unitFilter: rencanaXlsTemplateUnitFilter,
         unitKerja: snapshot.unitKerja,
         daftarPaguItems: daftarPagu.items,
@@ -1899,7 +1906,9 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       const modeSuffix =
         rencanaXlsFormat === 'single-month'
           ? `_${(formatBulanNama(rencanaXlsBulan) || `Bln${rencanaXlsBulan}`).replace(/\s+/g, '')}`
-          : '_12Bulan';
+          : rencanaXlsFormat === 'quarterly-3'
+            ? `_TW${TRIWULAN_ROMAN[rencanaXlsTriwulan]}`
+            : '_12Bulan';
       a.href = url;
       a.download = `Template_Rencana_Belanja_${rencanaXlsTahun}${modeSuffix}${unitCode}.xlsx`;
       document.body.appendChild(a);
@@ -5624,6 +5633,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                   className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
                 >
                   <option value="matrix-12">Matriks 12 Bulan (Jan-Des)</option>
+                  <option value="quarterly-3">Per 3 Bulan (Triwulanan)</option>
                   <option value="single-month">Per 1 Bulan</option>
                 </select>
               </div>
@@ -5646,30 +5656,51 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                 </select>
               </div>
 
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                  {rencanaXlsFormat === 'single-month' ? 'Bulan Template' : 'Bulan Default (jika unggah 1 bulan)'}
-                </label>
-                <select
-                  value={rencanaXlsBulan}
-                  onChange={(e) => {
-                    const bln = Number(e.target.value) || 1;
-                    setRencanaXlsBulan(bln);
-                    if (rencanaXlsFileBuffer) void reparseRencanaExcelFile({ defaultBulan: bln });
-                  }}
-                  className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
-                >
-                  {BULAN_NAMES.map((nama, idx) => {
-                    const m = idx + 1;
-                    const tw = Math.ceil(m / 3) as 1 | 2 | 3 | 4;
-                    return (
-                      <option key={nama} value={m}>
-                        {nama} (TW {TRIWULAN_ROMAN[tw]})
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
+              {rencanaXlsFormat === 'quarterly-3' ? (
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Triwulan Template
+                  </label>
+                  <select
+                    value={rencanaXlsTriwulan}
+                    onChange={(e) => {
+                      const tw = Math.min(4, Math.max(1, Number(e.target.value) || 1)) as 1 | 2 | 3 | 4;
+                      setRencanaXlsTriwulan(tw);
+                    }}
+                    className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                  >
+                    <option value={1}>Triwulan I (Jan - Mar)</option>
+                    <option value={2}>Triwulan II (Apr - Jun)</option>
+                    <option value={3}>Triwulan III (Jul - Sep)</option>
+                    <option value={4}>Triwulan IV (Okt - Des)</option>
+                  </select>
+                </div>
+              ) : (
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    {rencanaXlsFormat === 'single-month' ? 'Bulan Template' : 'Bulan Default (jika unggah 1 bulan)'}
+                  </label>
+                  <select
+                    value={rencanaXlsBulan}
+                    onChange={(e) => {
+                      const bln = Number(e.target.value) || 1;
+                      setRencanaXlsBulan(bln);
+                      if (rencanaXlsFileBuffer) void reparseRencanaExcelFile({ defaultBulan: bln });
+                    }}
+                    className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                  >
+                    {BULAN_NAMES.map((nama, idx) => {
+                      const m = idx + 1;
+                      const tw = Math.ceil(m / 3) as 1 | 2 | 3 | 4;
+                      return (
+                        <option key={nama} value={m}>
+                          {nama} (TW {TRIWULAN_ROMAN[tw]})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              )}
             </div>
 
             <p className="font-mono-tabular text-[11px] text-slate-600 dark:text-slate-300">
@@ -5686,8 +5717,8 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                 2. Unggah File Excel Rencana Belanja (.xlsx / .xls / .csv)
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Mendukung format Matriks 12 Bulan (Januari–Desember) maupun format Per 1 Bulan. Sel bernilai 0 atau
-                kosong otomatis dilewati.
+                Mendukung format Matriks 12 Bulan (Jan–Des), Per 3 Bulan (Triwulanan), maupun Per 1 Bulan. Sel
+                bernilai 0 atau kosong otomatis dilewati.
               </p>
             </div>
 
@@ -5795,7 +5826,9 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                       · Mode:{' '}
                       {rencanaXlsParseResult.formatMode === 'matrix-12'
                         ? 'Matriks 12 Bulan'
-                        : 'Per 1 Bulan'}
+                        : rencanaXlsParseResult.formatMode === 'quarterly-3'
+                          ? 'Per 3 Bulan (Triwulanan)'
+                          : 'Per 1 Bulan'}
                     </span>
                     {rencanaXlsParseResult.detectedTahun && (
                       <span className="font-mono-tabular text-slate-600 dark:text-slate-300">

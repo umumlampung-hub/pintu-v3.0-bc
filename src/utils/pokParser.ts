@@ -126,7 +126,7 @@ export interface FaRealisasiParseOptions {
   existingRevisi?: RevisiBelanja[];
 }
 
-export type RencanaExcelTemplateFormat = 'matrix-12' | 'single-month';
+export type RencanaExcelTemplateFormat = 'matrix-12' | 'quarterly-3' | 'single-month';
 
 export interface ParsedRencanaExcelRow {
   rowNumber: number;
@@ -166,6 +166,7 @@ export interface RencanaExcelTemplateOptions {
   tahun: number;
   format: RencanaExcelTemplateFormat;
   bulan?: number;
+  triwulan?: 1 | 2 | 3 | 4;
   unitFilter?: string;
   unitKerja: UnitKerja[];
   daftarPaguItems: DaftarPaguBelanjaItem[];
@@ -2019,6 +2020,7 @@ export function buildRencanaExcelTemplateWorkbook(options: RencanaExcelTemplateO
     tahun,
     format,
     bulan = new Date().getMonth() + 1,
+    triwulan,
     unitFilter = 'ALL',
     unitKerja,
     daftarPaguItems,
@@ -2027,6 +2029,15 @@ export function buildRencanaExcelTemplateWorkbook(options: RencanaExcelTemplateO
   } = options;
 
   const safeBulan = Math.min(12, Math.max(1, Math.round(bulan || 1)));
+  const safeTriwulan = Math.min(
+    4,
+    Math.max(1, Math.round(triwulan || Math.ceil(safeBulan / 3))),
+  ) as 1 | 2 | 3 | 4;
+  const romanTwMap: Record<1 | 2 | 3 | 4, string> = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV' };
+  const romanTw = romanTwMap[safeTriwulan];
+  const twStartMonth = (safeTriwulan - 1) * 3 + 1;
+  const twMonths = [twStartMonth, twStartMonth + 1, twStartMonth + 2];
+  const twMonthNames = twMonths.map((m) => BULAN_NAMES[m - 1] || `Bulan ${m}`);
   const unit2List = unitKerja.filter((u) => u.tingkatPimpinan === 2);
   const unitById = new Map(unitKerja.map((u) => [u.unitId, u]));
 
@@ -2122,6 +2133,28 @@ export function buildRencanaExcelTemplateWorkbook(options: RencanaExcelTemplateO
       }
       aoa.push([item.unitKode, item.akunBelanja, item.uraian, item.pagu, ...monthCells]);
     }
+  } else if (format === 'quarterly-3') {
+    aoa.push([`TEMPLATE RENCANA BELANJA TRIWULAN ${romanTw} TAHUN ANGGARAN ${tahun}`]);
+    aoa.push([
+      `Unit: ${unitLabelNote} | Periode: ${twMonthNames.join(', ')} (Triwulan ${romanTw}) | Isi nominal target rencana belanja (Rp) > 0 pada bulan yang direncanakan.`,
+    ]);
+    aoa.push([]);
+    aoa.push([
+      'Unit Kerja',
+      'Akun Belanja',
+      'Uraian Kegiatan / SubKomponen',
+      'Pagu Default (Rp)',
+      ...twMonthNames,
+    ]);
+    for (const item of sampleRows) {
+      const monthCells: Array<string | number> = [];
+      for (const m of twMonths) {
+        const val =
+          existingMap.get(`${item.unitId}::${item.akunKode}::${normKey(item.uraian)}::${m}`) || 0;
+        monthCells.push(val > 0 ? val : '');
+      }
+      aoa.push([item.unitKode, item.akunBelanja, item.uraian, item.pagu, ...monthCells]);
+    }
   } else {
     const namaBulan = BULAN_NAMES[safeBulan - 1] || `Bulan ${safeBulan}`;
     aoa.push([`TEMPLATE RENCANA BELANJA BULAN ${namaBulan.toUpperCase()} TA ${tahun}`]);
@@ -2162,6 +2195,14 @@ export function buildRencanaExcelTemplateWorkbook(options: RencanaExcelTemplateO
       { wch: 18 },
       ...BULAN_NAMES.map(() => ({ wch: 14 })),
     ];
+  } else if (format === 'quarterly-3') {
+    wsMain['!cols'] = [
+      { wch: 13 },
+      { wch: 36 },
+      { wch: 48 },
+      { wch: 18 },
+      ...twMonthNames.map(() => ({ wch: 16 })),
+    ];
   } else {
     wsMain['!cols'] = [
       { wch: 14 },
@@ -2175,8 +2216,9 @@ export function buildRencanaExcelTemplateWorkbook(options: RencanaExcelTemplateO
 
   // Apply clean integer format (#,##0) on numeric money cells
   const startDataRowIdx = 4; // 0-based (row 5 in Excel)
-  const moneyStartCol = format === 'matrix-12' ? 3 : 4;
-  const moneyEndCol = format === 'matrix-12' ? 15 : 5;
+  const moneyStartCol = format === 'single-month' ? 4 : 3;
+  const moneyEndCol =
+    format === 'matrix-12' ? 15 : format === 'quarterly-3' ? 6 : 5;
   for (let r = startDataRowIdx; r < aoa.length; r++) {
     for (let c = moneyStartCol; c <= moneyEndCol; c++) {
       const addr = XLSX.utils.encode_cell({ r, c });
@@ -2194,7 +2236,7 @@ export function buildRencanaExcelTemplateWorkbook(options: RencanaExcelTemplateO
     ['2.', 'Kolom Pagu Default (Rp) hanya sebagai acuan dari Daftar Pagu Belanja aktif.'],
     [
       '3.',
-      'Isi kolom bulan (Januari s.d. Desember) atau kolom Target Realisasi dengan nominal angka bulat (contoh: 15000000).',
+      'Isi kolom bulan (12 bulan / 3 bulan triwulanan) atau kolom Target Realisasi dengan nominal angka bulat (contoh: 15000000).',
     ],
     [
       '4.',
@@ -2213,11 +2255,13 @@ export function buildRencanaExcelTemplateWorkbook(options: RencanaExcelTemplateO
   wsGuide['!cols'] = [{ wch: 16 }, { wch: 76 }];
 
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(
-    wb,
-    wsMain,
-    format === 'matrix-12' ? `Rencana_${tahun}_12Bln` : `Rencana_${BULAN_NAMES[safeBulan - 1]}`,
-  );
+  const mainSheetName =
+    format === 'matrix-12'
+      ? `Rencana_${tahun}_12Bln`
+      : format === 'quarterly-3'
+        ? `Rencana_${tahun}_TW${romanTw}`
+        : `Rencana_${BULAN_NAMES[safeBulan - 1]}`;
+  XLSX.utils.book_append_sheet(wb, wsMain, mainSheetName);
   XLSX.utils.book_append_sheet(wb, wsGuide, 'Panduan & Unit');
 
   const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer | Uint8Array;
@@ -2393,7 +2437,12 @@ export function parseRencanaExcelFile(
   }
 
   const isMatrixMode = monthCols.length >= 2;
-  const formatMode: RencanaExcelTemplateFormat = isMatrixMode ? 'matrix-12' : 'single-month';
+  const distinctQuarters = new Set(monthCols.map((m) => Math.ceil(m.bulan / 3)));
+  const formatMode: RencanaExcelTemplateFormat = isMatrixMode
+    ? monthCols.length <= 4 && distinctQuarters.size === 1
+      ? 'quarterly-3'
+      : 'matrix-12'
+    : 'single-month';
 
   if (colAkun === -1 && colUraian === -1) {
     throw new Error(

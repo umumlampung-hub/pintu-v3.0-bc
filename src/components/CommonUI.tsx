@@ -168,3 +168,32 @@ export const OfflineIndicator: React.FC = () => {
     </div>
   );
 };
+
+export const MenuLoadingFallback: React.FC<{ label?: string }> = ({ label = 'Memuat halaman menu...' }) => (
+  <div className="space-y-4 sm:space-y-5" role="status" aria-live="polite">
+    <div className="rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-2">
+          <div className="h-5 w-48 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
+          <div className="h-3.5 w-72 max-w-full animate-pulse rounded bg-slate-100 dark:bg-slate-800/70" />
+        </div>
+        <div className="h-9 w-36 animate-pulse rounded-lg bg-slate-200 dark:bg-slate-800" />
+      </div>
+    </div>
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {[0, 1, 2].map((idx) => (
+        <div
+          key={idx}
+          className="rounded-xl border border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]"
+        >
+          <div className="h-3.5 w-28 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
+          <div className="mt-3 h-7 w-40 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
+          <div className="mt-3 h-3 w-full animate-pulse rounded bg-slate-100 dark:bg-slate-800/70" />
+        </div>
+      ))}
+    </div>
+    <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 text-center dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</p>
+    </div>
+  </div>
+);

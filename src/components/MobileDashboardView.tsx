@@ -1,18 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  BarChart3,
   Bookmark,
   Briefcase,
-  Building2,
   Calendar,
   CalendarDays,
   CalendarPlus,
   Car,
   ChevronRight,
   Clock,
-  Fuel,
-  Home,
   LogIn,
   MapPin,
   Package,
@@ -22,22 +18,19 @@ import {
   Wallet,
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
-import type { AgendaItem, HunianRumdin, MenuId } from '../types/pintu';
-import { addDaysIso, formatRentangJamWib, formatRupiahCompact, formatTanggalIndo, getTodayWib } from '../utils/formatters';
+import type { AgendaItem, MenuId } from '../types/pintu';
+import { addDaysIso, formatRentangJamWib, formatTanggalIndo, getTodayWib } from '../utils/formatters';
 import { canAccessMenu, isSekelikGuest } from '../utils/rbac';
-import { RealTimeAvailabilityWidget } from './AvailabilityWidget';
 import { UserAvatar } from './UserAvatar';
 
 interface MobileDashboardViewProps {
   onOpenStaffModal: () => void;
-  onSelectHunian: (h: HunianRumdin) => void;
 }
 
-type FeedCategory = 'semua' | 'mendatang' | 'aset' | 'sdm' | 'rumdin' | 'anggaran';
+type FeedCategory = 'mendatang' | 'sdm';
 
 export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
   onOpenStaffModal,
-  onSelectHunian,
 }) => {
   const {
     snapshot,
@@ -55,7 +48,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
   const [heroSlide, setHeroSlide] = useState(0);
   const [statusFilterOpen, setStatusFilterOpen] = useState(false);
   const [agendaFilter, setAgendaFilter] = useState<'Semua' | 'Aktif' | 'Selesai'>('Semua');
-  const [feedCategory, setFeedCategory] = useState<FeedCategory>('semua');
+  const [feedCategory, setFeedCategory] = useState<FeedCategory>('mendatang');
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
 
   const togglePin = (id: string, e: React.MouseEvent) => {
@@ -88,10 +81,6 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
     );
   }, [snapshot.peminjaman]);
 
-  const pendingAtk = useMemo(() => {
-    return snapshot.permintaanAtk.filter((r) => r.status === 'Menunggu' || r.status === 'Disetujui');
-  }, [snapshot.permintaanAtk]);
-
   const todayAbsences = useMemo(() => {
     return snapshot.ketidakhadiran.filter((k) => k.tanggalMulai <= today && k.tanggalSelesai >= today);
   }, [snapshot.ketidakhadiran, today]);
@@ -99,10 +88,6 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
   const todayPlh = useMemo(() => {
     return snapshot.penunjukanPlh.filter((p) => p.tanggalMulai <= today && p.tanggalSelesai >= today);
   }, [snapshot.penunjukanPlh, today]);
-
-  const activeRumdin = useMemo(() => {
-    return snapshot.hunianRumdin.filter((h) => h.status === 'Aktif');
-  }, [snapshot.hunianRumdin]);
 
   const searchResults = useMemo(() => {
     const q = mobileSearch.trim().toLowerCase();
@@ -275,28 +260,13 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
 
   const feedCategories = useMemo(() => {
     if (isSekelik) {
-      return [
-        { id: 'semua' as FeedCategory, label: 'Semua Mendatang' },
-        { id: 'mendatang' as FeedCategory, label: 'Besok (H+1)' },
-      ];
+      return [];
     }
-    const tabs: Array<{ id: FeedCategory; label: string }> = [
-      { id: 'semua', label: 'Semua' },
-      { id: 'mendatang', label: 'Agenda H+1–7' },
+    return [
+      { id: 'mendatang' as FeedCategory, label: `Agenda H+1–7 (${upcomingAgendas.length})` },
+      { id: 'sdm' as FeedCategory, label: `Pegawai & Plh (${todayPlh.length + todayAbsences.length})` },
     ];
-    if (canAccessMenu(currentUser, 'peminjaman') || canAccessMenu(currentUser, 'atk')) {
-      tabs.push({ id: 'aset', label: 'Armada & ATK' });
-    }
-    tabs.push({ id: 'sdm', label: 'Pegawai & Plh' });
-    tabs.push({ id: 'rumdin', label: 'Rumah Dinas' });
-    if (
-      canAccessMenu(currentUser, 'belanja-ringkasan') ||
-      canAccessMenu(currentUser, 'belanja-rencana')
-    ) {
-      tabs.push({ id: 'anggaran', label: 'Anggaran' });
-    }
-    return tabs;
-  }, [isSekelik, currentUser]);
+  }, [isSekelik, upcomingAgendas.length, todayPlh.length, todayAbsences.length]);
 
   interface FeedRow {
     id: string;
@@ -312,19 +282,15 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
   const feedRows: FeedRow[] = useMemo(() => {
     const list: FeedRow[] = [];
 
-    if (isSekelik) {
-      const tomorrow = addDaysIso(today, 1);
-      const source =
-        feedCategory === 'mendatang'
-          ? upcomingAgendas.filter((a) => a.tanggal === tomorrow)
-          : upcomingAgendas;
-
-      for (const ag of source.slice(0, 8)) {
+    if (isSekelik || feedCategory === 'mendatang') {
+      for (const ag of upcomingAgendas.slice(0, isSekelik ? 6 : 5)) {
         list.push({
-          id: ag.agendaId,
+          id: `ag-${ag.agendaId}`,
           category: formatTanggalIndo(ag.tanggal),
           title: ag.judul,
-          subtitle: `${formatRentangJamWib(ag.jamMulai, ag.jamSelesai)} · ${ag.lokasi}`,
+          subtitle: isSekelik
+            ? `${formatRentangJamWib(ag.jamMulai, ag.jamSelesai)} · ${ag.lokasi}`
+            : `${formatRentangJamWib(ag.jamMulai, ag.jamSelesai)} · ${ag.namaPimpinan}`,
           metric: ag.status,
           icon: CalendarDays,
           toneClass: 'bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent-dark',
@@ -334,53 +300,8 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
       return list;
     }
 
-    if (feedCategory === 'semua' || feedCategory === 'mendatang') {
-      for (const ag of upcomingAgendas.slice(0, feedCategory === 'mendatang' ? 8 : 3)) {
-        list.push({
-          id: `ag-${ag.agendaId}`,
-          category: `Agenda · ${formatTanggalIndo(ag.tanggal)}`,
-          title: ag.judul,
-          subtitle: `${formatRentangJamWib(ag.jamMulai, ag.jamSelesai)} · ${ag.namaPimpinan}`,
-          metric: ag.status,
-          icon: CalendarDays,
-          toneClass: 'bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent-dark',
-          onClick: () => setSelectedAgendaDetail(ag),
-        });
-      }
-    }
-
-    if (
-      (feedCategory === 'semua' || feedCategory === 'aset') &&
-      (canAccessMenu(currentUser, 'peminjaman') || canAccessMenu(currentUser, 'atk'))
-    ) {
-      for (const p of activeVehicleLoans.slice(0, feedCategory === 'aset' ? 6 : 2)) {
-        list.push({
-          id: `pjm-${p.pinjamId}`,
-          category: 'Peminjaman Armada',
-          title: p.namaAset,
-          subtitle: `${p.tujuan} · ${p.namaPemohon}`,
-          metric: p.status,
-          icon: Car,
-          toneClass: 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300',
-          onClick: () => setActiveMenu('peminjaman'),
-        });
-      }
-      for (const req of pendingAtk.slice(0, feedCategory === 'aset' ? 4 : 1)) {
-        list.push({
-          id: `atk-${req.reqId}`,
-          category: 'Permintaan ATK',
-          title: req.items.map((i) => i.namaBarang).join(', '),
-          subtitle: `${req.namaPemohon} · ${req.keperluan}`,
-          metric: req.status,
-          icon: Package,
-          toneClass: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
-          onClick: () => setActiveMenu('atk'),
-        });
-      }
-    }
-
-    if (feedCategory === 'semua' || feedCategory === 'sdm') {
-      for (const plh of todayPlh.slice(0, feedCategory === 'sdm' ? 5 : 2)) {
+    if (feedCategory === 'sdm') {
+      for (const plh of todayPlh.slice(0, 5)) {
         list.push({
           id: `plh-${plh.plhId}`,
           category: `Penunjukan ${plh.jenis}`,
@@ -392,7 +313,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
           onClick: onOpenStaffModal,
         });
       }
-      for (const abs of todayAbsences.slice(0, feedCategory === 'sdm' ? 5 : 2)) {
+      for (const abs of todayAbsences.slice(0, 5)) {
         list.push({
           id: `abs-${abs.absenId}`,
           category: abs.jenis,
@@ -406,62 +327,15 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
       }
     }
 
-    if (feedCategory === 'semua' || feedCategory === 'rumdin') {
-      for (const h of activeRumdin.slice(0, feedCategory === 'rumdin' ? 6 : 2)) {
-        list.push({
-          id: `rum-${h.hunianId}`,
-          category: 'Rumah Dinas',
-          title: h.namaRumah,
-          subtitle: h.namaPenghuni,
-          metric: h.status,
-          icon: Home,
-          toneClass: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
-          onClick: () => onSelectHunian(h),
-        });
-      }
-    }
-
-    if (
-      (feedCategory === 'semua' || feedCategory === 'anggaran') &&
-      (canAccessMenu(currentUser, 'belanja-ringkasan') ||
-        canAccessMenu(currentUser, 'belanja-rencana'))
-    ) {
-      const targetMenu: MenuId = canAccessMenu(currentUser, 'belanja-ringkasan')
-        ? 'belanja-ringkasan'
-        : 'belanja-rencana';
-      for (const b of snapshot.realisasiBelanja.slice(0, feedCategory === 'anggaran' ? 6 : 2)) {
-        const unit = snapshot.unitKerja.find((u) => u.unitId === b.unitId);
-        list.push({
-          id: `rls-${b.realisasiId}`,
-          category: `Realisasi · ${unit?.kodeUnit || b.unitId}`,
-          title: b.keterangan,
-          subtitle: b.akunBelanja || `TW ${b.triwulan} · Bulan ${b.bulan}`,
-          metric: formatRupiahCompact(b.nominalRealisasi),
-          icon: BarChart3,
-          toneClass: 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-300',
-          onClick: () => setActiveMenu(targetMenu),
-        });
-      }
-    }
-
     return list;
   }, [
     isSekelik,
     feedCategory,
-    today,
     upcomingAgendas,
-    activeVehicleLoans,
-    pendingAtk,
     todayPlh,
     todayAbsences,
-    activeRumdin,
-    snapshot.realisasiBelanja,
-    snapshot.unitKerja,
-    currentUser,
     setSelectedAgendaDetail,
-    setActiveMenu,
     onOpenStaffModal,
-    onSelectHunian,
   ]);
 
   const greetingName = useMemo(() => {
@@ -804,17 +678,17 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
         )}
       </section>
 
-      {/* 6. Filter Tabs + Vertical Cards Feed */}
+      {/* 6. Ringkasan Agenda Mendatang & Info Harian Pegawai */}
       <section id="mobile-feed-section" className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-            {isSekelik ? 'Agenda Mendatang (H+1 s.d. H+7)' : 'Eksplorasi Layanan & Jadwal'}
+            {feedCategory === 'sdm' ? 'Pegawai & Plh Hari Ini' : 'Agenda Mendatang (H+1–7)'}
           </h3>
           {canAccessMenu(currentUser, 'kalender') && (
             <button
               type="button"
               onClick={() => setActiveMenu('kalender')}
-              className="inline-flex min-h-[36px] items-center gap-0.5 text-xs font-semibold text-pintu-ink dark:text-pintu-accent-dark"
+              className="inline-flex min-h-[44px] items-center gap-0.5 text-xs font-semibold text-pintu-ink dark:text-pintu-accent-dark"
             >
               Lihat Semua
               <ChevronRight className="h-3.5 w-3.5" />
@@ -822,32 +696,36 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
           )}
         </div>
 
-        {/* Horizontal Interactive Category Filter Buttons */}
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-          {feedCategories.map((cat) => {
-            const active = feedCategory === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setFeedCategory(cat.id)}
-                className={`min-h-[38px] shrink-0 rounded-full px-4 text-xs font-semibold whitespace-nowrap transition ${
-                  active
-                    ? 'bg-pintu-primary text-pintu-on-primary shadow-xs dark:bg-pintu-accent dark:text-pintu-on-accent'
-                    : 'border border-[#E5EAF1] bg-white text-slate-700 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200'
-                }`}
-              >
-                {cat.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* Segmented Filter: Jadwal Mendatang vs Pegawai & Plh */}
+        {!isSekelik && feedCategories.length > 0 && (
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E5EAF1] bg-white p-1 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+            {feedCategories.map((cat) => {
+              const active = feedCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setFeedCategory(cat.id)}
+                  className={`min-h-[40px] rounded-xl px-3 text-xs font-semibold whitespace-nowrap transition ${
+                    active
+                      ? 'bg-pintu-primary text-pintu-on-primary shadow-xs dark:bg-pintu-accent dark:text-pintu-on-accent'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-        {/* Vertical Thumbnail List Cards */}
+        {/* Vertical Compact Schedule / Staff Rows */}
         <div className="space-y-2.5">
           {feedRows.length === 0 ? (
-            <div className="rounded-2xl border border-[#E5EAF1] bg-white px-4 py-7 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-400">
-              Belum ada data untuk kategori ini.
+            <div className="rounded-2xl border border-[#E5EAF1] bg-white px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-400">
+              {feedCategory === 'sdm'
+                ? 'Semua pegawai hadir bertugas dan tidak ada penunjukan Plh/Plt hari ini.'
+                : 'Belum ada agenda mendatang dalam 7 hari ke depan.'}
             </div>
           ) : (
             feedRows.map((item) => {
@@ -857,16 +735,16 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
                   key={item.id}
                   type="button"
                   onClick={item.onClick}
-                  className="flex w-full items-center gap-3.5 rounded-2xl border border-[#E5EAF1] bg-white p-3 text-left shadow-xs transition active:scale-[0.99] dark:border-[#1E3557] dark:bg-[#0C1E3A]"
+                  className="flex min-h-[68px] w-full items-center gap-3.5 rounded-2xl border border-[#E5EAF1] bg-white p-3 text-left shadow-xs transition active:scale-[0.99] dark:border-[#1E3557] dark:bg-[#0C1E3A]"
                 >
                   <div
-                    className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-xl ${item.toneClass}`}
+                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${item.toneClass}`}
                   >
-                    <Icon className="h-6 w-6" />
+                    <Icon className="h-5 w-5" />
                   </div>
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="truncate font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-400">
+                      <span className="truncate font-medium text-slate-500 dark:text-slate-400">
                         {item.category}
                       </span>
                       <span className="font-mono-tabular shrink-0 font-semibold text-pintu-ink dark:text-pintu-accent-dark">
@@ -887,43 +765,6 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
           )}
         </div>
       </section>
-
-      {/* Ketersediaan Aset & Ruangan Real-Time (Mobile) */}
-      {!isSekelik && (
-        <RealTimeAvailabilityWidget
-          compact
-          collapsible
-          defaultExpanded={false}
-          canRequestLoan={canAccessMenu(currentUser, 'peminjaman')}
-          canBookAgenda={canAccessMenu(currentUser, 'rekam-agenda')}
-          onPickAsset={() => setActiveMenu('peminjaman')}
-          onPickRoom={() => setActiveMenu('rekam-agenda')}
-        />
-      )}
-
-      {/* Quick Vehicle Fuel Efficiency Footer Card for Non-Sekelik */}
-      {!isSekelik && canAccessMenu(currentUser, 'peminjaman') && (
-        <button
-          type="button"
-          onClick={() => setActiveMenu('peminjaman')}
-          className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#E5EAF1] bg-white p-4 text-left shadow-xs dark:border-[#1E3557] dark:bg-[#0C1E3A]"
-        >
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-              <Fuel className="h-5 w-5" />
-            </span>
-            <div>
-              <p className="text-xs font-bold text-slate-900 dark:text-white">
-                Monitoring Armada &amp; BBM
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {snapshot.kendaraan.length} unit kendaraan dinas · {activeVehicleLoans.length} aktif bertugas
-              </p>
-            </div>
-          </div>
-          <Building2 className="h-4 w-4 shrink-0 text-slate-400" />
-        </button>
-      )}
     </div>
   );
 };

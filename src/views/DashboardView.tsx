@@ -277,10 +277,7 @@ export const DashboardView: React.FC = () => {
   return (
     <>
       <div className="lg:hidden">
-        <MobileDashboardView
-          onOpenStaffModal={() => setStaffModalOpen(true)}
-          onSelectHunian={(h) => setSelectedHunianDetail(h)}
-        />
+        <MobileDashboardView onOpenStaffModal={() => setStaffModalOpen(true)} />
       </div>
 
       <div className="hidden space-y-6 lg:block">

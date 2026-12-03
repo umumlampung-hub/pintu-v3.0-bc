@@ -5,6 +5,7 @@ import {
   Bell,
   Briefcase,
   Building2,
+  CalendarClock,
   CalendarDays,
   CalendarPlus,
   Car,
@@ -34,8 +35,15 @@ import {
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
 import type { MenuId, PengaturanSubmenuId } from '../types/pintu';
+import {
+  getQuickAvailabilityWindow,
+  getRoomAvailability,
+  getVehicleAvailability,
+} from '../utils/availability';
 import { formatClockWib, formatRentangJamWib, formatTanggalIndo, addDaysIso, getTodayWib } from '../utils/formatters';
 import { canAccessMenu, getEffectiveRoles, hasRole, isSekelikGuest } from '../utils/rbac';
+import { RealTimeAvailabilityWidget } from './AvailabilityWidget';
+import { ModalShell } from './CommonUI';
 import { UserAvatar } from './UserAvatar';
 
 const PENGATURAN_ITEMS: Array<{ id: PengaturanSubmenuId; label: string }> = [
@@ -75,6 +83,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileMenuSheetOpen, setMobileMenuSheetOpen] = useState(false);
+  const [availabilityModalOpen, setAvailabilityModalOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     layananUmum: false,
     kehadiran: false,
@@ -132,6 +141,41 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       })
       .slice(0, 6);
   }, [searchQuery, snapshot.agenda, isSekelik]);
+
+  const layananSummary = useMemo(() => {
+    if (isSekelik) {
+      return {
+        freeRooms: 0,
+        totalRooms: 0,
+        freeVehicles: 0,
+        totalVehicles: 0,
+        activeLoans: 0,
+        pendingAtk: 0,
+        activeRumdin: 0,
+        todayAbsences: 0,
+        todayPlh: 0,
+        realisasiCount: 0,
+      };
+    }
+    const today = getTodayWib();
+    const nowWindow = getQuickAvailabilityWindow('now');
+    const physicalRooms = getRoomAvailability(snapshot, nowWindow).filter((r) => r.status !== 'Virtual');
+    const vehicles = getVehicleAvailability(snapshot, nowWindow);
+    return {
+      freeRooms: physicalRooms.filter((r) => r.status === 'Tersedia').length,
+      totalRooms: physicalRooms.length,
+      freeVehicles: vehicles.filter((v) => v.status === 'Tersedia').length,
+      totalVehicles: vehicles.length,
+      activeLoans: snapshot.peminjaman.filter((p) =>
+        ['Menunggu', 'Disetujui', 'Digunakan'].includes(p.status),
+      ).length,
+      pendingAtk: snapshot.permintaanAtk.filter((r) => r.status === 'Menunggu' || r.status === 'Disetujui').length,
+      activeRumdin: snapshot.hunianRumdin.filter((h) => h.status === 'Aktif').length,
+      todayAbsences: snapshot.ketidakhadiran.filter((k) => k.tanggalMulai <= today && k.tanggalSelesai >= today).length,
+      todayPlh: snapshot.penunjukanPlh.filter((p) => p.tanggalMulai <= today && p.tanggalSelesai >= today).length,
+      realisasiCount: snapshot.realisasiBelanja.length,
+    };
+  }, [isSekelik, snapshot]);
 
   const navClick = (menu: MenuId) => {
     setActiveMenu(menu);
@@ -756,6 +800,31 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </div>
               ) : (
                 <>
+                  {/* Akses Cepat Ketersediaan Aset & Ruangan Real-Time */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuSheetOpen(false);
+                      setAvailabilityModalOpen(true);
+                    }}
+                    className="flex min-h-[58px] w-full items-center justify-between gap-3 rounded-2xl border border-[#E5EAF1] bg-[#F3F5F9] px-4 py-3 text-left transition active:scale-[0.99] dark:border-[#1E3557] dark:bg-[#091830]"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pintu-primary text-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent">
+                        <CalendarClock className="h-5 w-5" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                          Cek Ketersediaan Aset &amp; Ruangan
+                        </p>
+                        <p className="font-mono-tabular truncate text-[11px] text-slate-500 dark:text-slate-400">
+                          {layananSummary.freeRooms}/{layananSummary.totalRooms} ruang bebas · {layananSummary.freeVehicles}/{layananSummary.totalVehicles} armada siap
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                  </button>
+
                   {/* Menu Utama */}
                   <div className="space-y-2">
                     <p className="text-[11px] font-bold tracking-wide text-slate-400 uppercase">Navigasi Utama</p>
@@ -805,12 +874,37 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       </p>
                       <div className="grid grid-cols-2 gap-2">
                         {[
-                          { id: 'peminjaman' as MenuId, label: 'Armada & Alat', icon: Car },
-                          { id: 'atk' as MenuId, label: 'Permintaan ATK', icon: Package },
-                          { id: 'rumah-dinas' as MenuId, label: 'Rumah Dinas', icon: Home },
+                          {
+                            id: 'peminjaman' as MenuId,
+                            label: 'Armada & Alat',
+                            meta: layananSummary.activeLoans > 0 ? `${layananSummary.activeLoans} aktif` : undefined,
+                            icon: Car,
+                          },
+                          {
+                            id: 'atk' as MenuId,
+                            label: 'Permintaan ATK',
+                            meta: layananSummary.pendingAtk > 0 ? `${layananSummary.pendingAtk} diproses` : undefined,
+                            icon: Package,
+                          },
+                          {
+                            id: 'rumah-dinas' as MenuId,
+                            label: 'Rumah Dinas',
+                            meta: layananSummary.activeRumdin > 0 ? `${layananSummary.activeRumdin} hunian aktif` : undefined,
+                            icon: Home,
+                          },
                           { id: 'kehadiran-lembur' as MenuId, label: 'Pengajuan Lembur', icon: Clock },
-                          { id: 'kehadiran-cuti' as MenuId, label: 'Cuti / DL', icon: Briefcase },
-                          { id: 'kehadiran-plh' as MenuId, label: 'Plh / Plt', icon: UserCheck },
+                          {
+                            id: 'kehadiran-cuti' as MenuId,
+                            label: 'Cuti / DL',
+                            meta: layananSummary.todayAbsences > 0 ? `${layananSummary.todayAbsences} hari ini` : undefined,
+                            icon: Briefcase,
+                          },
+                          {
+                            id: 'kehadiran-plh' as MenuId,
+                            label: 'Plh / Plt',
+                            meta: layananSummary.todayPlh > 0 ? `${layananSummary.todayPlh} aktif` : undefined,
+                            icon: UserCheck,
+                          },
                           { id: 'kehadiran-pegawai' as MenuId, label: 'Data Pegawai', icon: FileSpreadsheet },
                         ]
                           .filter((item) => canAccessMenu(currentUser, item.id))
@@ -822,14 +916,25 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                                 key={item.id}
                                 type="button"
                                 onClick={() => navClick(item.id)}
-                                className={`flex min-h-[46px] items-center gap-2.5 rounded-2xl border px-3.5 text-left text-xs font-semibold transition ${
+                                className={`flex min-h-[52px] items-center gap-2.5 rounded-2xl border px-3.5 py-2 text-left transition ${
                                   active
                                     ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
                                     : 'border-[#E5EAF1] bg-[#F3F5F9] text-slate-800 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-100'
                                 }`}
                               >
                                 <Icon className="h-4 w-4 shrink-0" />
-                                <span className="truncate">{item.label}</span>
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-xs font-semibold">{item.label}</p>
+                                  {item.meta && (
+                                    <p
+                                      className={`font-mono-tabular truncate text-[10px] ${
+                                        active ? 'opacity-85' : 'text-slate-500 dark:text-slate-400'
+                                      }`}
+                                    >
+                                      {item.meta}
+                                    </p>
+                                  )}
+                                </div>
                               </button>
                             );
                           })}
@@ -850,7 +955,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                         {[
                           { id: 'belanja-rencana' as MenuId, label: 'Rencana Belanja', icon: FileSpreadsheet },
                           { id: 'belanja-revisi' as MenuId, label: 'Pagu / Revisi Pagu', icon: ArrowLeftRight },
-                          { id: 'belanja-realisasi' as MenuId, label: 'Realisasi Belanja', icon: Building2 },
+                          {
+                            id: 'belanja-realisasi' as MenuId,
+                            label: 'Realisasi Belanja',
+                            meta: layananSummary.realisasiCount > 0 ? `${layananSummary.realisasiCount} entri` : undefined,
+                            icon: Building2,
+                          },
                           { id: 'belanja-ringkasan' as MenuId, label: 'Ringkasan Pagu', icon: BarChart3 },
                         ]
                           .filter((item) => canAccessMenu(currentUser, item.id))
@@ -862,14 +972,25 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                                 key={item.id}
                                 type="button"
                                 onClick={() => navClick(item.id)}
-                                className={`flex min-h-[46px] items-center gap-2.5 rounded-2xl border px-3.5 text-left text-xs font-semibold transition ${
+                                className={`flex min-h-[52px] items-center gap-2.5 rounded-2xl border px-3.5 py-2 text-left transition ${
                                   active
                                     ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
                                     : 'border-[#E5EAF1] bg-[#F3F5F9] text-slate-800 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-100'
                                 }`}
                               >
                                 <Icon className="h-4 w-4 shrink-0" />
-                                <span className="truncate">{item.label}</span>
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-xs font-semibold">{item.label}</p>
+                                  {item.meta && (
+                                    <p
+                                      className={`font-mono-tabular truncate text-[10px] ${
+                                        active ? 'opacity-85' : 'text-slate-500 dark:text-slate-400'
+                                      }`}
+                                    >
+                                      {item.meta}
+                                    </p>
+                                  )}
+                                </div>
                               </button>
                             );
                           })}
@@ -1014,6 +1135,31 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <span>{currentUser ? 'Profil' : 'Masuk'}</span>
         </button>
       </nav>
+
+      {/* Modal Cek Ketersediaan Aset & Ruangan Real-Time (Dari Menu Layanan PWA) */}
+      <ModalShell
+        open={availabilityModalOpen && !isSekelik}
+        onClose={() => setAvailabilityModalOpen(false)}
+        title="Ketersediaan Aset & Ruangan Real-Time"
+        subtitle="Pantau ruang rapat, kendaraan dinas, peralatan, dan driver siaga sebelum mengajukan layanan."
+        maxWidthClass="max-w-3xl"
+      >
+        <RealTimeAvailabilityWidget
+          compact
+          collapsible={false}
+          defaultExpanded
+          canRequestLoan={canAccessMenu(currentUser, 'peminjaman')}
+          canBookAgenda={canAccessMenu(currentUser, 'rekam-agenda')}
+          onPickAsset={() => {
+            setAvailabilityModalOpen(false);
+            navClick('peminjaman');
+          }}
+          onPickRoom={() => {
+            setAvailabilityModalOpen(false);
+            navClick('rekam-agenda');
+          }}
+        />
+      </ModalShell>
     </div>
   );
 };

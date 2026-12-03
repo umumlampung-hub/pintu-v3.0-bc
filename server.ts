@@ -281,10 +281,40 @@ app.post('/api/gas', async (req, res) => {
             apiSecret: process.env.GAS_API_SECRET || '',
           }),
         });
-        const text = await gasRes.text();
-        const parsed = JSON.parse(text) as { ok?: boolean; error?: string; data?: Record<string, unknown> };
+        let text = await gasRes.text();
+        let parsed = JSON.parse(text) as { ok?: boolean; error?: string; data?: Record<string, unknown> };
         if (
-          action === 'bootstrap' &&
+          action === 'bootstrapCore' &&
+          !parsed.ok &&
+          String(parsed.error || '').includes('Aksi tidak dikenali')
+        ) {
+          const fallbackRes = await fetch(activeGasUrl, {
+            method: 'POST',
+            redirect: 'follow',
+            signal: AbortSignal.timeout(25000),
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'bootstrap',
+              payload: forwardedPayload,
+              token,
+              apiSecret: process.env.GAS_API_SECRET || '',
+            }),
+          });
+          text = await fallbackRes.text();
+          parsed = JSON.parse(text) as { ok?: boolean; error?: string; data?: Record<string, unknown> };
+        }
+        if (
+          action === 'bootstrapRest' &&
+          !parsed.ok &&
+          String(parsed.error || '').includes('Aksi tidak dikenali')
+        ) {
+          return res.json({
+            ok: true,
+            data: { bootstrapStage: 'rest', fallbackNoop: true },
+          });
+        }
+        if (
+          (action === 'bootstrap' || action === 'bootstrapCore') &&
           parsed.ok &&
           parsed.data &&
           token &&
@@ -321,9 +351,10 @@ app.post('/api/gas', async (req, res) => {
           }
         }
         if (
-          action === 'bootstrap' &&
+          (action === 'bootstrap' || action === 'bootstrapRest') &&
           parsed.ok &&
           parsed.data &&
+          parsed.data.bootstrapStage !== 'core' &&
           parsed.data.dataPegawai === undefined
         ) {
           const isPublic = !parsed.data.sessionValid && !parsed.data.legacySessionValid;

@@ -5,7 +5,7 @@ import { useOnlineStatus } from '../hooks/usePWAInstall';
 export const SplashScreen: React.FC<{ visible: boolean }> = ({ visible }) => {
   if (!visible) return null;
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-pintu-primary pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-pintu-on-primary transition-opacity duration-300">
+    <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-pintu-primary pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-pintu-on-primary transition-opacity duration-150">
       <div className="flex flex-col items-center gap-5 px-6 text-center">
         <div className="h-24 w-24 overflow-hidden rounded-2xl border border-pintu-accent/40 bg-pintu-primary p-2 shadow-xl">
           <img

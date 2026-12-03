@@ -27,7 +27,7 @@ function doGet(e) {
         configured: Boolean(getDbIds_().DB_CORE)
       });
     }
-    if (action === 'bootstrap') {
+    if (action === 'bootstrap' || action === 'bootstrapCore' || action === 'bootstrapRest') {
       var token = e.parameter.token || '';
       var payload = token ? verifySessionToken_(token) : null;
       var actor = null;
@@ -37,7 +37,9 @@ function doGet(e) {
           if (String(users[i].userId) === String(payload.userId)) {
             var u = sanitizeUser_(users[i]);
             if (u.statusAkun === 'Aktif') {
-              u.avatarUrl = typeof resolveAvatarUrl_ === 'function' ? resolveAvatarUrl_(users[i].avatarUrl) : u.avatarUrl;
+              if (action !== 'bootstrapRest' && typeof resolveAvatarUrl_ === 'function') {
+                u.avatarUrl = resolveAvatarUrl_(users[i].avatarUrl);
+              }
               u.availableRoles = (u.roles || []).slice();
               if (payload.roles && payload.roles.length > 0) {
                 var scoped = payload.roles.filter(function (r) { return u.roles.indexOf(r) !== -1; });
@@ -48,6 +50,12 @@ function doGet(e) {
             break;
           }
         }
+      }
+      if (action === 'bootstrapCore') {
+        return jsonResponse_(true, getBootstrapCoreSnapshot_(actor));
+      }
+      if (action === 'bootstrapRest') {
+        return jsonResponse_(true, getBootstrapRestSnapshot_(actor));
       }
       return jsonResponse_(true, getBootstrapSnapshot_(actor));
     }
@@ -106,7 +114,7 @@ function doPost(e) {
           var cand = sanitizeUser_(bootUsers[bi]);
           if (cand.statusAkun === 'Aktif') {
             cand._rawAvatarUrl = bootUsers[bi].avatarUrl || '';
-            if (action === 'bootstrap' && typeof resolveAvatarUrl_ === 'function') {
+            if ((action === 'bootstrap' || action === 'bootstrapCore') && typeof resolveAvatarUrl_ === 'function') {
               cand.avatarUrl = resolveAvatarUrl_(bootUsers[bi].avatarUrl);
             }
             cand.availableRoles = (cand.roles || []).slice();
@@ -121,9 +129,15 @@ function doPost(e) {
       }
     }
 
-    if (action === 'bootstrap') {
+    if (action === 'bootstrap' || action === 'bootstrapCore' || action === 'bootstrapRest') {
       if (optActor && optActor._rawAvatarUrl !== undefined) {
         delete optActor._rawAvatarUrl;
+      }
+      if (action === 'bootstrapCore') {
+        return jsonResponse_(true, getBootstrapCoreSnapshot_(optActor));
+      }
+      if (action === 'bootstrapRest') {
+        return jsonResponse_(true, getBootstrapRestSnapshot_(optActor));
       }
       return jsonResponse_(true, getBootstrapSnapshot_(optActor));
     }

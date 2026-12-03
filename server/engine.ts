@@ -372,6 +372,112 @@ export class PintuEngine {
           timestamp: new Date().toISOString(),
         };
 
+      case 'bootstrapCore': {
+        const actorRoles = actor?.roles || [];
+        const isPublic = !actor || actorRoles.length === 0 || (actorRoles.length === 1 && actorRoles[0] === 'Sekelik');
+        const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const maxUpcomingDate = new Date(new Date(`${todayWib}T00:00:00Z`).getTime() + 7 * 86400000)
+          .toISOString()
+          .slice(0, 10);
+        const rawAgenda = this.state.snapshot.agenda;
+        const agenda = isPublic
+          ? rawAgenda
+              .filter((a) => a.tanggal >= todayWib && a.tanggal <= maxUpcomingDate)
+              .map((a) => ({
+                ...a,
+                linkMeeting: undefined,
+                linkBahan: undefined,
+                catatanDisposisi: undefined,
+                notulensi: undefined,
+                tindakLanjut: undefined,
+                statusTindakLanjut: undefined,
+                peminjamanMobilId: undefined,
+              }))
+          : structuredClone(rawAgenda);
+
+        return {
+          config: structuredClone(this.state.snapshot.config),
+          unitKerja: structuredClone(this.state.snapshot.unitKerja),
+          kategoriKegiatan: structuredClone(this.state.snapshot.kategoriKegiatan),
+          agenda,
+          sessionValid: Boolean(actor && !isPublic),
+          sessionUser: actor && !isPublic ? structuredClone(actor) : null,
+          needsAdminSetup: this.hasInitialAdminSetupPending(),
+          bootstrapStage: 'core',
+          lastSyncedAt: new Date().toISOString(),
+        };
+      }
+
+      case 'bootstrapRest': {
+        const actorRoles = actor?.roles || [];
+        const isPublic = !actor || actorRoles.length === 0 || (actorRoles.length === 1 && actorRoles[0] === 'Sekelik');
+        if (isPublic) {
+          return {
+            users: [],
+            auditLogs: [],
+            authLogs: [],
+            notifications: [],
+            ruangan: [],
+            kendaraan: [],
+            peralatan: [],
+            drivers: [],
+            peminjaman: [],
+            pemeliharaanKendaraan: [],
+            atkMaster: [],
+            permintaanAtk: [],
+            rencanaBelanja: [],
+            paguBelanja: [],
+            revisiBelanja: [],
+            paguDokumen: [],
+            realisasiBelanja: [],
+            ketidakhadiran: [],
+            penunjukanPlh: [],
+            pengajuanLembur: [],
+            dataPegawai: [],
+            rumahDinas: [],
+            hunianRumdin: [],
+            sessionValid: false,
+            sessionUser: null,
+            needsAdminSetup: this.hasInitialAdminSetupPending(),
+            bootstrapStage: 'rest',
+            lastSyncedAt: new Date().toISOString(),
+          };
+        }
+        const snap = this.state.snapshot;
+        const isAdmin = actor.roles.includes('Admin');
+        const isTurt = isAdmin || actor.roles.includes('Pelaksana TURT');
+        return {
+          users: structuredClone(snap.users),
+          ruangan: structuredClone(snap.ruangan),
+          kendaraan: structuredClone(snap.kendaraan),
+          peralatan: structuredClone(snap.peralatan),
+          drivers: structuredClone(snap.drivers),
+          peminjaman: structuredClone(snap.peminjaman),
+          pemeliharaanKendaraan: isTurt ? structuredClone(snap.pemeliharaanKendaraan) : [],
+          atkMaster: structuredClone(snap.atkMaster),
+          permintaanAtk: structuredClone(snap.permintaanAtk),
+          rencanaBelanja: structuredClone(snap.rencanaBelanja),
+          paguBelanja: structuredClone(snap.paguBelanja || []),
+          revisiBelanja: structuredClone(snap.revisiBelanja || []),
+          paguDokumen: structuredClone(snap.paguDokumen || []),
+          realisasiBelanja: structuredClone(snap.realisasiBelanja),
+          ketidakhadiran: structuredClone(snap.ketidakhadiran),
+          penunjukanPlh: structuredClone(snap.penunjukanPlh),
+          pengajuanLembur: structuredClone(snap.pengajuanLembur),
+          dataPegawai: structuredClone(snap.dataPegawai || []),
+          rumahDinas: structuredClone(snap.rumahDinas),
+          hunianRumdin: structuredClone(snap.hunianRumdin),
+          auditLogs: isAdmin ? structuredClone(snap.auditLogs) : [],
+          authLogs: isAdmin ? structuredClone(snap.authLogs) : [],
+          notifications: structuredClone(snap.notifications),
+          sessionValid: true,
+          sessionUser: structuredClone(actor),
+          needsAdminSetup: this.hasInitialAdminSetupPending(),
+          bootstrapStage: 'rest',
+          lastSyncedAt: new Date().toISOString(),
+        };
+      }
+
       case 'bootstrap': {
         const snap = structuredClone(this.state.snapshot);
         const actorRoles = actor?.roles || [];
@@ -426,6 +532,7 @@ export class PintuEngine {
         snap.sessionValid = Boolean(actor);
         snap.sessionUser = actor ? structuredClone(actor) : null;
         snap.needsAdminSetup = this.hasInitialAdminSetupPending();
+        snap.bootstrapStage = 'full';
         return snap;
       }
 

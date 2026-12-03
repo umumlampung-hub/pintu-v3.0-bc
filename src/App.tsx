@@ -90,13 +90,15 @@ const PengaturanView = lazyWithRetry(
 );
 
 const PintuWorkspace: React.FC = () => {
-  const { activeMenu, currentUser, toasts, dismissToast } = usePintu();
+  const { activeMenu, currentUser, isLoading, toasts, dismissToast } = usePintu();
   const [showSplash, setShowSplash] = useState(true);
 
   useEffect(() => {
-    const t = setTimeout(() => setShowSplash(false), 950);
+    if (!showSplash) return;
+    const delayMs = isLoading ? 250 : 80;
+    const t = setTimeout(() => setShowSplash(false), delayMs);
     return () => clearTimeout(t);
-  }, []);
+  }, [isLoading, showSplash]);
 
   const renderView = () => {
     if (!canAccessMenu(currentUser, activeMenu)) {

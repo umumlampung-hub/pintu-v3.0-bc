@@ -48,18 +48,12 @@ function createNotification_(targetRoles, targetUserId, title, message, targetTa
   } catch (e) {}
 }
 
-function getBootstrapSnapshot_(actor) {
-  var roles = actor && actor.roles ? actor.roles : ['Sekelik'];
-  var isPublicOnly = roles.length === 0 || (roles.length === 1 && roles[0] === 'Sekelik');
-  var wibNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
-  var todayWib = wibNow.toISOString().slice(0, 10);
-  var maxUpcomingDate = new Date(new Date(todayWib + 'T00:00:00Z').getTime() + 7 * 86400000).toISOString().slice(0, 10);
-
+function buildGasConfigObject_() {
   var cfgRows = readTable_('DB_CORE', 'Config');
   var cfgObj = {};
   cfgRows.forEach(function (r) { cfgObj[r.key] = r.value; });
 
-  var config = {
+  return {
     namaAplikasi: cfgObj.namaAplikasi || 'PINTU',
     tagline: cfgObj.tagline || 'Satu Pintu, Semua Terbantu',
     namaInstansi: cfgObj.namaInstansi || 'Kantor Wilayah DJPb Provinsi Lampung',
@@ -79,33 +73,37 @@ function getBootstrapSnapshot_(actor) {
     defaultPaguByYear: cfgObj.defaultPaguByYearJson ? JSON.parse(cfgObj.defaultPaguByYearJson) : {},
     versiAplikasi: 'PINTU v3.0'
   };
+}
 
+function buildBootstrapAgenda_(isPublicOnly) {
+  var wibNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  var todayWib = wibNow.toISOString().slice(0, 10);
+  var maxUpcomingDate = new Date(new Date(todayWib + 'T00:00:00Z').getTime() + 7 * 86400000).toISOString().slice(0, 10);
   var rawAgenda = readTable_('DB_OPERATIONAL', 'Agenda');
-  var agendaData = isPublicOnly
-    ? rawAgenda
-        .filter(function (a) { return a.tanggal >= todayWib && a.tanggal <= maxUpcomingDate; })
-        .map(function (a) {
-          return Object.assign({}, a, {
-            linkMeeting: '',
-            linkBahan: '',
-            catatanDisposisi: '',
-            notulensi: '',
-            tindakLanjut: '',
-            statusTindakLanjut: '',
-            peminjamanMobilId: ''
-          });
-        })
-    : rawAgenda;
+  if (!isPublicOnly) {
+    return rawAgenda;
+  }
+  return rawAgenda
+    .filter(function (a) { return a.tanggal >= todayWib && a.tanggal <= maxUpcomingDate; })
+    .map(function (a) {
+      return Object.assign({}, a, {
+        linkMeeting: '',
+        linkBahan: '',
+        catatanDisposisi: '',
+        notulensi: '',
+        tindakLanjut: '',
+        statusTindakLanjut: '',
+        peminjamanMobilId: ''
+      });
+    });
+}
 
-  var snapshot = {
-    config: config,
-    unitKerja: readTable_('DB_CORE', 'UnitKerja'),
-    kategoriKegiatan: readTable_('DB_CORE', 'KategoriKegiatan'),
+function buildBootstrapRestTables_(roles, isPublicOnly) {
+  return {
     ruangan: isPublicOnly ? [] : readTable_('DB_CORE', 'Ruangan'),
     kendaraan: isPublicOnly ? [] : readTable_('DB_CORE', 'Kendaraan'),
     peralatan: isPublicOnly ? [] : readTable_('DB_CORE', 'Peralatan'),
     drivers: isPublicOnly ? [] : readTable_('DB_CORE', 'Drivers'),
-    agenda: agendaData,
     peminjaman: isPublicOnly ? [] : readTable_('DB_OPERATIONAL', 'PeminjamanAset'),
     pemeliharaanKendaraan: (roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana TURT') !== -1)
       ? readTable_('DB_OPERATIONAL', 'PemeliharaanKendaraan')
@@ -141,13 +139,53 @@ function getBootstrapSnapshot_(actor) {
         isReadBy: JSON.parse(n.isReadByJson || '[]'),
         createdAt: n.createdAt
       };
-    }).reverse(),
+    }).reverse()
+  };
+}
+
+function getBootstrapCoreSnapshot_(actor) {
+  var roles = actor && actor.roles ? actor.roles : ['Sekelik'];
+  var isPublicOnly = roles.length === 0 || (roles.length === 1 && roles[0] === 'Sekelik');
+  return {
+    config: buildGasConfigObject_(),
+    unitKerja: readTable_('DB_CORE', 'UnitKerja'),
+    kategoriKegiatan: readTable_('DB_CORE', 'KategoriKegiatan'),
+    agenda: buildBootstrapAgenda_(isPublicOnly),
     sessionValid: Boolean(actor && !isPublicOnly),
     sessionUser: actor && !isPublicOnly ? actor : null,
     needsAdminSetup: typeof hasInitialAdminSetupPending_ === 'function' ? hasInitialAdminSetupPending_() : false,
+    bootstrapStage: 'core',
     lastSyncedAt: new Date().toISOString()
   };
-  return snapshot;
+}
+
+function getBootstrapRestSnapshot_(actor) {
+  var roles = actor && actor.roles ? actor.roles : ['Sekelik'];
+  var isPublicOnly = roles.length === 0 || (roles.length === 1 && roles[0] === 'Sekelik');
+  var rest = buildBootstrapRestTables_(roles, isPublicOnly);
+  rest.sessionValid = Boolean(actor && !isPublicOnly);
+  rest.sessionUser = actor && !isPublicOnly ? actor : null;
+  rest.needsAdminSetup = typeof hasInitialAdminSetupPending_ === 'function' ? hasInitialAdminSetupPending_() : false;
+  rest.bootstrapStage = 'rest';
+  rest.lastSyncedAt = new Date().toISOString();
+  return rest;
+}
+
+function getBootstrapSnapshot_(actor) {
+  var roles = actor && actor.roles ? actor.roles : ['Sekelik'];
+  var isPublicOnly = roles.length === 0 || (roles.length === 1 && roles[0] === 'Sekelik');
+  var core = {
+    config: buildGasConfigObject_(),
+    unitKerja: readTable_('DB_CORE', 'UnitKerja'),
+    kategoriKegiatan: readTable_('DB_CORE', 'KategoriKegiatan'),
+    agenda: buildBootstrapAgenda_(isPublicOnly),
+    sessionValid: Boolean(actor && !isPublicOnly),
+    sessionUser: actor && !isPublicOnly ? actor : null,
+    needsAdminSetup: typeof hasInitialAdminSetupPending_ === 'function' ? hasInitialAdminSetupPending_() : false,
+    bootstrapStage: 'full',
+    lastSyncedAt: new Date().toISOString()
+  };
+  return Object.assign({}, core, buildBootstrapRestTables_(roles, isPublicOnly));
 }
 
 function markNotificationsRead_(actor, notifIds) {

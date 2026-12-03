@@ -390,6 +390,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const bootstrapInFlightRef = React.useRef<Promise<void> | null>(null);
   const bootstrapInFlightTokenRef = React.useRef<string | null | undefined>(undefined);
+  const restRequestIdRef = React.useRef<number>(0);
   const warnedOutdatedGasRef = React.useRef<boolean>(false);
   const bgSyncTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -1099,14 +1100,16 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!silent) setIsSyncing(true);
 
       const run = (async () => {
+        let launchedBgRest = false;
         try {
-          const rawData = await callPintuApi<PintuDatabaseSnapshot>('bootstrap', {}, reqToken);
+          const rawData = await callPintuApi<PintuDatabaseSnapshot>('bootstrapCore', {}, reqToken);
           if (tokenRef.current !== reqToken) {
             return;
           }
           const rawObj =
             rawData && typeof rawData === 'object' ? (rawData as unknown as Record<string, unknown>) : {};
           const rawHasPaguField = Boolean('paguBelanja' in rawObj);
+          const isCoreOnly = rawObj.bootstrapStage === 'core' || !('rencanaBelanja' in rawObj);
           const isLegacySessionValid = rawObj.legacySessionValid === true;
           const isOutdatedGas = rawObj.outdatedGasDeployment === true;
           const data = normalizeSnapshot(rawData);
@@ -1139,19 +1142,33 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             }
             resolvedUser = null;
           }
-          const finalSnapshot = isSekelikGuest(resolvedUser) ? sanitizeSnapshotForSekelik(data) : data;
+
+          const isGuest = isSekelikGuest(resolvedUser);
           const hasValidSession = data.sessionValid === true || isLegacySessionValid;
           setSnapshot((prev) => {
-            if (
-              !rawHasPaguField &&
-              hasValidSession &&
-              !isSekelikGuest(resolvedUser) &&
-              (prev.paguBelanja || []).length > 0
-            ) {
-              return { ...finalSnapshot, paguBelanja: prev.paguBelanja };
+            if (isGuest) {
+              return sanitizeSnapshotForSekelik(data);
             }
-            return finalSnapshot;
+            if (!isCoreOnly) {
+              if (!rawHasPaguField && hasValidSession && (prev.paguBelanja || []).length > 0) {
+                return { ...data, paguBelanja: prev.paguBelanja };
+              }
+              return data;
+            }
+            return {
+              ...prev,
+              config: data.config,
+              unitKerja: data.unitKerja,
+              kategoriKegiatan: data.kategoriKegiatan,
+              agenda: data.agenda,
+              sessionValid: data.sessionValid,
+              sessionUser: data.sessionUser,
+              needsAdminSetup: data.needsAdminSetup,
+              bootstrapStage: data.bootstrapStage,
+              lastSyncedAt: data.lastSyncedAt,
+            };
           });
+
           try {
             if (data.config?.warnaUtama && data.config?.warnaAksen) {
               localStorage.setItem(
@@ -1168,13 +1185,79 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           } catch {
             // ignore quota/storage errors
           }
+
+          // Stage 1 selesai -> tampilkan Dashboard secepat mungkin, lalu muat sisa tabel di latar belakang
+          setIsLoading(false);
+
+          if (!isGuest && isCoreOnly && hasValidSession) {
+            launchedBgRest = true;
+            const myRestId = ++restRequestIdRef.current;
+            void (async () => {
+              try {
+                const rawRest = await callPintuApi<Partial<PintuDatabaseSnapshot> & { fallbackNoop?: boolean }>(
+                  'bootstrapRest',
+                  {},
+                  reqToken,
+                );
+                if (tokenRef.current !== reqToken || restRequestIdRef.current !== myRestId) {
+                  return;
+                }
+                if (rawRest && typeof rawRest === 'object' && rawRest.fallbackNoop) {
+                  return;
+                }
+                const restRawObj =
+                  rawRest && typeof rawRest === 'object' ? (rawRest as unknown as Record<string, unknown>) : {};
+                const restHasPagu = Boolean('paguBelanja' in restRawObj);
+                const normalizedRest = normalizeSnapshot(rawRest);
+                setSnapshot((prev) => ({
+                  ...prev,
+                  ruangan: normalizedRest.ruangan,
+                  kendaraan: normalizedRest.kendaraan,
+                  peralatan: normalizedRest.peralatan,
+                  drivers: normalizedRest.drivers,
+                  peminjaman: normalizedRest.peminjaman,
+                  pemeliharaanKendaraan: normalizedRest.pemeliharaanKendaraan,
+                  atkMaster: normalizedRest.atkMaster,
+                  permintaanAtk: normalizedRest.permintaanAtk,
+                  rencanaBelanja: normalizedRest.rencanaBelanja,
+                  paguBelanja:
+                    !restHasPagu && (prev.paguBelanja || []).length > 0
+                      ? prev.paguBelanja
+                      : normalizedRest.paguBelanja,
+                  revisiBelanja: normalizedRest.revisiBelanja,
+                  paguDokumen: normalizedRest.paguDokumen,
+                  realisasiBelanja: normalizedRest.realisasiBelanja,
+                  ketidakhadiran: normalizedRest.ketidakhadiran,
+                  penunjukanPlh: normalizedRest.penunjukanPlh,
+                  pengajuanLembur: normalizedRest.pengajuanLembur,
+                  dataPegawai: normalizedRest.dataPegawai,
+                  rumahDinas: normalizedRest.rumahDinas,
+                  hunianRumdin: normalizedRest.hunianRumdin,
+                  users: normalizedRest.users,
+                  auditLogs: normalizedRest.auditLogs,
+                  authLogs: normalizedRest.authLogs,
+                  notifications: normalizedRest.notifications,
+                  bootstrapStage: normalizedRest.bootstrapStage || 'rest',
+                  lastSyncedAt: normalizedRest.lastSyncedAt || prev.lastSyncedAt,
+                }));
+              } catch {
+                // Sinkronisasi tahap 2 bersifat non-blocking di latar belakang
+              } finally {
+                if (restRequestIdRef.current === myRestId) {
+                  setIsSyncing(false);
+                }
+              }
+            })();
+          }
         } catch (err) {
           if (!silent && tokenRef.current === reqToken) {
             notify('error', err instanceof Error ? err.message : 'Gagal menyinkronkan data.');
           }
         } finally {
           setIsLoading(false);
-          setIsSyncing(false);
+          if (!launchedBgRest) {
+            setIsSyncing(false);
+          }
           if (bootstrapInFlightTokenRef.current === reqToken) {
             bootstrapInFlightRef.current = null;
             bootstrapInFlightTokenRef.current = undefined;
@@ -1365,6 +1448,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const logoutUser = useCallback(() => {
     const activeTok = token;
+    restRequestIdRef.current += 1;
     tokenRef.current = null;
     currentUserRef.current = null;
     setToken(null);
@@ -1376,7 +1460,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     callPintuApi('logout', {}, activeTok)
       .catch(() => {})
       .finally(() => {
-        callPintuApi<PintuDatabaseSnapshot>('bootstrap', {}, null)
+        callPintuApi<PintuDatabaseSnapshot>('bootstrapCore', {}, null)
           .then((snap) => setSnapshot(sanitizeSnapshotForSekelik(normalizeSnapshot(snap))))
           .catch(() => {});
       });

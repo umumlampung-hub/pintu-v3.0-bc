@@ -544,5 +544,6 @@ export interface PintuDatabaseSnapshot {
   sessionValid?: boolean;
   sessionUser?: UserAccount | null;
   needsAdminSetup?: boolean;
+  bootstrapStage?: 'core' | 'rest' | 'full';
   lastSyncedAt: string;
 }

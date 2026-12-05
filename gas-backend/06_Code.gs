@@ -6,6 +6,16 @@
 
 function jsonResponse_(ok, dataOrError) {
   var payload = ok ? { ok: true, data: dataOrError } : { ok: false, error: String(dataOrError) };
+  if (ok && typeof _PUSH_QUEUE_ !== 'undefined' && Array.isArray(_PUSH_QUEUE_) && _PUSH_QUEUE_.length > 0) {
+    try {
+      var queuedItems = _PUSH_QUEUE_.slice();
+      _PUSH_QUEUE_ = [];
+      payload._pushDispatch = {
+        items: queuedItems,
+        subscriptions: typeof readActivePushSubscriptions_ === 'function' ? readActivePushSubscriptions_() : []
+      };
+    } catch (ePush) {}
+  }
   return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -67,6 +77,8 @@ function doGet(e) {
 
 function doPost(e) {
   try {
+    if (typeof _PUSH_QUEUE_ !== 'undefined') _PUSH_QUEUE_ = [];
+    if (typeof _CURRENT_PUSH_ACTOR_ID_ !== 'undefined') _CURRENT_PUSH_ACTOR_ID_ = '';
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var ids = getDbIds_();
     if (ids.API_SECRET && !constantTimeEqual_(ids.API_SECRET, body.apiSecret)) {
@@ -87,7 +99,29 @@ function doPost(e) {
       });
     }
     if (action === 'logout') {
+      if (payload && payload.endpoint && typeof deactivatePushSubscription_ === 'function') {
+        try { deactivatePushSubscription_(null, payload); } catch (eDeact) {}
+      }
       return jsonResponse_(true, true);
+    }
+    if (action === 'deactivatePushEndpointsInternal') {
+      var propsInt = PropertiesService.getScriptProperties();
+      var expectedCron = String(propsInt.getProperty('PUSH_CRON_SECRET') || '');
+      var hasServerTrust = (ids.API_SECRET && constantTimeEqual_(ids.API_SECRET, body.apiSecret)) ||
+        (expectedCron && constantTimeEqual_(expectedCron, String(body.cronSecret || '')));
+      if (!hasServerTrust && ids.API_SECRET) {
+        return jsonResponse_(false, 'Unauthorized internal push cleanup.');
+      }
+      return jsonResponse_(true, deactivatePushEndpointsBatch_(payload.endpoints || []));
+    }
+    if (action === 'collectAgendaPushReminders') {
+      var propsCron = PropertiesService.getScriptProperties();
+      var storedCronSec = String(propsCron.getProperty('PUSH_CRON_SECRET') || '');
+      if (storedCronSec && !constantTimeEqual_(storedCronSec, String(body.cronSecret || '')) &&
+          !(ids.API_SECRET && constantTimeEqual_(ids.API_SECRET, body.apiSecret))) {
+        return jsonResponse_(false, 'Unauthorized reminder collection.');
+      }
+      return jsonResponse_(true, collectPendingAgendaReminders_());
     }
     if (action === 'claimInitialAdmin') {
       return jsonResponse_(true, claimInitialAdmin_(payload));
@@ -148,6 +182,9 @@ function doPost(e) {
     }
 
     var actor = optActor;
+    if (typeof _CURRENT_PUSH_ACTOR_ID_ !== 'undefined') {
+      _CURRENT_PUSH_ACTOR_ID_ = String(actor.userId || '');
+    }
     var roles = actor.roles || [];
     function requireRoles(allowed) {
       var ok = roles.some(function (r) { return allowed.indexOf(r) !== -1; });
@@ -2069,6 +2106,17 @@ function doPost(e) {
 
       case 'markNotificationsRead':
         return jsonResponse_(true, markNotificationsRead_(actor, payload.notifIds));
+
+      case 'savePushSubscription':
+        return jsonResponse_(true, savePushSubscription_(actor, payload));
+
+      case 'removePushSubscription':
+        return jsonResponse_(true, deactivatePushSubscription_(actor, payload));
+
+      case 'getMyPushSubscriptions':
+        return jsonResponse_(true, readActivePushSubscriptions_().filter(function (s) {
+          return String(s.userId) === String(actor.userId);
+        }));
 
       case 'getPrivateFile':
         var reqFileId = String(payload.fileId || '').trim();

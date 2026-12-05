@@ -9,7 +9,7 @@ declare global {
   }
 }
 
-if (import.meta.env.PROD) {
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
   registerSW({
     immediate: true,
     onRegisteredSW(_swUrl, registration) {

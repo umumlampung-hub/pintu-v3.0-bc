@@ -11,6 +11,7 @@ import type {
   UserRole,
 } from '../types/pintu';
 import { addDaysIso, formatJamWib, getTodayWib } from '../utils/formatters';
+import { getCurrentPushEndpoint, syncActivePushSubscriptionSilently } from '../utils/pushNotifications';
 import { canAccessMenu, isSekelikGuest } from '../utils/rbac';
 import { applyThemeColorsToDocument } from '../utils/theme';
 
@@ -399,6 +400,55 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setActiveMenuState('dashboard');
     }
   }, [currentUser, activeMenu]);
+
+  const pendingNotifRecordRef = React.useRef<string>('');
+
+  // Tangani deep-link dari klik Push Notification (baik saat baru dibuka via URL maupun lewat postMessage SW)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get('tab') as MenuId | null;
+      const recParam = params.get('recordId') || '';
+      if (tabParam) {
+        setActiveMenuState((prev) => (canAccessMenu(currentUserRef.current, tabParam) ? tabParam : prev));
+      }
+      if (recParam) {
+        pendingNotifRecordRef.current = recParam;
+      }
+      if (tabParam || recParam) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    } catch {
+      // ignore URL parsing errors
+    }
+
+    if (!('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; targetTab?: MenuId; targetRecordId?: string } | null;
+      if (!data || data.type !== 'PINTU_NOTIFICATION_CLICK') return;
+      if (data.targetTab && canAccessMenu(currentUserRef.current, data.targetTab)) {
+        setActiveMenuState(data.targetTab);
+      }
+      if (data.targetRecordId) {
+        pendingNotifRecordRef.current = data.targetRecordId;
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
+  }, []);
+
+  useEffect(() => {
+    const recId = pendingNotifRecordRef.current;
+    if (!recId) return;
+    const matchedAgenda = snapshot.agenda.find((a) => a.agendaId === recId);
+    if (matchedAgenda) {
+      setSelectedAgendaDetail(matchedAgenda);
+      pendingNotifRecordRef.current = '';
+    }
+  }, [snapshot.agenda]);
 
   const tokenRef = React.useRef<string | null>(token);
   const currentUserRef = React.useRef<UserAccount | null>(currentUser);
@@ -1439,6 +1489,11 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           'markNotificationsRead',
           'ping',
           'getUserRoles',
+          'getVapidPublicKey',
+          'savePushSubscription',
+          'removePushSubscription',
+          'getMyPushSubscriptions',
+          'sendTestPush',
         ]);
         if (!noBgRefreshActions.has(action)) {
           const immediateSync =
@@ -1488,6 +1543,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCurrentUser(normalizedUser);
       setAuthModalMode(null);
       notify('success', `Selamat datang, ${normalizedUser.nama} (${normalizedUser.roles.join(', ')})`);
+      void syncActivePushSubscriptionSilently(res.token);
     },
     [notify],
   );
@@ -1508,6 +1564,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCurrentUser(normalizedUser);
       setAuthModalMode(null);
       notify('success', `Aktivasi Admin berhasil. Selamat datang, ${normalizedUser.nama}.`);
+      void syncActivePushSubscriptionSilently(res.token);
     },
     [notify],
   );
@@ -1532,6 +1589,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCurrentUser(normalizedUser);
       setActiveMenuState((prevMenu) => (canAccessMenu(normalizedUser, prevMenu) ? prevMenu : 'dashboard'));
       notify('success', `Peran aktif beralih ke ${normalizedUser.roles.join(', ')}.`);
+      void syncActivePushSubscriptionSilently(res.token);
     },
     [token, currentUser, notify],
   );
@@ -1548,13 +1606,20 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setPeminjamanPrefill(null);
     setAuthModalMode(null);
     notify('info', 'Anda telah keluar. Kembali ke mode tamu Sekelik.');
-    callPintuApi('logout', {}, activeTok)
-      .catch(() => {})
-      .finally(() => {
-        callPintuApi<PintuDatabaseSnapshot>('bootstrapCore', {}, null)
-          .then((snap) => setSnapshot(sanitizeSnapshotForSekelik(normalizeSnapshot(snap))))
-          .catch(() => {});
-      });
+    void (async () => {
+      const endpoint = await getCurrentPushEndpoint().catch(() => '');
+      try {
+        await callPintuApi('logout', endpoint ? { endpoint } : {}, activeTok);
+      } catch {
+        // ignore logout errors
+      }
+      try {
+        const snap = await callPintuApi<PintuDatabaseSnapshot>('bootstrapCore', {}, null);
+        setSnapshot(sanitizeSnapshotForSekelik(normalizeSnapshot(snap)));
+      } catch {
+        // ignore bootstrap errors
+      }
+    })();
   }, [token, notify]);
 
   return (

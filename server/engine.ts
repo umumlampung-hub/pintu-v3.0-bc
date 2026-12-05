@@ -2,6 +2,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createKanwilSeedData } from '../src/data/kanwilSeed.ts';
+import {
+  isValidPushEndpointUrl,
+  type PushDispatchBundle,
+  type PushDispatchItem,
+  type StoredPushSubscription,
+} from './pushService.ts';
 import type {
   AgendaItem,
   AppConfiguration,
@@ -40,6 +46,8 @@ interface StoredCredential {
 interface PersistedState {
   snapshot: PintuDatabaseSnapshot;
   credentials: Record<string, StoredCredential>;
+  pushSubscriptions?: StoredPushSubscription[];
+  agendaReminderKeys?: string[];
 }
 
 const STORE_FILE = process.env.VERCEL
@@ -121,6 +129,8 @@ export class PintuEngine {
   private state: PersistedState;
   private failedAttempts: Map<string, { count: number; lockedUntil: number }> = new Map();
   private resetRequestLimits: Map<string, { count: number; windowStart: number }> = new Map();
+  private pendingPushQueue: PushDispatchItem[] = [];
+  private activePushActorId = '';
 
   constructor() {
     this.state = this.loadOrInit();
@@ -194,6 +204,12 @@ export class PintuEngine {
           if (!Array.isArray(parsed.snapshot.sipLaptop)) {
             parsed.snapshot.sipLaptop = [];
           }
+          if (!Array.isArray(parsed.pushSubscriptions)) {
+            parsed.pushSubscriptions = [];
+          }
+          if (!Array.isArray(parsed.agendaReminderKeys)) {
+            parsed.agendaReminderKeys = [];
+          }
           if (envAdminPass.length >= 6) {
             const adminUser =
               parsed.snapshot.users.find((u) => u.userId === 'USR-01') ||
@@ -230,7 +246,12 @@ export class PintuEngine {
         hash,
       };
     }
-    const initial: PersistedState = { snapshot: seed, credentials };
+    const initial: PersistedState = {
+      snapshot: seed,
+      credentials,
+      pushSubscriptions: [],
+      agendaReminderKeys: [],
+    };
     this.saveToDisk(initial);
     return initial;
   }
@@ -339,8 +360,10 @@ export class PintuEngine {
     targetRecordId?: string,
     targetUserId?: string,
   ): void {
+    const notifId = `NTF-${Date.now()}-${Math.floor(Math.random() * 999)}`;
+    const createdAt = new Date().toISOString();
     this.state.snapshot.notifications.unshift({
-      notifId: `NTF-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      notifId,
       targetRoles,
       targetUserId,
       title,
@@ -348,11 +371,231 @@ export class PintuEngine {
       targetTab,
       targetRecordId,
       isReadBy: [],
-      createdAt: new Date().toISOString(),
+      createdAt,
     });
     if (this.state.snapshot.notifications.length > 150) {
       this.state.snapshot.notifications.length = 150;
     }
+    this.pendingPushQueue.push({
+      notifId,
+      targetRoles: [...targetRoles],
+      targetUserId: targetUserId || undefined,
+      excludeUserId: this.activePushActorId || undefined,
+      title,
+      message,
+      targetTab,
+      targetRecordId: targetRecordId || undefined,
+      createdAt,
+    });
+  }
+
+  public getActivePushSubscriptions(): StoredPushSubscription[] {
+    if (!Array.isArray(this.state.pushSubscriptions)) {
+      this.state.pushSubscriptions = [];
+    }
+    return this.state.pushSubscriptions
+      .filter((s) => s && s.isActive !== false && Boolean(s.endpoint && s.p256dh && s.auth))
+      .map((s) => ({ ...s, roles: [...(s.roles || [])] }));
+  }
+
+  public consumePendingPushBundle(): PushDispatchBundle | null {
+    if (this.pendingPushQueue.length === 0) return null;
+    const items = this.pendingPushQueue.splice(0, this.pendingPushQueue.length);
+    return {
+      items,
+      subscriptions: this.getActivePushSubscriptions(),
+    };
+  }
+
+  public deactivatePushEndpoints(endpoints: string[]): number {
+    if (!Array.isArray(endpoints) || endpoints.length === 0) return 0;
+    if (!Array.isArray(this.state.pushSubscriptions)) return 0;
+    const nowIso = new Date().toISOString();
+    let count = 0;
+    for (const sub of this.state.pushSubscriptions) {
+      if (endpoints.includes(sub.endpoint) && sub.isActive !== false) {
+        sub.isActive = false;
+        sub.updatedAt = nowIso;
+        count += 1;
+      }
+    }
+    if (count > 0) this.saveToDisk(this.state);
+    return count;
+  }
+
+  public savePushSubscription(actor: UserAccount, payload: Record<string, unknown>): Record<string, unknown> {
+    const endpoint = String(payload.endpoint || '').trim();
+    const rawKeys = (payload.keys && typeof payload.keys === 'object' ? payload.keys : {}) as Record<string, unknown>;
+    const p256dh = String(payload.p256dh || rawKeys.p256dh || '').trim();
+    const auth = String(payload.auth || rawKeys.auth || '').trim();
+    if (!isValidPushEndpointUrl(endpoint) || !p256dh || !auth) {
+      throw new Error('Data langganan Web Push (endpoint HTTPS dan keys) tidak valid.');
+    }
+    const deviceLabel = String(payload.deviceLabel || 'Browser/PWA').trim().slice(0, 120);
+    const activeRoles = Array.isArray(actor.roles) && actor.roles.length > 0 ? [...actor.roles] : ['Pegawai'];
+    const nowIso = new Date().toISOString();
+    if (!Array.isArray(this.state.pushSubscriptions)) {
+      this.state.pushSubscriptions = [];
+    }
+    const existing = this.state.pushSubscriptions.find((s) => s.endpoint === endpoint);
+    if (existing) {
+      existing.userId = actor.userId;
+      existing.unitId = actor.unitId || '';
+      existing.roles = activeRoles;
+      existing.p256dh = p256dh;
+      existing.auth = auth;
+      existing.deviceLabel = deviceLabel;
+      existing.isActive = true;
+      existing.updatedAt = nowIso;
+      this.saveToDisk(this.state);
+      return {
+        subId: existing.subId,
+        userId: existing.userId,
+        roles: [...existing.roles],
+        isActive: true,
+        updatedAt: nowIso,
+      };
+    }
+    const rec: StoredPushSubscription = {
+      subId: `PSUB-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      userId: actor.userId,
+      unitId: actor.unitId || '',
+      roles: activeRoles,
+      endpoint,
+      p256dh,
+      auth,
+      deviceLabel,
+      isActive: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.state.pushSubscriptions.push(rec);
+    this.saveToDisk(this.state);
+    return {
+      subId: rec.subId,
+      userId: rec.userId,
+      roles: [...rec.roles],
+      isActive: true,
+      updatedAt: nowIso,
+    };
+  }
+
+  public removePushSubscription(actor: UserAccount | null, endpoint: string): boolean {
+    const clean = String(endpoint || '').trim();
+    if (!clean || !Array.isArray(this.state.pushSubscriptions)) return false;
+    let changed = false;
+    const nowIso = new Date().toISOString();
+    for (const sub of this.state.pushSubscriptions) {
+      if (sub.endpoint !== clean) continue;
+      if (actor && sub.userId !== actor.userId) continue;
+      if (sub.isActive !== false) {
+        sub.isActive = false;
+        sub.updatedAt = nowIso;
+        changed = true;
+      }
+    }
+    if (changed) this.saveToDisk(this.state);
+    return changed;
+  }
+
+  public collectPendingAgendaReminders(): PushDispatchBundle {
+    const wibNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
+    const todayWib = wibNow.toISOString().slice(0, 10);
+    const tomorrowWib = new Date(new Date(`${todayWib}T00:00:00Z`).getTime() + 86400000).toISOString().slice(0, 10);
+    const wibMinutesNow = wibNow.getUTCHours() * 60 + wibNow.getUTCMinutes();
+
+    if (!Array.isArray(this.state.agendaReminderKeys)) {
+      this.state.agendaReminderKeys = [];
+    }
+    const sentSet = new Set(this.state.agendaReminderKeys);
+    const unitMap = new Map(this.state.snapshot.unitKerja.map((u) => [u.unitId, u]));
+    const items: PushDispatchItem[] = [];
+    const nowIso = new Date().toISOString();
+
+    for (const ag of this.state.snapshot.agenda) {
+      if (!ag || ag.status === 'Dibatalkan' || ag.status === 'Ditunda') continue;
+      const agDate = String(ag.tanggal || '').slice(0, 10);
+      if (agDate !== todayWib && agDate !== tomorrowWib) continue;
+
+      const unitInfo = unitMap.get(String(ag.pimpinanId || '')) || unitMap.get(String(ag.unitId || ''));
+      const isEselon1 =
+        (unitInfo && Number(unitInfo.tingkatPimpinan) === 1) ||
+        String(ag.pimpinanId || '').includes('KANWIL') ||
+        String(ag.namaPimpinan || '').toLowerCase().includes('kepala kantor wilayah');
+
+      const targetRoles: string[] = isEselon1
+        ? ['Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 1']
+        : ['Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 2'];
+      const unitScopedRoles = isEselon1
+        ? []
+        : ['Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 2'];
+      const scopedUnitIds = [ag.unitId, ag.delegasiUnitId].filter(Boolean).map(String);
+
+      const needsVehicle = Boolean(ag.butuhMobil || ag.peminjamanMobilId);
+      if (needsVehicle) {
+        targetRoles.push('Pelaksana TURT');
+      }
+
+      const jamMulai = String(ag.jamMulai || '08:00').slice(0, 5);
+      const jamSelesai = String(ag.jamSelesai || '').slice(0, 5);
+      const lokasiStr = String(ag.lokasi || '-');
+
+      if (agDate === tomorrowWib && wibMinutesNow >= 16 * 60) {
+        const h1Key = `${ag.agendaId}_H1`;
+        if (!sentSet.has(h1Key)) {
+          sentSet.add(h1Key);
+          this.state.agendaReminderKeys.push(h1Key);
+          items.push({
+            notifId: `REM-${h1Key}`,
+            targetRoles: [...targetRoles],
+            unitScopedRoles: [...unitScopedRoles],
+            scopedUnitIds: [...scopedUnitIds],
+            title: 'Pengingat H-1 Agenda Pimpinan',
+            message: `Besok (${tomorrowWib}) ${jamMulai} WIB: ${ag.judul} · ${lokasiStr}${needsVehicle ? ' (Perlu Armada Dinas)' : ''}`,
+            targetTab: 'dashboard',
+            targetRecordId: ag.agendaId,
+            tag: `agenda-h1-${ag.agendaId}`,
+            createdAt: nowIso,
+          });
+        }
+      }
+
+      if (agDate === todayWib) {
+        const startMin = toMinutes(jamMulai);
+        const diffMin = startMin - wibMinutesNow;
+        if (diffMin >= 25 && diffMin <= 65) {
+          const preKey = `${ag.agendaId}_PRE`;
+          if (!sentSet.has(preKey)) {
+            sentSet.add(preKey);
+            this.state.agendaReminderKeys.push(preKey);
+            items.push({
+              notifId: `REM-${preKey}`,
+              targetRoles: [...targetRoles],
+              unitScopedRoles: [...unitScopedRoles],
+              scopedUnitIds: [...scopedUnitIds],
+              title: `Agenda Pimpinan ${diffMin} Menit Lagi`,
+              message: `${jamMulai}${jamSelesai ? `–${jamSelesai}` : ''} WIB: ${ag.judul} · ${lokasiStr}${needsVehicle ? ' (Siapkan Armada Dinas)' : ''}`,
+              targetTab: 'dashboard',
+              targetRecordId: ag.agendaId,
+              tag: `agenda-pre-${ag.agendaId}`,
+              createdAt: nowIso,
+            });
+          }
+        }
+      }
+    }
+
+    if (this.state.agendaReminderKeys.length > 500) {
+      this.state.agendaReminderKeys = this.state.agendaReminderKeys.slice(-500);
+    }
+    if (items.length > 0) {
+      this.saveToDisk(this.state);
+    }
+
+    return {
+      items,
+      subscriptions: items.length > 0 ? this.getActivePushSubscriptions() : [],
+    };
   }
 
   private requireRoles(actor: UserAccount | null, allowed: UserRole[]): UserAccount {
@@ -365,9 +608,12 @@ export class PintuEngine {
   }
 
   public dispatch(action: string, payload: Record<string, unknown>, token?: string): unknown {
+    this.pendingPushQueue = [];
     const actor = this.verifyToken(token);
+    this.activePushActorId = actor?.userId || '';
 
-    switch (action) {
+    try {
+      switch (action) {
       case 'ping':
         return {
           app: this.state.snapshot.config.namaAplikasi,
@@ -3542,6 +3788,21 @@ export class PintuEngine {
         return true;
       }
 
+      case 'savePushSubscription': {
+        if (!actor) throw new Error('Silakan login terlebih dahulu untuk mengaktifkan notifikasi perangkat.');
+        return this.savePushSubscription(actor, payload);
+      }
+
+      case 'removePushSubscription': {
+        if (!actor) return false;
+        return this.removePushSubscription(actor, String(payload.endpoint || ''));
+      }
+
+      case 'getMyPushSubscriptions': {
+        if (!actor) throw new Error('Silakan login terlebih dahulu.');
+        return this.getActivePushSubscriptions().filter((s) => s.userId === actor.userId);
+      }
+
       case 'getPrivateFile': {
         const fileId = String(payload.fileId || '').trim();
         if (!fileId) throw new Error('Parameter fileId wajib diisi.');
@@ -3586,6 +3847,9 @@ export class PintuEngine {
 
       default:
         throw new Error(`Aksi tidak dikenali: ${action}`);
+      }
+    } finally {
+      this.activePushActorId = '';
     }
   }
 

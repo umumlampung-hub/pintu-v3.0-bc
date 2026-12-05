@@ -1,5 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isValidGasWebAppUrl, PintuEngine } from '../server/engine.ts';
+import {
+  dispatchWebPushBundle,
+  getVapidConfig,
+  isValidPushEndpointUrl,
+  type PushDispatchBundle,
+  type StoredPushSubscription,
+} from '../server/pushService.ts';
 
 interface VercelReq extends IncomingMessage {
   body?: {
@@ -117,9 +124,16 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       return res.status(400).json({ ok: false, error: 'Parameter action wajib diisi.' });
     }
 
-    if (action === 'logout') {
-      clearSessionCookie(req, res);
-      return res.status(200).json({ ok: true, data: true });
+    if (action === 'getVapidPublicKey') {
+      const vapid = getVapidConfig();
+      return res.status(200).json({
+        ok: true,
+        data: {
+          enabled: vapid.enabled,
+          publicKey: vapid.publicKey,
+          isEphemeral: vapid.isEphemeral,
+        },
+      });
     }
 
     const { token, viaCookie } = resolveRequestToken(req, bodyToken);
@@ -130,6 +144,127 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     const cfg = engine.getConfig();
     const rawGasUrl = cfg.gasWebAppUrl || process.env.GAS_WEB_APP_URL || '';
     const activeGasUrl = isValidGasWebAppUrl(rawGasUrl) ? rawGasUrl.trim() : '';
+
+    const deactivateGasEndpoints = async (endpoints: string[]) => {
+      if (!activeGasUrl || endpoints.length === 0) return;
+      await fetch(activeGasUrl, {
+        method: 'POST',
+        redirect: 'follow',
+        signal: AbortSignal.timeout(8000),
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'deactivatePushEndpointsInternal',
+          payload: { endpoints },
+          apiSecret: process.env.GAS_API_SECRET || '',
+          cronSecret: process.env.PUSH_CRON_SECRET || '',
+        }),
+      });
+    };
+
+    if (action === 'logout') {
+      const endpoint = String(payload?.endpoint || '').trim();
+      if (endpoint && isValidPushEndpointUrl(endpoint)) {
+        if (!forceLocal && cfg.modeKoneksi === 'gas' && activeGasUrl) {
+          fetch(activeGasUrl, {
+            method: 'POST',
+            redirect: 'follow',
+            signal: AbortSignal.timeout(5000),
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'logout',
+              payload: { endpoint },
+              apiSecret: process.env.GAS_API_SECRET || '',
+            }),
+          }).catch(() => {});
+        } else {
+          engine.removePushSubscription(null, endpoint);
+        }
+      }
+      clearSessionCookie(req, res);
+      return res.status(200).json({ ok: true, data: true });
+    }
+
+    if (action === 'sendTestPush') {
+      if (!token) {
+        return res.status(401).json({ ok: false, error: 'Silakan login terlebih dahulu.' });
+      }
+      const vapid = getVapidConfig();
+      if (!vapid.enabled) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Kunci VAPID Web Push belum dikonfigurasi di Environment Variables server.',
+        });
+      }
+      let targetSubs: StoredPushSubscription[] = [];
+      let targetUserId = '';
+      if (!forceLocal && cfg.modeKoneksi === 'gas' && activeGasUrl) {
+        const subRes = await fetch(activeGasUrl, {
+          method: 'POST',
+          redirect: 'follow',
+          signal: AbortSignal.timeout(15000),
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'getMyPushSubscriptions',
+            payload: {},
+            token,
+            apiSecret: process.env.GAS_API_SECRET || '',
+          }),
+        });
+        const subParsed = JSON.parse(await subRes.text()) as {
+          ok?: boolean;
+          error?: string;
+          data?: StoredPushSubscription[];
+        };
+        if (!subParsed.ok) {
+          return res.status(400).json({ ok: false, error: subParsed.error || 'Gagal memeriksa langganan perangkat.' });
+        }
+        targetSubs = Array.isArray(subParsed.data) ? subParsed.data : [];
+        targetUserId = targetSubs[0]?.userId || '';
+      } else {
+        const localUser = engine.verifyToken(token);
+        if (!localUser) {
+          return res.status(401).json({ ok: false, error: 'Sesi tidak valid atau telah kedaluwarsa.' });
+        }
+        targetUserId = localUser.userId;
+        targetSubs = engine.getActivePushSubscriptions().filter((s) => s.userId === localUser.userId);
+      }
+      const reqEndpoint = String(payload?.endpoint || '').trim();
+      if (reqEndpoint) {
+        const matched = targetSubs.filter((s) => s.endpoint === reqEndpoint);
+        if (matched.length > 0) targetSubs = matched;
+      }
+      if (targetSubs.length === 0) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Perangkat ini belum terdaftar. Klik "Aktifkan Notifikasi Push" terlebih dahulu.',
+        });
+      }
+      const result = await dispatchWebPushBundle(
+        {
+          items: [
+            {
+              notifId: `TEST-${Date.now()}`,
+              targetRoles: [],
+              targetUserId: targetUserId || targetSubs[0].userId,
+              title: 'Tes Notifikasi PINTU Berhasil',
+              message: 'Perangkat ini aktif menerima notifikasi persetujuan dan pengingat Agenda Pimpinan.',
+              targetTab: 'dashboard',
+              tag: `pintu-test-${Date.now()}`,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          subscriptions: targetSubs,
+        },
+        async (expired) => {
+          if (!forceLocal && cfg.modeKoneksi === 'gas' && activeGasUrl) {
+            await deactivateGasEndpoints(expired);
+          } else {
+            engine.deactivatePushEndpoints(expired);
+          }
+        },
+      );
+      return res.status(200).json({ ok: true, data: result });
+    }
 
     const maybeAttachAuthCookie = (data: unknown) => {
       if (
@@ -249,7 +384,12 @@ export default async function handler(req: VercelReq, res: VercelRes) {
           }),
         });
         let text = await gasRes.text();
-        let parsed = JSON.parse(text) as { ok?: boolean; error?: string; data?: Record<string, unknown> };
+        let parsed = JSON.parse(text) as {
+          ok?: boolean;
+          error?: string;
+          data?: Record<string, unknown>;
+          _pushDispatch?: PushDispatchBundle;
+        };
         if (
           action === 'bootstrapCore' &&
           !parsed.ok &&
@@ -383,6 +523,11 @@ export default async function handler(req: VercelReq, res: VercelRes) {
         }
         if (parsed.ok) {
           maybeAttachAuthCookie(parsed.data);
+          if (parsed._pushDispatch) {
+            const pushBundle = parsed._pushDispatch;
+            delete parsed._pushDispatch;
+            await dispatchWebPushBundle(pushBundle, deactivateGasEndpoints);
+          }
         }
         return res.status(200).json(parsed);
       } catch (gasErr) {
@@ -395,6 +540,12 @@ export default async function handler(req: VercelReq, res: VercelRes) {
 
     const result = engine.dispatch(String(action), payload, token);
     maybeAttachAuthCookie(result);
+    const localPushBundle = engine.consumePendingPushBundle();
+    if (localPushBundle) {
+      await dispatchWebPushBundle(localPushBundle, async (expired) => {
+        engine.deactivatePushEndpoints(expired);
+      });
+    }
     return res.status(200).json({ ok: true, data: result });
   } catch (err) {
     return res.status(400).json({

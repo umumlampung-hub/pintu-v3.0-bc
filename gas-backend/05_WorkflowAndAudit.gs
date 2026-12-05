@@ -32,18 +32,38 @@ function recordAuthLog_(username, event, success, note) {
   } catch (e) {}
 }
 
+var _PUSH_QUEUE_ = [];
+var _CURRENT_PUSH_ACTOR_ID_ = '';
+
 function createNotification_(targetRoles, targetUserId, title, message, targetTab, targetRecordId) {
   try {
+    var notifId = 'NTF-' + Date.now() + '-' + Math.floor(Math.random() * 100);
+    var createdAt = new Date().toISOString();
+    var rolesArr = Array.isArray(targetRoles) ? targetRoles : [];
+    var recUserId = targetUserId || '';
+    var resolvedTab = targetTab || 'dashboard';
+    var resolvedRecId = targetRecordId || '';
     appendRecord_('DB_AUDIT', 'Notifications', {
-      notifId: 'NTF-' + Date.now() + '-' + Math.floor(Math.random() * 100),
-      targetRolesJson: JSON.stringify(targetRoles || []),
-      targetUserId: targetUserId || '',
+      notifId: notifId,
+      targetRolesJson: JSON.stringify(rolesArr),
+      targetUserId: recUserId,
       title: title,
       message: message,
-      targetTab: targetTab || 'dashboard',
-      targetRecordId: targetRecordId || '',
+      targetTab: resolvedTab,
+      targetRecordId: resolvedRecId,
       isReadByJson: JSON.stringify([]),
-      createdAt: new Date().toISOString()
+      createdAt: createdAt
+    });
+    _PUSH_QUEUE_.push({
+      notifId: notifId,
+      targetRoles: rolesArr,
+      targetUserId: recUserId,
+      excludeUserId: _CURRENT_PUSH_ACTOR_ID_ || '',
+      title: String(title || ''),
+      message: String(message || ''),
+      targetTab: resolvedTab,
+      targetRecordId: resolvedRecId,
+      createdAt: createdAt
     });
   } catch (e) {}
 }
@@ -207,4 +227,287 @@ function markNotificationsRead_(actor, notifIds) {
     }
   }
   return true;
+}
+
+function readActivePushSubscriptions_() {
+  var rows = readTable_('DB_AUDIT', 'PushSubscriptions');
+  var result = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    var activeVal = r.isActive;
+    var isAct = activeVal === true || activeVal === 'true' || activeVal === 'TRUE' || activeVal === 1;
+    if (!isAct || !r.endpoint || !r.p256dh || !r.auth) continue;
+    var parsedRoles = [];
+    try { parsedRoles = JSON.parse(r.rolesJson || '[]'); } catch (e) {}
+    result.push({
+      subId: String(r.subId || ''),
+      userId: String(r.userId || ''),
+      unitId: String(r.unitId || ''),
+      roles: Array.isArray(parsedRoles) ? parsedRoles : [],
+      endpoint: String(r.endpoint || ''),
+      p256dh: String(r.p256dh || ''),
+      auth: String(r.auth || ''),
+      deviceLabel: String(r.deviceLabel || ''),
+      isActive: true,
+      createdAt: String(r.createdAt || ''),
+      updatedAt: String(r.updatedAt || '')
+    });
+  }
+  return result;
+}
+
+function savePushSubscription_(actor, payload) {
+  if (!actor) throw new Error('Silakan login terlebih dahulu.');
+  var endpoint = String((payload && payload.endpoint) || '').trim();
+  var p256dh = String((payload && (payload.p256dh || (payload.keys && payload.keys.p256dh))) || '').trim();
+  var auth = String((payload && (payload.auth || (payload.keys && payload.keys.auth))) || '').trim();
+  if (!endpoint || endpoint.indexOf('https://') !== 0 || !p256dh || !auth) {
+    throw new Error('Data langganan Web Push (endpoint HTTPS dan keys) tidak valid.');
+  }
+  var deviceLabel = String((payload && payload.deviceLabel) || 'Browser/PWA').trim().slice(0, 120);
+  var activeRoles = Array.isArray(actor.roles) && actor.roles.length > 0 ? actor.roles : ['Pegawai'];
+  var nowIso = new Date().toISOString();
+  var rows = readTable_('DB_AUDIT', 'PushSubscriptions');
+  var existing = null;
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i].endpoint || '') === endpoint) {
+      existing = rows[i];
+      break;
+    }
+  }
+  if (existing) {
+    var upd = updateRecordById_('DB_AUDIT', 'PushSubscriptions', 'subId', existing.subId, {
+      userId: actor.userId,
+      unitId: actor.unitId || '',
+      rolesJson: JSON.stringify(activeRoles),
+      p256dh: p256dh,
+      auth: auth,
+      deviceLabel: deviceLabel,
+      isActive: true,
+      updatedAt: nowIso
+    });
+    return {
+      subId: upd.subId,
+      userId: upd.userId,
+      roles: activeRoles,
+      isActive: true,
+      updatedAt: nowIso
+    };
+  }
+  var rec = {
+    subId: 'PSUB-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+    userId: actor.userId,
+    unitId: actor.unitId || '',
+    rolesJson: JSON.stringify(activeRoles),
+    endpoint: endpoint,
+    p256dh: p256dh,
+    auth: auth,
+    deviceLabel: deviceLabel,
+    isActive: true,
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+  appendRecord_('DB_AUDIT', 'PushSubscriptions', rec);
+  return {
+    subId: rec.subId,
+    userId: rec.userId,
+    roles: activeRoles,
+    isActive: true,
+    updatedAt: nowIso
+  };
+}
+
+function deactivatePushSubscription_(actor, payload) {
+  var endpoint = String((payload && payload.endpoint) || '').trim();
+  if (!endpoint) return false;
+  var rows = readTable_('DB_AUDIT', 'PushSubscriptions');
+  var changed = false;
+  var nowIso = new Date().toISOString();
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (String(r.endpoint || '') !== endpoint) continue;
+    if (actor && String(r.userId || '') !== String(actor.userId)) {
+      continue;
+    }
+    updateRecordById_('DB_AUDIT', 'PushSubscriptions', 'subId', r.subId, {
+      isActive: false,
+      updatedAt: nowIso
+    });
+    changed = true;
+  }
+  return changed;
+}
+
+function deactivatePushEndpointsBatch_(endpoints) {
+  if (!Array.isArray(endpoints) || endpoints.length === 0) return 0;
+  var rows = readTable_('DB_AUDIT', 'PushSubscriptions');
+  var nowIso = new Date().toISOString();
+  var count = 0;
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (endpoints.indexOf(String(r.endpoint || '')) !== -1 && (r.isActive === true || r.isActive === 'true' || r.isActive === 1)) {
+      updateRecordById_('DB_AUDIT', 'PushSubscriptions', 'subId', r.subId, {
+        isActive: false,
+        updatedAt: nowIso
+      });
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function collectPendingAgendaReminders_() {
+  var wibNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  var todayWib = wibNow.toISOString().slice(0, 10);
+  var tomorrowDt = new Date(new Date(todayWib + 'T00:00:00Z').getTime() + 86400000);
+  var tomorrowWib = tomorrowDt.toISOString().slice(0, 10);
+  var wibMinutesNow = wibNow.getUTCHours() * 60 + wibNow.getUTCMinutes();
+
+  var agendas = readTable_('DB_OPERATIONAL', 'Agenda');
+  var units = readTable_('DB_CORE', 'UnitKerja');
+  var sentLogs = readTable_('DB_AUDIT', 'AgendaReminderLog');
+  var sentMap = {};
+  for (var si = 0; si < sentLogs.length; si++) {
+    if (sentLogs[si].remKey) sentMap[String(sentLogs[si].remKey)] = true;
+  }
+
+  var unitMap = {};
+  for (var ui = 0; ui < units.length; ui++) {
+    unitMap[String(units[ui].unitId || '')] = units[ui];
+  }
+
+  var items = [];
+  var newLogs = [];
+  var nowIso = new Date().toISOString();
+
+  for (var i = 0; i < agendas.length; i++) {
+    var ag = agendas[i];
+    if (!ag || ag.status === 'Dibatalkan' || ag.status === 'Ditunda') continue;
+    var agDate = String(ag.tanggal || '').slice(0, 10);
+    if (agDate !== todayWib && agDate !== tomorrowWib) continue;
+
+    var unitInfo = unitMap[String(ag.pimpinanId || '')] || unitMap[String(ag.unitId || '')] || null;
+    var isEselon1 = (unitInfo && Number(unitInfo.tingkatPimpinan) === 1) ||
+      String(ag.pimpinanId || '').indexOf('KANWIL') !== -1 ||
+      String(ag.namaPimpinan || '').toLowerCase().indexOf('kepala kantor wilayah') !== -1;
+
+    var targetRoles = isEselon1
+      ? ['Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 1']
+      : ['Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 2'];
+    var unitScopedRoles = isEselon1
+      ? []
+      : ['Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 2'];
+    var scopedUnitIds = [];
+    if (ag.unitId) scopedUnitIds.push(String(ag.unitId));
+    if (ag.delegasiUnitId) scopedUnitIds.push(String(ag.delegasiUnitId));
+
+    var needsVehicle = ag.butuhMobil === true || ag.butuhMobil === 'true' || Boolean(ag.peminjamanMobilId);
+    if (needsVehicle) {
+      targetRoles.push('Pelaksana TURT');
+    }
+
+    var jamMulai = String(ag.jamMulai || '08:00').slice(0, 5);
+    var jamSelesai = String(ag.jamSelesai || '').slice(0, 5);
+    var lokasiStr = String(ag.lokasi || '-');
+
+    // 1. Pengingat H-1 pukul 16:00 WIB ke atas
+    if (agDate === tomorrowWib && wibMinutesNow >= 16 * 60) {
+      var h1Key = String(ag.agendaId) + '_H1';
+      if (!sentMap[h1Key]) {
+        sentMap[h1Key] = true;
+        items.push({
+          notifId: 'REM-' + h1Key,
+          targetRoles: targetRoles.slice(),
+          unitScopedRoles: unitScopedRoles.slice(),
+          scopedUnitIds: scopedUnitIds.slice(),
+          title: 'Pengingat H-1 Agenda Pimpinan',
+          message: 'Besok (' + tomorrowWib + ') ' + jamMulai + ' WIB: ' + ag.judul + ' · ' + lokasiStr + (needsVehicle ? ' (Perlu Armada Dinas)' : ''),
+          targetTab: 'dashboard',
+          targetRecordId: String(ag.agendaId),
+          tag: 'agenda-h1-' + ag.agendaId,
+          createdAt: nowIso
+        });
+        newLogs.push({
+          remKey: h1Key,
+          agendaId: String(ag.agendaId),
+          reminderType: 'H1',
+          sentAt: nowIso
+        });
+      }
+    }
+
+    // 2. Pengingat menjelang acara (rentang 30–60 menit, target ~45 menit sebelum jam mulai)
+    if (agDate === todayWib) {
+      var parts = jamMulai.match(/(\d{1,2})[:.](\d{2})/);
+      if (parts) {
+        var startMin = Number(parts[1]) * 60 + Number(parts[2]);
+        var diffMin = startMin - wibMinutesNow;
+        if (diffMin >= 25 && diffMin <= 65) {
+          var preKey = String(ag.agendaId) + '_PRE';
+          if (!sentMap[preKey]) {
+            sentMap[preKey] = true;
+            items.push({
+              notifId: 'REM-' + preKey,
+              targetRoles: targetRoles.slice(),
+              unitScopedRoles: unitScopedRoles.slice(),
+              scopedUnitIds: scopedUnitIds.slice(),
+              title: 'Agenda Pimpinan ' + diffMin + ' Menit Lagi',
+              message: jamMulai + (jamSelesai ? '–' + jamSelesai : '') + ' WIB: ' + ag.judul + ' · ' + lokasiStr + (needsVehicle ? ' (Siapkan Armada Dinas)' : ''),
+              targetTab: 'dashboard',
+              targetRecordId: String(ag.agendaId),
+              tag: 'agenda-pre-' + ag.agendaId,
+              createdAt: nowIso
+            });
+            newLogs.push({
+              remKey: preKey,
+              agendaId: String(ag.agendaId),
+              reminderType: 'PRE',
+              sentAt: nowIso
+            });
+          }
+        }
+      }
+    }
+  }
+
+  if (newLogs.length > 0) {
+    appendRecordsBatch_('DB_AUDIT', 'AgendaReminderLog', newLogs);
+  }
+
+  return {
+    items: items,
+    subscriptions: items.length > 0 ? readActivePushSubscriptions_() : []
+  };
+}
+
+function runAgendaPushReminderTrigger() {
+  var props = PropertiesService.getScriptProperties();
+  var endpoint = String(props.getProperty('PUSH_CRON_ENDPOINT') || '').trim();
+  var cronSecret = String(props.getProperty('PUSH_CRON_SECRET') || '').trim();
+  if (!endpoint) {
+    Logger.log('PUSH_CRON_ENDPOINT belum diatur di ScriptProperties GAS.');
+    return { skipped: true, reason: 'PUSH_CRON_ENDPOINT_NOT_SET' };
+  }
+  var bundle = collectPendingAgendaReminders_();
+  if (!bundle.items || bundle.items.length === 0) {
+    return { ok: true, dispatched: 0 };
+  }
+  var headers = { 'Content-Type': 'application/json' };
+  if (cronSecret) {
+    headers.Authorization = 'Bearer ' + cronSecret;
+  }
+  var res = UrlFetchApp.fetch(endpoint, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: headers,
+    payload: JSON.stringify(bundle),
+    muteHttpExceptions: true
+  });
+  var bodyText = res.getContentText();
+  Logger.log('Push reminder cron result (' + res.getResponseCode() + '): ' + bodyText);
+  try {
+    return JSON.parse(bodyText);
+  } catch (e) {
+    return { statusCode: res.getResponseCode(), body: bodyText };
+  }
 }

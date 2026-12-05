@@ -3,6 +3,14 @@ import express, { type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isValidGasWebAppUrl, PintuEngine } from './server/engine.ts';
+import {
+  constantTimeEqualSecret,
+  dispatchWebPushBundle,
+  getVapidConfig,
+  isValidPushEndpointUrl,
+  type PushDispatchBundle,
+  type StoredPushSubscription,
+} from './server/pushService.ts';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -148,9 +156,16 @@ app.post('/api/gas', async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Parameter action wajib diisi.' });
     }
 
-    if (action === 'logout') {
-      clearSessionCookie(req, res);
-      return res.json({ ok: true, data: true });
+    if (action === 'getVapidPublicKey') {
+      const vapid = getVapidConfig();
+      return res.json({
+        ok: true,
+        data: {
+          enabled: vapid.enabled,
+          publicKey: vapid.publicKey,
+          isEphemeral: vapid.isEphemeral,
+        },
+      });
     }
 
     const { token, viaCookie } = resolveRequestToken(req, bodyToken);
@@ -161,6 +176,127 @@ app.post('/api/gas', async (req, res) => {
     const cfg = engine.getConfig();
     const rawGasUrl = cfg.gasWebAppUrl || process.env.GAS_WEB_APP_URL || '';
     const activeGasUrl = isValidGasWebAppUrl(rawGasUrl) ? rawGasUrl.trim() : '';
+
+    const deactivateGasEndpoints = async (endpoints: string[]) => {
+      if (!activeGasUrl || endpoints.length === 0) return;
+      await fetch(activeGasUrl, {
+        method: 'POST',
+        redirect: 'follow',
+        signal: AbortSignal.timeout(8000),
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'deactivatePushEndpointsInternal',
+          payload: { endpoints },
+          apiSecret: process.env.GAS_API_SECRET || '',
+          cronSecret: process.env.PUSH_CRON_SECRET || '',
+        }),
+      });
+    };
+
+    if (action === 'logout') {
+      const endpoint = String((payload as Record<string, unknown>)?.endpoint || '').trim();
+      if (endpoint && isValidPushEndpointUrl(endpoint)) {
+        if (!forceLocal && cfg.modeKoneksi === 'gas' && activeGasUrl) {
+          fetch(activeGasUrl, {
+            method: 'POST',
+            redirect: 'follow',
+            signal: AbortSignal.timeout(5000),
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'logout',
+              payload: { endpoint },
+              apiSecret: process.env.GAS_API_SECRET || '',
+            }),
+          }).catch(() => {});
+        } else {
+          engine.removePushSubscription(null, endpoint);
+        }
+      }
+      clearSessionCookie(req, res);
+      return res.json({ ok: true, data: true });
+    }
+
+    if (action === 'sendTestPush') {
+      if (!token) {
+        return res.status(401).json({ ok: false, error: 'Silakan login terlebih dahulu.' });
+      }
+      const vapid = getVapidConfig();
+      if (!vapid.enabled) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Kunci VAPID Web Push belum dikonfigurasi.',
+        });
+      }
+      let targetSubs: StoredPushSubscription[] = [];
+      let targetUserId = '';
+      if (!forceLocal && cfg.modeKoneksi === 'gas' && activeGasUrl) {
+        const subRes = await fetch(activeGasUrl, {
+          method: 'POST',
+          redirect: 'follow',
+          signal: AbortSignal.timeout(15000),
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'getMyPushSubscriptions',
+            payload: {},
+            token,
+            apiSecret: process.env.GAS_API_SECRET || '',
+          }),
+        });
+        const subParsed = JSON.parse(await subRes.text()) as {
+          ok?: boolean;
+          error?: string;
+          data?: StoredPushSubscription[];
+        };
+        if (!subParsed.ok) {
+          return res.status(400).json({ ok: false, error: subParsed.error || 'Gagal memeriksa langganan perangkat.' });
+        }
+        targetSubs = Array.isArray(subParsed.data) ? subParsed.data : [];
+        targetUserId = targetSubs[0]?.userId || '';
+      } else {
+        const localUser = engine.verifyToken(token);
+        if (!localUser) {
+          return res.status(401).json({ ok: false, error: 'Sesi tidak valid atau telah kedaluwarsa.' });
+        }
+        targetUserId = localUser.userId;
+        targetSubs = engine.getActivePushSubscriptions().filter((s) => s.userId === localUser.userId);
+      }
+      const reqEndpoint = String((payload as Record<string, unknown>)?.endpoint || '').trim();
+      if (reqEndpoint) {
+        const matched = targetSubs.filter((s) => s.endpoint === reqEndpoint);
+        if (matched.length > 0) targetSubs = matched;
+      }
+      if (targetSubs.length === 0) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Perangkat ini belum terdaftar. Klik "Aktifkan Notifikasi Push" terlebih dahulu.',
+        });
+      }
+      const testResult = await dispatchWebPushBundle(
+        {
+          items: [
+            {
+              notifId: `TEST-${Date.now()}`,
+              targetRoles: [],
+              targetUserId: targetUserId || targetSubs[0].userId,
+              title: 'Tes Notifikasi PINTU Berhasil',
+              message: 'Perangkat ini aktif menerima notifikasi persetujuan dan pengingat Agenda Pimpinan.',
+              targetTab: 'dashboard',
+              tag: `pintu-test-${Date.now()}`,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          subscriptions: targetSubs,
+        },
+        async (expired) => {
+          if (!forceLocal && cfg.modeKoneksi === 'gas' && activeGasUrl) {
+            await deactivateGasEndpoints(expired);
+          } else {
+            engine.deactivatePushEndpoints(expired);
+          }
+        },
+      );
+      return res.json({ ok: true, data: testResult });
+    }
 
     const maybeAttachAuthCookie = (data: unknown) => {
       if (
@@ -282,7 +418,12 @@ app.post('/api/gas', async (req, res) => {
           }),
         });
         let text = await gasRes.text();
-        let parsed = JSON.parse(text) as { ok?: boolean; error?: string; data?: Record<string, unknown> };
+        let parsed = JSON.parse(text) as {
+          ok?: boolean;
+          error?: string;
+          data?: Record<string, unknown>;
+          _pushDispatch?: PushDispatchBundle;
+        };
         if (
           action === 'bootstrapCore' &&
           !parsed.ok &&
@@ -416,6 +557,11 @@ app.post('/api/gas', async (req, res) => {
         }
         if (parsed.ok) {
           maybeAttachAuthCookie(parsed.data);
+          if (parsed._pushDispatch) {
+            const pushBundle = parsed._pushDispatch;
+            delete parsed._pushDispatch;
+            await dispatchWebPushBundle(pushBundle, deactivateGasEndpoints);
+          }
         }
         return res.json(parsed);
       } catch (gasErr) {
@@ -428,9 +574,108 @@ app.post('/api/gas', async (req, res) => {
 
     const result = engine.dispatch(String(action), payload as Record<string, unknown>, token);
     maybeAttachAuthCookie(result);
+    const localPushBundle = engine.consumePendingPushBundle();
+    if (localPushBundle) {
+      await dispatchWebPushBundle(localPushBundle, async (expired) => {
+        engine.deactivatePushEndpoints(expired);
+      });
+    }
     return res.json({ ok: true, data: result });
   } catch (err) {
     return res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+});
+
+// Endpoint cron pengingat Agenda Pimpinan (dipanggil GAS Time-Driven Trigger atau scheduler)
+app.all('/api/push-cron', async (req, res) => {
+  if (req.method !== 'POST' && req.method !== 'GET') {
+    return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  }
+  const expectedSecret = String(process.env.PUSH_CRON_SECRET || process.env.CRON_SECRET || '').trim();
+  const authHeader = String(req.headers.authorization || '');
+  const providedSecret = authHeader.toLowerCase().startsWith('bearer ')
+    ? authHeader.slice(7).trim()
+    : String(req.headers['x-cron-secret'] || '').trim();
+
+  if (expectedSecret) {
+    if (!providedSecret || !constantTimeEqualSecret(providedSecret, expectedSecret)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized push cron request.' });
+    }
+  } else {
+    const { token } = resolveRequestToken(req);
+    const actor = engine.verifyToken(token);
+    if (!actor || !actor.roles.includes('Admin')) {
+      return res.status(401).json({
+        ok: false,
+        error: 'PUSH_CRON_SECRET belum diatur atau pemanggil bukan Admin terautentikasi.',
+      });
+    }
+  }
+
+  try {
+    const cfg = engine.getConfig();
+    const rawGasUrl = cfg.gasWebAppUrl || process.env.GAS_WEB_APP_URL || '';
+    const activeGasUrl = isValidGasWebAppUrl(rawGasUrl) ? rawGasUrl.trim() : '';
+
+    let bundle: PushDispatchBundle;
+    const bodyObj = (req.body && typeof req.body === 'object' ? req.body : {}) as Partial<PushDispatchBundle>;
+    if (req.method === 'POST' && Array.isArray(bodyObj.items) && Array.isArray(bodyObj.subscriptions)) {
+      bundle = { items: bodyObj.items, subscriptions: bodyObj.subscriptions };
+    } else if (cfg.modeKoneksi === 'gas' && activeGasUrl) {
+      const gasRes = await fetch(activeGasUrl, {
+        method: 'POST',
+        redirect: 'follow',
+        signal: AbortSignal.timeout(20000),
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'collectAgendaPushReminders',
+          payload: {},
+          apiSecret: process.env.GAS_API_SECRET || '',
+          cronSecret: expectedSecret,
+        }),
+      });
+      const gasParsed = JSON.parse(await gasRes.text()) as {
+        ok?: boolean;
+        error?: string;
+        data?: PushDispatchBundle;
+      };
+      if (!gasParsed.ok) {
+        return res.status(502).json({ ok: false, error: gasParsed.error || 'Gagal mengambil agenda pengingat.' });
+      }
+      bundle = gasParsed.data || { items: [], subscriptions: [] };
+    } else {
+      bundle = engine.collectPendingAgendaReminders();
+    }
+
+    const result = await dispatchWebPushBundle(bundle, async (expired) => {
+      if (cfg.modeKoneksi === 'gas' && activeGasUrl) {
+        await fetch(activeGasUrl, {
+          method: 'POST',
+          redirect: 'follow',
+          signal: AbortSignal.timeout(8000),
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'deactivatePushEndpointsInternal',
+            payload: { endpoints: expired },
+            apiSecret: process.env.GAS_API_SECRET || '',
+            cronSecret: expectedSecret,
+          }),
+        });
+      } else {
+        engine.deactivatePushEndpoints(expired);
+      }
+    });
+
+    return res.json({
+      ok: true,
+      remindersQueued: bundle.items.length,
+      ...result,
+    });
+  } catch (err) {
+    return res.status(500).json({
       ok: false,
       error: err instanceof Error ? err.message : String(err),
     });
@@ -458,6 +703,18 @@ async function startServer() {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`PINTU Server running on http://0.0.0.0:${PORT}`);
   });
+
+  // Scheduler lokal tiap 15 menit untuk pengingat Agenda Pimpinan pada mode Sandbox
+  setInterval(() => {
+    const cfg = engine.getConfig();
+    if (cfg.modeKoneksi !== 'sandbox') return;
+    const bundle = engine.collectPendingAgendaReminders();
+    if (bundle.items.length > 0) {
+      void dispatchWebPushBundle(bundle, async (expired) => {
+        engine.deactivatePushEndpoints(expired);
+      });
+    }
+  }, 15 * 60 * 1000);
 }
 
 startServer();

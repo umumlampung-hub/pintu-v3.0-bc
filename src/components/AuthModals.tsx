@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Bell,
+  BellOff,
+  BellRing,
   Camera,
   ChevronDown,
   Eye,
@@ -9,12 +12,15 @@ import {
   KeyRound,
   LogIn,
   LogOut,
+  Send,
   ShieldCheck,
+  Smartphone,
   Trash2,
   UserPlus,
   X,
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
+import { useWebPush } from '../hooks/useWebPush';
 import { callPintuApi } from '../services/pintuApi';
 import type { UserRole } from '../types/pintu';
 import { AvatarCropModal } from './AvatarCropModal';
@@ -55,6 +61,8 @@ export const AuthModals: React.FC = () => {
     performAction,
     notify,
   } = usePintu();
+
+  const webPush = useWebPush();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -1110,6 +1118,116 @@ export const AuthModals: React.FC = () => {
                         ? `Tersedia ${profileRoleOptions.length} peran. Pilih untuk beralih langsung tanpa keluar.`
                         : `Akun ini memiliki 1 peran aktif (${activeRoleValue}).`}
                   </p>
+                </div>
+
+                {/* Native Web Push Device Notification Section */}
+                <div className="space-y-2.5 rounded-2xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                          webPush.isSubscribed
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent'
+                        }`}
+                      >
+                        {webPush.isSubscribed ? (
+                          <BellRing className="h-4 w-4" />
+                        ) : webPush.permission === 'denied' ? (
+                          <BellOff className="h-4 w-4 text-rose-500" />
+                        ) : (
+                          <Bell className="h-4 w-4" />
+                        )}
+                      </span>
+                      <div>
+                        <p className="text-xs font-semibold text-slate-800 dark:text-white">
+                          Notifikasi Push Perangkat
+                        </p>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                          Web &amp; PWA · Otomatis sesuai peran aktif
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        webPush.isSubscribed
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                          : webPush.iosNeedsInstall
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                            : webPush.permission === 'denied'
+                              ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                              : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {webPush.isSubscribed
+                        ? 'Aktif'
+                        : webPush.iosNeedsInstall
+                          ? 'Pasang PWA'
+                          : webPush.permission === 'denied'
+                            ? 'Diblokir'
+                            : 'Belum Aktif'}
+                    </span>
+                  </div>
+
+                  <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                    {webPush.roleScopeDescription}
+                  </p>
+
+                  {webPush.iosNeedsInstall ? (
+                    <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/90 p-2.5 text-[11px] leading-relaxed text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
+                      <Smartphone className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Khusus iPhone/iPad: ketuk <strong>Share</strong> lalu pilih{' '}
+                        <strong>Add to Home Screen</strong>, kemudian buka PINTU dari ikon di Layar Utama untuk mengaktifkan notifikasi push.
+                      </span>
+                    </div>
+                  ) : !webPush.supported ? (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Peramban ini belum mendukung Web Push Notification. Gunakan Chrome, Edge, Firefox, atau PWA terpasang.
+                    </p>
+                  ) : (
+                    <>
+                      {webPush.permission === 'denied' && (
+                        <p className="rounded-xl border border-rose-200 bg-rose-50/80 p-2 text-[11px] text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                          Izin notifikasi sedang diblokir browser. Buka ikon gembok di address bar lalu ubah izin Notifikasi ke <strong>Izinkan</strong>.
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        {!webPush.isSubscribed ? (
+                          <button
+                            type="button"
+                            disabled={webPush.busy || webPush.permission === 'denied'}
+                            onClick={() => void webPush.enablePush()}
+                            className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-full bg-pintu-primary px-4 py-1.5 text-xs font-semibold text-pintu-on-primary shadow-xs transition hover:bg-pintu-secondary disabled:opacity-50 dark:bg-pintu-accent dark:text-pintu-on-accent dark:hover:bg-[#E5B852]"
+                          >
+                            <BellRing className="h-3.5 w-3.5" />
+                            {webPush.busy ? 'Mengaktifkan...' : 'Aktifkan Notifikasi Push'}
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={webPush.busy}
+                              onClick={() => void webPush.sendTestPush()}
+                              className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-full border border-[#DFE4EC] bg-white px-3.5 py-1.5 text-xs font-semibold text-pintu-ink transition hover:border-pintu-primary hover:bg-slate-50 disabled:opacity-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-pintu-accent dark:hover:border-pintu-accent"
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              {webPush.busy ? 'Mengirim...' : 'Tes Notifikasi'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={webPush.busy}
+                              onClick={() => void webPush.disablePush()}
+                              className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-full border border-rose-200 bg-rose-50/70 px-3.5 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300"
+                            >
+                              <BellOff className="h-3.5 w-3.5" />
+                              Nonaktifkan
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {/* Change Password Section */}

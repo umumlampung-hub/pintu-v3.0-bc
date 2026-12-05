@@ -88,6 +88,8 @@ var SHEET_SCHEMAS = {
   DB_AUDIT: {
     AuditLog: ['logId', 'timestamp', 'actorId', 'actorName', 'module', 'action', 'targetId', 'summary'],
     AuthLog: ['authId', 'timestamp', 'username', 'event', 'success', 'note'],
-    Notifications: ['notifId', 'targetRolesJson', 'targetUserId', 'title', 'message', 'targetTab', 'targetRecordId', 'isReadByJson', 'createdAt']
+    Notifications: ['notifId', 'targetRolesJson', 'targetUserId', 'title', 'message', 'targetTab', 'targetRecordId', 'isReadByJson', 'createdAt'],
+    PushSubscriptions: ['subId', 'userId', 'unitId', 'rolesJson', 'endpoint', 'p256dh', 'auth', 'deviceLabel', 'isActive', 'createdAt', 'updatedAt'],
+    AgendaReminderLog: ['remKey', 'agendaId', 'reminderType', 'sentAt']
   }
 };

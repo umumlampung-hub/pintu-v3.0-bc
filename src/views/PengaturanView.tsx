@@ -1365,6 +1365,7 @@ export const PengaturanView: React.FC = () => {
     'Uji Manajemen Belanja (Rencana & Realisasi Triwulanan) dan periksa grafik serapan di Dashboard.',
     'Uji Ruang Pimpinan (Morning Brief, Delegasi Hadir, dan Notulensi Tindak Lanjut) serta Lonceng Notifikasi.',
     'Uji Cetak Laporan PDF ber-Kop Kemenkeu/Kanwil DJPb Lampung (Agenda, Peminjaman, ATK, Kehadiran, Belanja, dan Rencana Belanja).',
+    'Uji Web Push Notification (VAPID): aktifkan notifikasi di Profil, kirim Tes Notifikasi, ajukan peminjaman/ATK/Rumdin/Lembur, dan verifikasi pengingat Agenda Pimpinan.',
   ];
 
   return (
@@ -4321,6 +4322,9 @@ export const PengaturanView: React.FC = () => {
               </li>
               <li>
                 Tempelkan URL tersebut di tab <strong>Konfigurasi & GAS</strong>, klik <strong>Uji Koneksi Endpoint GAS</strong>, ubah Mode menjadi <strong>Langsung Koneksi Endpoint GAS</strong>, lalu klik Simpan.
+              </li>
+              <li>
+                <strong>Aktifkan Web Push VAPID &amp; Pengingat Agenda Pimpinan Otomatis:</strong> atur Environment Variables <code>VAPID_PUBLIC_KEY</code>, <code>VAPID_PRIVATE_KEY</code>, dan <code>PUSH_CRON_SECRET</code> di server/Vercel. Di editor Apps Script, jalankan satu kali fungsi <code>setupAgendaPushTrigger(&apos;https://&lt;domain-anda&gt;/api/push-cron&apos;, &apos;&lt;PUSH_CRON_SECRET&gt;&apos;)</code> agar pengingat H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan berjalan otomatis setiap 15 menit.
               </li>
             </ol>
           </div>

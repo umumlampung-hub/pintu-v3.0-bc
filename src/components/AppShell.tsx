@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   Bell,
+  BellRing,
   Briefcase,
   Building2,
   CalendarClock,
@@ -34,6 +35,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
+import { useWebPush } from '../hooks/useWebPush';
 import type { MenuId, PengaturanSubmenuId } from '../types/pintu';
 import {
   getQuickAvailabilityWindow,
@@ -41,6 +43,7 @@ import {
   getVehicleAvailability,
 } from '../utils/availability';
 import { formatClockWib, formatRentangJamWib, formatTanggalIndo, addDaysIso, getTodayWib } from '../utils/formatters';
+import { isPushApiSupported } from '../utils/pushNotifications';
 import { canAccessMenu, getEffectiveRoles, hasRole, isSekelikGuest } from '../utils/rbac';
 import { RealTimeAvailabilityWidget } from './AvailabilityWidget';
 import { ModalShell } from './CommonUI';
@@ -92,6 +95,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   });
   const [notifOpen, setNotifOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
+  const { isSubscribed: isPushSubscribed, permission: pushPermission } = useWebPush();
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -682,6 +686,24 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           })
                         )}
                       </div>
+                      {isPushApiSupported() && !isPushSubscribed && pushPermission === 'default' && (
+                        <div className="border-t border-[#E5EAF1] bg-[#F8FAFC] px-4 py-2 dark:border-[#1E3557] dark:bg-[#091830]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNotifOpen(false);
+                              setAuthModalMode('profile');
+                            }}
+                            className="flex w-full items-center justify-between gap-2 text-[11px] font-semibold text-pintu-ink hover:underline dark:text-pintu-accent"
+                          >
+                            <span className="inline-flex items-center gap-1.5">
+                              <BellRing className="h-3.5 w-3.5" />
+                              Aktifkan notifikasi perangkat (Web/PWA)
+                            </span>
+                            <span>→</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

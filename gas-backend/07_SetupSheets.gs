@@ -106,3 +106,25 @@ function seedInitialDataIfEmpty_() {
     appendRecord_('DB_CORE', 'Config', { key: c[0], value: c[1] });
   });
 }
+
+function setupAgendaPushTrigger(pushCronEndpoint, pushCronSecret) {
+  var props = PropertiesService.getScriptProperties();
+  if (pushCronEndpoint) {
+    props.setProperty('PUSH_CRON_ENDPOINT', String(pushCronEndpoint).trim());
+  }
+  if (pushCronSecret) {
+    props.setProperty('PUSH_CRON_SECRET', String(pushCronSecret).trim());
+  }
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'runAgendaPushReminderTrigger') {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  ScriptApp.newTrigger('runAgendaPushReminderTrigger')
+    .timeBased()
+    .everyMinutes(15)
+    .create();
+  Logger.log('Trigger pengingat Agenda Pimpinan (15 menit) berhasil diaktifkan.');
+  return true;
+}

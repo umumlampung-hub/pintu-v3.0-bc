@@ -272,7 +272,7 @@ export const KalenderView: React.FC = () => {
             <div className="rounded-2xl border border-[#E5EAF1] bg-white p-4 shadow-xs dark:border-[#1E3557] dark:bg-[#0C1E3A]">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
                     Agenda Tanggal Terpilih
                   </p>
                   <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
@@ -357,7 +357,7 @@ export const KalenderView: React.FC = () => {
                           {cell.dayNum}
                         </span>
                         {dayAgendas.length > 0 && (
-                          <span className="font-mono-tabular text-[10px] text-slate-400">{dayAgendas.length}</span>
+                          <span className="font-mono-tabular text-[10px] text-slate-600 dark:text-slate-400">{dayAgendas.length}</span>
                         )}
                       </div>
                     )}

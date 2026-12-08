@@ -9,8 +9,11 @@ export const SplashScreen: React.FC<{ visible: boolean }> = ({ visible }) => {
       <div className="flex flex-col items-center gap-5 px-6 text-center">
         <div className="h-24 w-24 overflow-hidden rounded-2xl border border-pintu-accent/40 bg-pintu-primary p-2 shadow-xl">
           <img
-            src="/assets/aistudio/Golden_Octagonal_Portal_Emblem_c263009d.png"
+            src="/assets/emblem-pintu.webp"
             alt="Logo PINTU"
+            width={80}
+            height={80}
+            decoding="async"
             referrerPolicy="no-referrer"
             className="h-full w-full object-contain"
           />

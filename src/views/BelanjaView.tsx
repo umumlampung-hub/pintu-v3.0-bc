@@ -3304,7 +3304,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                                     <p
                                       className={`font-mono-tabular font-bold ${
                                         !row.valid || row.nominalRevisi === 0
-                                          ? 'text-slate-400'
+                                          ? 'text-slate-600 dark:text-slate-400'
                                           : row.jenisRevisi === 'Pengurangan'
                                             ? 'text-amber-700 dark:text-amber-300'
                                             : 'text-emerald-700 dark:text-emerald-400'
@@ -3426,7 +3426,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                                   <td
                                     className={`font-mono-tabular px-2 py-2 text-right align-top font-semibold ${
                                       !row.valid || row.nominalRevisi === 0
-                                        ? 'text-slate-400'
+                                        ? 'text-slate-600 dark:text-slate-400'
                                         : row.jenisRevisi === 'Pengurangan'
                                           ? 'text-amber-700 dark:text-amber-300'
                                           : 'text-emerald-700 dark:text-emerald-400'
@@ -5009,7 +5009,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                               <td
                                 className={`font-mono-tabular px-2 py-2 text-right align-top font-semibold ${
                                   !row.valid
-                                    ? 'text-slate-400'
+                                    ? 'text-slate-600 dark:text-slate-400'
                                     : row.jenisRevisi === 'Pengurangan'
                                       ? 'text-amber-700 dark:text-amber-300'
                                       : 'text-emerald-700 dark:text-emerald-400'

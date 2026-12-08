@@ -381,8 +381,11 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
               />
             ) : (
               <img
-                src="/assets/aistudio/Golden_Octagonal_Portal_Emblem_c263009d.png"
+                src="/assets/emblem-pintu.webp"
                 alt="PINTU"
+                width={28}
+                height={28}
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="h-7 w-7 object-contain"
               />
@@ -479,8 +482,9 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
       {/* 3. Featured Dark Hero Card with Photo Scrim, CTA & Slide Dots */}
       <div className="relative overflow-hidden rounded-3xl bg-pintu-primary shadow-sm">
         <img
-          src="/assets/aistudio/Kanwil_DJPb_Kantor_1aba552d.jpg"
+          src="/assets/kanwil-lampung.webp"
           alt="Kantor Wilayah DJPb Provinsi Lampung"
+          decoding="async"
           referrerPolicy="no-referrer"
           className="absolute inset-0 h-full w-full object-cover opacity-35"
         />
@@ -642,8 +646,10 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
                   {/* Visual Cover */}
                   <div className={`relative h-28 overflow-hidden ${cardTheme.coverBg} ${cardTheme.divider}`}>
                     <img
-                      src="/assets/aistudio/Kanwil_DJPb_Kantor_1aba552d.jpg"
+                      src="/assets/kanwil-lampung.webp"
                       alt={ag.judul}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="h-full w-full object-cover opacity-80"
                     />

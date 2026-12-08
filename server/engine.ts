@@ -90,6 +90,24 @@ export function isValidGasWebAppUrl(rawUrl: string): boolean {
   }
 }
 
+function sanitizeOptionalHttpUrl(rawUrl: unknown, fieldLabel: string): string | undefined {
+  if (rawUrl === undefined || rawUrl === null) return undefined;
+  const trimmed = String(rawUrl).trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error(`${fieldLabel} harus diawali https:// atau http://.`);
+    }
+    return parsed.toString();
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('harus diawali')) {
+      throw err;
+    }
+    throw new Error(`Format ${fieldLabel} tidak valid. Gunakan tautan https:// atau http://.`);
+  }
+}
+
 function toMinutes(hhmm: string): number {
   const [h, m] = String(hhmm || '00:00').split(':').map(Number);
   return (h || 0) * 60 + (m || 0);
@@ -1137,6 +1155,9 @@ export class PintuEngine {
           }
         }
 
+        const cleanLinkMeeting = sanitizeOptionalHttpUrl(payload.linkMeeting, 'Tautan Meeting');
+        const cleanLinkBahan = sanitizeOptionalHttpUrl(payload.linkBahan, 'Tautan Bahan Rapat');
+
         if (editingId) {
           const target = this.state.snapshot.agenda.find((a) => a.agendaId === editingId);
           if (!target) throw new Error('Agenda tidak ditemukan.');
@@ -1152,8 +1173,8 @@ export class PintuEngine {
             ruanganId,
             lokasi,
             isVirtual: isVirt,
-            linkMeeting: payload.linkMeeting ? String(payload.linkMeeting) : undefined,
-            linkBahan: payload.linkBahan ? String(payload.linkBahan) : undefined,
+            linkMeeting: cleanLinkMeeting,
+            linkBahan: cleanLinkBahan,
             prioritas: payload.prioritas as AgendaItem['prioritas'],
             catatanDisposisi:
               payload.catatanDisposisi !== undefined
@@ -1287,8 +1308,8 @@ export class PintuEngine {
             ruanganId,
             lokasi,
             isVirtual: isVirt,
-            linkMeeting: payload.linkMeeting ? String(payload.linkMeeting) : undefined,
-            linkBahan: payload.linkBahan ? String(payload.linkBahan) : undefined,
+            linkMeeting: cleanLinkMeeting,
+            linkBahan: cleanLinkBahan,
             prioritas: (payload.prioritas as AgendaItem['prioritas']) || 'Sedang',
             status: 'Terjadwal',
             catatanDisposisi: payload.catatanDisposisi ? String(payload.catatanDisposisi).trim() : undefined,

@@ -102,6 +102,7 @@ export const PengaturanView: React.FC = () => {
   const [copiedFile, setCopiedFile] = useState<string>('');
 
   // User & Audit filtering & mobile layout state
+  const [userPage, setUserPage] = useState(1);
   const [auditPage, setAuditPage] = useState(1);
   const [userAuditMobileTab, setUserAuditMobileTab] = useState<'users' | 'audit'>('users');
   const [userSearch, setUserSearch] = useState('');
@@ -1351,6 +1352,7 @@ export const PengaturanView: React.FC = () => {
     });
   }, [snapshot.auditLogs, auditModuleFilter, auditSearch]);
 
+  const pagedUsers = paginateList(filteredUsers, userPage, 10);
   const pagedAudit = paginateList(filteredAuditLogs, auditPage, 10);
   const currentGasScript = gasBundle.find((f) => f.name === selectedGasFile);
 
@@ -1953,7 +1955,10 @@ export const PengaturanView: React.FC = () => {
                 <input
                   type="search"
                   value={userSearch}
-                  onChange={(e) => setUserSearch(e.target.value)}
+                  onChange={(e) => {
+                    setUserSearch(e.target.value);
+                    setUserPage(1);
+                  }}
                   placeholder="Cari nama, username, email, atau unit..."
                   className="h-10 w-full rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] pr-3 pl-9 text-xs text-slate-900 outline-none focus:border-pintu-primary focus:bg-white dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:focus:border-pintu-accent"
                 />
@@ -1970,7 +1975,10 @@ export const PengaturanView: React.FC = () => {
                   <button
                     key={st.id}
                     type="button"
-                    onClick={() => setUserStatusFilter(st.id)}
+                    onClick={() => {
+                      setUserStatusFilter(st.id);
+                      setUserPage(1);
+                    }}
                     className={`min-h-[34px] shrink-0 rounded-lg px-3 text-xs font-medium whitespace-nowrap transition ${
                       userStatusFilter === st.id
                         ? 'bg-pintu-primary text-pintu-on-primary dark:bg-pintu-accent dark:text-pintu-on-accent'
@@ -1985,12 +1993,12 @@ export const PengaturanView: React.FC = () => {
 
             {/* Mobile User Cards */}
             <div className="space-y-3 md:hidden">
-              {filteredUsers.length === 0 ? (
+              {pagedUsers.rows.length === 0 ? (
                 <div className="rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] px-4 py-8 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-400">
                   Tidak ada akun yang sesuai filter pencarian.
                 </div>
               ) : (
-                filteredUsers.map((u) => {
+                pagedUsers.rows.map((u) => {
                   const unitName = snapshot.unitKerja.find((uk) => uk.unitId === u.unitId)?.kodeUnit || u.unitId;
                   const isSelf = currentUser?.userId === u.userId;
                   const isRoleExpanded = expandedRoleUserId === u.userId;
@@ -2053,7 +2061,7 @@ export const PengaturanView: React.FC = () => {
                         {!isRoleExpanded ? (
                           <div className="flex flex-wrap gap-1.5">
                             {u.roles.length === 0 ? (
-                              <span className="text-[11px] text-slate-400">Belum ada peran</span>
+                              <span className="text-[11px] text-slate-600 dark:text-slate-400">Belum ada peran</span>
                             ) : (
                               u.roles.map((r) => (
                                 <span
@@ -2150,14 +2158,14 @@ export const PengaturanView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
-                  {filteredUsers.length === 0 ? (
+                  {pagedUsers.rows.length === 0 ? (
                     <tr>
                       <td colSpan={isAdmin ? 4 : 3} className="py-8 text-center text-slate-500">
                         Tidak ada akun yang sesuai filter pencarian.
                       </td>
                     </tr>
                   ) : (
-                    filteredUsers.map((u) => {
+                    pagedUsers.rows.map((u) => {
                       const unitName = snapshot.unitKerja.find((uk) => uk.unitId === u.unitId)?.kodeUnit || u.unitId;
                       const isSelf = currentUser?.userId === u.userId;
                       return (
@@ -2247,6 +2255,15 @@ export const PengaturanView: React.FC = () => {
                   )}
                 </tbody>
               </table>
+            </div>
+
+            <div className="mt-4">
+              <PaginationControls
+                page={pagedUsers.safePage}
+                totalPages={pagedUsers.totalPages}
+                totalItems={filteredUsers.length}
+                onPageChange={setUserPage}
+              />
             </div>
           </div>
 
@@ -4152,7 +4169,7 @@ export const PengaturanView: React.FC = () => {
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">{item.label}</p>
                   <p className="font-mono-tabular mt-0.5 text-sm font-bold text-slate-900 dark:text-white">
                     {item.count}
-                    <span className="text-[11px] font-normal text-slate-400"> / {item.total}</span>
+                    <span className="text-[11px] font-normal text-slate-600 dark:text-slate-400"> / {item.total}</span>
                   </p>
                 </div>
               ))}

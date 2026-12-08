@@ -199,8 +199,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         }`}
       >
         <img
-          src="/assets/aistudio/Golden_Octagonal_Portal_Emblem_c263009d.png"
+          src="/assets/emblem-pintu.webp"
           alt="Logo PINTU"
+          width={40}
+          height={40}
+          decoding="async"
           referrerPolicy="no-referrer"
           className="h-10 w-10 shrink-0 rounded-xl border border-pintu-accent/40 object-contain"
         />
@@ -775,8 +778,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <div className="flex items-center justify-between border-b border-[#E5EAF1] px-5 py-3 dark:border-[#1E3557]">
               <div className="flex min-w-0 items-center gap-3">
                 <img
-                  src="/assets/aistudio/Golden_Octagonal_Portal_Emblem_c263009d.png"
+                  src="/assets/emblem-pintu.webp"
                   alt="PINTU"
+                  width={36}
+                  height={36}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="h-9 w-9 shrink-0 rounded-xl border border-pintu-accent/40 object-contain"
                 />
@@ -849,7 +856,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
                   {/* Menu Utama */}
                   <div className="space-y-2">
-                    <p className="text-[11px] font-bold tracking-wide text-slate-400 uppercase">Navigasi Utama</p>
+                    <p className="text-[11px] font-bold tracking-wide text-slate-600 uppercase dark:text-slate-400">Navigasi Utama</p>
                     <div className="grid grid-cols-2 gap-2">
                       {[
                         { id: 'dashboard' as MenuId, label: 'Beranda', icon: LayoutDashboard },
@@ -891,7 +898,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     canAccessMenu(currentUser, 'kehadiran-plh') ||
                     canAccessMenu(currentUser, 'kehadiran-pegawai')) && (
                     <div className="space-y-2">
-                      <p className="text-[11px] font-bold tracking-wide text-slate-400 uppercase">
+                      <p className="text-[11px] font-bold tracking-wide text-slate-600 uppercase dark:text-slate-400">
                         Layanan Umum &amp; Kehadiran
                       </p>
                       <div className="grid grid-cols-2 gap-2">
@@ -970,7 +977,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     canAccessMenu(currentUser, 'belanja-revisi') ||
                     canAccessMenu(currentUser, 'belanja-realisasi')) && (
                     <div className="space-y-2">
-                      <p className="text-[11px] font-bold tracking-wide text-slate-400 uppercase">
+                      <p className="text-[11px] font-bold tracking-wide text-slate-600 uppercase dark:text-slate-400">
                         Manajemen Belanja
                       </p>
                       <div className="grid grid-cols-2 gap-2">
@@ -1023,7 +1030,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   {/* Pengaturan */}
                   {canAccessMenu(currentUser, 'pengaturan') && (
                     <div className="space-y-2">
-                      <p className="text-[11px] font-bold tracking-wide text-slate-400 uppercase">
+                      <p className="text-[11px] font-bold tracking-wide text-slate-600 uppercase dark:text-slate-400">
                         Pengaturan Sistem
                       </p>
                       <div className="grid grid-cols-2 gap-2">

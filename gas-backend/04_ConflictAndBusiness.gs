@@ -40,6 +40,16 @@ function isVirtualLocation_(lokasi) {
   return low.indexOf('virtual') !== -1 || low.indexOf('zoom') !== -1 || low.indexOf('teams') !== -1;
 }
 
+function sanitizeOptionalHttpUrl_(rawUrl, fieldLabel) {
+  if (rawUrl === undefined || rawUrl === null) return '';
+  var trimmed = String(rawUrl).replace(/^\s+|\s+$/g, '');
+  if (!trimmed) return '';
+  if (!/^https?:\/\/[^\s"'<>]+$/i.test(trimmed)) {
+    throw new Error(fieldLabel + ' harus diawali https:// atau http:// dan tanpa spasi.');
+  }
+  return trimmed;
+}
+
 /**
  * Rekam Agenda dengan Validasi Anti-Bentrok Multi-Hari + Alokasi Mobil Otomatis.
  */
@@ -79,6 +89,9 @@ function saveAgendaWithValidation_(actor, payload) {
       }
     }
 
+    var cleanLinkMeeting = sanitizeOptionalHttpUrl_(payload.linkMeeting, 'Tautan Meeting');
+    var cleanLinkBahan = sanitizeOptionalHttpUrl_(payload.linkBahan, 'Tautan Bahan Rapat');
+
     if (payload.agendaId) {
       var updatedAgenda = updateRecordById_('DB_OPERATIONAL', 'Agenda', 'agendaId', payload.agendaId, {
         tanggal: dates[0],
@@ -92,8 +105,8 @@ function saveAgendaWithValidation_(actor, payload) {
         ruanganId: payload.ruanganId,
         lokasi: payload.lokasi,
         isVirtual: isVirt,
-        linkMeeting: payload.linkMeeting || '',
-        linkBahan: payload.linkBahan || '',
+        linkMeeting: cleanLinkMeeting,
+        linkBahan: cleanLinkBahan,
         prioritas: payload.prioritas || 'Sedang',
         catatanDisposisi: payload.catatanDisposisi !== undefined ? String(payload.catatanDisposisi || '').trim() : undefined,
         butuhMobil: Boolean(payload.butuhMobil)
@@ -218,8 +231,8 @@ function saveAgendaWithValidation_(actor, payload) {
         ruanganId: payload.ruanganId,
         lokasi: payload.lokasi,
         isVirtual: isVirt,
-        linkMeeting: payload.linkMeeting || '',
-        linkBahan: payload.linkBahan || '',
+        linkMeeting: cleanLinkMeeting,
+        linkBahan: cleanLinkBahan,
         prioritas: payload.prioritas || 'Sedang',
         status: payload.status || 'Terjadwal',
         catatanDisposisi: payload.catatanDisposisi ? String(payload.catatanDisposisi).trim() : '',

@@ -44,8 +44,8 @@ const AUTH_SLIDES = [
   },
 ];
 
-const KANWIL_BG_IMAGE = '/assets/aistudio/Kanwil_DJPb_Kantor_1aba552d.jpg';
-const PINTU_EMBLEM_IMAGE = '/assets/aistudio/Golden_Octagonal_Portal_Emblem_c263009d.png';
+const KANWIL_BG_IMAGE = '/assets/kanwil-lampung.webp';
+const PINTU_EMBLEM_IMAGE = '/assets/emblem-pintu.webp';
 
 export const AuthModals: React.FC = () => {
   const {
@@ -410,6 +410,8 @@ export const AuthModals: React.FC = () => {
               <img
                 src={KANWIL_BG_IMAGE}
                 alt="Gedung Kantor Wilayah DJPb Provinsi Lampung"
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="absolute inset-0 h-full w-full object-cover object-center transition-transform duration-700"
               />
@@ -453,6 +455,10 @@ export const AuthModals: React.FC = () => {
                     <img
                       src={PINTU_EMBLEM_IMAGE}
                       alt={`Logo ${appName}`}
+                      width={28}
+                      height={28}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="h-full w-full object-contain"
                     />
@@ -529,6 +535,10 @@ export const AuthModals: React.FC = () => {
                     <img
                       src={PINTU_EMBLEM_IMAGE}
                       alt={`Logo ${appName}`}
+                      width={36}
+                      height={36}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="h-full w-full object-contain"
                     />

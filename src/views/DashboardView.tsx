@@ -571,7 +571,7 @@ export const DashboardView: React.FC = () => {
                   className={`text-right font-medium ${
                     vehicleInsights.hasTopCar
                       ? 'text-slate-900 dark:text-white'
-                      : 'text-slate-400 dark:text-slate-500'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   {vehicleInsights.topCar}
@@ -583,7 +583,7 @@ export const DashboardView: React.FC = () => {
                   className={`text-right font-medium ${
                     vehicleInsights.hasTopDest
                       ? 'text-slate-900 dark:text-white'
-                      : 'text-slate-400 dark:text-slate-500'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   {vehicleInsights.topDest}
@@ -596,7 +596,7 @@ export const DashboardView: React.FC = () => {
                   className={`max-w-[180px] truncate text-right font-medium ${
                     vehicleInsights.hasLatestReason
                       ? 'text-slate-900 dark:text-white'
-                      : 'text-slate-400 dark:text-slate-500'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   {vehicleInsights.latestReason}
@@ -608,7 +608,7 @@ export const DashboardView: React.FC = () => {
                   className={
                     vehicleInsights.hasEfficiency
                       ? 'font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400'
-                      : 'text-right font-medium text-slate-400 dark:text-slate-500'
+                      : 'text-right font-medium text-slate-600 dark:text-slate-400'
                   }
                 >
                   {vehicleInsights.efficiency}

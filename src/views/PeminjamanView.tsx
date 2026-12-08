@@ -1289,7 +1289,7 @@ export const PeminjamanView: React.FC = () => {
               <p className="text-xs text-slate-500 dark:text-slate-400">Laptop Master Siap Pakai</p>
               <p className="font-mono-tabular mt-1 text-2xl font-bold text-slate-900 dark:text-white">
                 {sipStats.availableMaster}
-                <span className="ml-1 text-xs font-medium text-slate-400">/ {sipStats.masterTotal}</span>
+                <span className="ml-1 text-xs font-medium text-slate-600 dark:text-slate-400">/ {sipStats.masterTotal}</span>
               </p>
             </div>
           </div>
@@ -1472,7 +1472,7 @@ export const PeminjamanView: React.FC = () => {
                             <p className="font-mono-tabular font-semibold text-pintu-ink dark:text-pintu-accent-dark">
                               {rec.nomorSip || 'Tanpa No. SIP'}
                             </p>
-                            <p className="font-mono-tabular text-[11px] text-slate-400">{rec.sipId}</p>
+                            <p className="font-mono-tabular text-[11px] text-slate-600 dark:text-slate-400">{rec.sipId}</p>
                           </td>
                           <td className="py-3 pr-3 align-top">
                             <p className="font-semibold text-slate-900 dark:text-white">{rec.namaLaptop}</p>

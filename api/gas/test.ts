@@ -38,6 +38,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     const response = await fetch(`${parsedUrl.toString()}${parsedUrl.toString().includes('?') ? '&' : '?'}action=ping`, {
       method: 'GET',
       redirect: 'follow',
+      signal: AbortSignal.timeout(15000),
     });
     const text = await response.text();
     const parsed = JSON.parse(text);

@@ -107,9 +107,11 @@ function doPost(e) {
     if (action === 'deactivatePushEndpointsInternal') {
       var propsInt = PropertiesService.getScriptProperties();
       var expectedCron = String(propsInt.getProperty('PUSH_CRON_SECRET') || '');
-      var hasServerTrust = (ids.API_SECRET && constantTimeEqual_(ids.API_SECRET, body.apiSecret)) ||
-        (expectedCron && constantTimeEqual_(expectedCron, String(body.cronSecret || '')));
-      if (!hasServerTrust && ids.API_SECRET) {
+      var hasServerTrust = Boolean(
+        (ids.API_SECRET && constantTimeEqual_(ids.API_SECRET, body.apiSecret)) ||
+        (expectedCron && constantTimeEqual_(expectedCron, String(body.cronSecret || '')))
+      );
+      if (!hasServerTrust) {
         return jsonResponse_(false, 'Unauthorized internal push cleanup.');
       }
       return jsonResponse_(true, deactivatePushEndpointsBatch_(payload.endpoints || []));
@@ -117,8 +119,11 @@ function doPost(e) {
     if (action === 'collectAgendaPushReminders') {
       var propsCron = PropertiesService.getScriptProperties();
       var storedCronSec = String(propsCron.getProperty('PUSH_CRON_SECRET') || '');
-      if (storedCronSec && !constantTimeEqual_(storedCronSec, String(body.cronSecret || '')) &&
-          !(ids.API_SECRET && constantTimeEqual_(ids.API_SECRET, body.apiSecret))) {
+      var hasCronTrust = Boolean(
+        (storedCronSec && constantTimeEqual_(storedCronSec, String(body.cronSecret || ''))) ||
+        (ids.API_SECRET && constantTimeEqual_(ids.API_SECRET, body.apiSecret))
+      );
+      if (!hasCronTrust) {
         return jsonResponse_(false, 'Unauthorized reminder collection.');
       }
       return jsonResponse_(true, collectPendingAgendaReminders_());

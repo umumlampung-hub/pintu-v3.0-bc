@@ -4,12 +4,17 @@ export type GenderCategory = 'Pria' | 'Wanita';
 export type EselonCategory = 'II' | 'III' | 'IV' | 'JF' | 'Pelaksana';
 export type PendidikanCategory = 'SMA' | 'D-I' | 'D-III' | 'D-IV/S1' | 'S2' | 'S3';
 export type PangkatCategory = 'Gol II' | 'Gol III' | 'Gol IV';
+export type GenerasiCategory = 'Baby Boomer' | 'Gen X' | 'Milenial' | 'Gen Z';
 
 export interface DemographicBucket<T extends string> {
   key: T;
   label: string;
   count: number;
   percent: number;
+}
+
+export interface GenerasiBucket extends DemographicBucket<GenerasiCategory> {
+  yearRange: string;
 }
 
 export interface PegawaiDemographics {
@@ -23,10 +28,15 @@ export interface PegawaiDemographics {
   pendidikanUnclassified: number;
   pangkat: DemographicBucket<PangkatCategory>[];
   pangkatOther: number;
+  generasi: GenerasiBucket[];
+  generasiClassifiedTotal: number;
+  generasiUnclassified: number;
   insights: {
     dominantPendidikan: DemographicBucket<PendidikanCategory> | null;
     dominantPangkat: DemographicBucket<PangkatCategory> | null;
     dominantEselon: DemographicBucket<EselonCategory> | null;
+    dominantGenerasi: GenerasiBucket | null;
+    avgAge: number | null;
     sarjanaPlusCount: number;
     sarjanaPlusPct: number;
     strukturalCount: number;
@@ -231,6 +241,49 @@ export function classifyPegawaiPangkat(rawPangkat?: string): PangkatCategory | n
   return null;
 }
 
+export function extractPegawaiBirthYear(tanggalLahir?: string, nip?: string): number | null {
+  const rawDate = String(tanggalLahir || '').trim();
+  if (rawDate) {
+    const isoMatch = rawDate.match(/^(\d{4})[-/]/);
+    if (isoMatch) {
+      const yr = Number(isoMatch[1]);
+      if (yr >= 1940 && yr <= 2015) return yr;
+    }
+    const dmyMatch = rawDate.match(/[-/.](\d{4})$/);
+    if (dmyMatch) {
+      const yr = Number(dmyMatch[1]);
+      if (yr >= 1940 && yr <= 2015) return yr;
+    }
+    const anyYear = rawDate.match(/\b(19\d{2}|20[01]\d)\b/);
+    if (anyYear) {
+      const yr = Number(anyYear[1]);
+      if (yr >= 1940 && yr <= 2015) return yr;
+    }
+  }
+
+  // Fallback: 4 digit awal NIP PNS 18 digit merupakan tahun lahir (YYYYMMDD...)
+  const digits = String(nip || '').replace(/\D/g, '');
+  if (digits.length >= 18) {
+    const yr = Number(digits.slice(0, 4));
+    if (yr >= 1940 && yr <= 2015) return yr;
+  }
+
+  return null;
+}
+
+export function classifyPegawaiGenerasi(
+  tanggalLahir?: string,
+  nip?: string,
+): GenerasiCategory | null {
+  const birthYear = extractPegawaiBirthYear(tanggalLahir, nip);
+  if (!birthYear) return null;
+
+  if (birthYear <= 1964) return 'Baby Boomer';
+  if (birthYear <= 1980) return 'Gen X';
+  if (birthYear <= 1996) return 'Milenial';
+  return 'Gen Z';
+}
+
 export function computePegawaiDemographics(records: PegawaiRecord[]): PegawaiDemographics {
   const total = records.length;
 
@@ -263,6 +316,17 @@ export function computePegawaiDemographics(records: PegawaiRecord[]): PegawaiDem
   };
   let pangkatOther = 0;
 
+  const generasiCounts: Record<GenerasiCategory, number> = {
+    'Baby Boomer': 0,
+    'Gen X': 0,
+    Milenial: 0,
+    'Gen Z': 0,
+  };
+  let generasiUnclassified = 0;
+  let ageSum = 0;
+  let ageCount = 0;
+  const currentYear = new Date().getFullYear();
+
   for (const row of records) {
     const g = classifyPegawaiGender(row.nip);
     if (g) genderCounts[g] += 1;
@@ -279,6 +343,16 @@ export function computePegawaiDemographics(records: PegawaiRecord[]): PegawaiDem
     const pg = classifyPegawaiPangkat(row.pangkatGol);
     if (pg) pangkatCounts[pg] += 1;
     else pangkatOther += 1;
+
+    const birthYear = extractPegawaiBirthYear(row.tanggalLahir, row.nip);
+    const gen = classifyPegawaiGenerasi(row.tanggalLahir, row.nip);
+    if (gen) generasiCounts[gen] += 1;
+    else generasiUnclassified += 1;
+
+    if (birthYear && currentYear >= birthYear) {
+      ageSum += currentYear - birthYear;
+      ageCount += 1;
+    }
   }
 
   const genderClassifiedTotal = genderCounts.Pria + genderCounts.Wanita;
@@ -327,12 +401,35 @@ export function computePegawaiDemographics(records: PegawaiRecord[]): PegawaiDem
     percent: pct(pangkatCounts[key], total),
   }));
 
+  const generasiClassifiedTotal =
+    generasiCounts['Baby Boomer'] +
+    generasiCounts['Gen X'] +
+    generasiCounts.Milenial +
+    generasiCounts['Gen Z'];
+
+  const generasiMeta: Array<{ key: GenerasiCategory; label: string; yearRange: string }> = [
+    { key: 'Baby Boomer', label: 'Baby Boomer', yearRange: '≤ 1964' },
+    { key: 'Gen X', label: 'Gen X', yearRange: '1965–1980' },
+    { key: 'Milenial', label: 'Milenial (Gen Y)', yearRange: '1981–1996' },
+    { key: 'Gen Z', label: 'Gen Z', yearRange: '≥ 1997' },
+  ];
+  const generasi: GenerasiBucket[] = generasiMeta.map((item) => ({
+    key: item.key,
+    label: item.label,
+    yearRange: item.yearRange,
+    count: generasiCounts[item.key],
+    percent: pct(generasiCounts[item.key], generasiClassifiedTotal || total),
+  }));
+
   const dominantPendidikan =
     [...pendidikan].filter((b) => b.count > 0).sort((a, b) => b.count - a.count)[0] || null;
   const dominantPangkat =
     [...pangkat].filter((b) => b.count > 0).sort((a, b) => b.count - a.count)[0] || null;
   const dominantEselon =
     [...eselon].filter((b) => b.count > 0).sort((a, b) => b.count - a.count)[0] || null;
+  const dominantGenerasi =
+    [...generasi].filter((b) => b.count > 0).sort((a, b) => b.count - a.count)[0] || null;
+  const avgAge = ageCount > 0 ? Number((ageSum / ageCount).toFixed(1)) : null;
 
   const sarjanaPlusCount =
     pendidikanCounts['D-IV/S1'] + pendidikanCounts.S2 + pendidikanCounts.S3;
@@ -349,10 +446,15 @@ export function computePegawaiDemographics(records: PegawaiRecord[]): PegawaiDem
     pendidikanUnclassified,
     pangkat,
     pangkatOther,
+    generasi,
+    generasiClassifiedTotal,
+    generasiUnclassified,
     insights: {
       dominantPendidikan,
       dominantPangkat,
       dominantEselon,
+      dominantGenerasi,
+      avgAge,
       sarjanaPlusCount,
       sarjanaPlusPct: pct(sarjanaPlusCount, total),
       strukturalCount,

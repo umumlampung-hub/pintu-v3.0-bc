@@ -263,11 +263,16 @@ export const PeminjamanView: React.FC = () => {
     return snapshot.peralatan.map((a) => ({ id: a.alatId, label: `${a.namaAlat} [${a.kategori}]` }));
   }, [jenisAset, snapshot.kendaraan, snapshot.peralatan]);
 
+  const [kendaraanStatusPage, setKendaraanStatusPage] = useState(1);
+  const [peralatanStatusPage, setPeralatanStatusPage] = useState(1);
+
   const sortedLoans = useMemo(() => {
     return [...snapshot.peminjaman].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [snapshot.peminjaman]);
 
   const paged = paginateList(sortedLoans, page, 10);
+  const pagedKendaraanStatus = paginateList(snapshot.kendaraan, kendaraanStatusPage, 10);
+  const pagedPeralatanStatus = paginateList(snapshot.peralatan, peralatanStatusPage, 10);
 
   const kpiStats = useMemo(() => {
     const carActive = snapshot.peminjaman.filter(
@@ -1103,88 +1108,116 @@ export const PeminjamanView: React.FC = () => {
 
       {activeSubTab === 'ketersediaan' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-            <h2 className="mb-3 flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
-              <Car className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
-              Armada Kendaraan Dinas
-            </h2>
-            <div className="space-y-2.5">
-              {snapshot.kendaraan.map((k) => {
-                const activeLoan = snapshot.peminjaman.find(
-                  (ln) =>
-                    ln.jenisAset === 'Kendaraan' &&
-                    ln.asetId === k.kendaraanId &&
-                    (ln.status === 'Digunakan' || ln.status === 'Disetujui'),
-                );
-                const resolvedStatus =
-                  k.status === 'Perawatan'
-                    ? 'Perawatan'
-                    : k.status === 'Digunakan' || Boolean(activeLoan)
-                      ? 'Digunakan'
-                      : 'Tersedia';
-                return (
-                  <div
-                    key={k.kendaraanId}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-[#E5EAF1] p-3 text-xs dark:border-[#1E3557]"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-semibold text-slate-900 dark:text-white">{k.merkJenis}</p>
-                      <p className="font-mono-tabular text-slate-500 dark:text-slate-400">
-                        {k.nopol} · Kapasitas {k.kapasitas} orang · {k.konsumsiBbmKmPerLiter} km/L
-                      </p>
-                      {resolvedStatus === 'Digunakan' && activeLoan && (
-                        <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-blue-300">
-                          Pemohon: {activeLoan.namaPemohon} · {activeLoan.tujuan}
-                        </p>
-                      )}
-                    </div>
-                    <StatusLabel status={resolvedStatus} />
-                  </div>
-                );
-              })}
+          <div className="flex flex-col justify-between gap-4 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+            <div>
+              <h2 className="mb-3 flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
+                <Car className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
+                Armada Kendaraan Dinas
+              </h2>
+              {snapshot.kendaraan.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-[#E5EAF1] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                  Belum ada data kendaraan dinas.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {pagedKendaraanStatus.rows.map((k) => {
+                    const activeLoan = snapshot.peminjaman.find(
+                      (ln) =>
+                        ln.jenisAset === 'Kendaraan' &&
+                        ln.asetId === k.kendaraanId &&
+                        (ln.status === 'Digunakan' || ln.status === 'Disetujui'),
+                    );
+                    const resolvedStatus =
+                      k.status === 'Perawatan'
+                        ? 'Perawatan'
+                        : k.status === 'Digunakan' || Boolean(activeLoan)
+                          ? 'Digunakan'
+                          : 'Tersedia';
+                    return (
+                      <div
+                        key={k.kendaraanId}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-[#E5EAF1] p-3 text-xs dark:border-[#1E3557]"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900 dark:text-white">{k.merkJenis}</p>
+                          <p className="font-mono-tabular text-slate-500 dark:text-slate-400">
+                            {k.nopol} · Kapasitas {k.kapasitas} orang · {k.konsumsiBbmKmPerLiter} km/L
+                          </p>
+                          {resolvedStatus === 'Digunakan' && activeLoan && (
+                            <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-blue-300">
+                              Pemohon: {activeLoan.namaPemohon} · {activeLoan.tujuan}
+                            </p>
+                          )}
+                        </div>
+                        <StatusLabel status={resolvedStatus} />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
+            <PaginationControls
+              page={pagedKendaraanStatus.safePage}
+              totalPages={pagedKendaraanStatus.totalPages}
+              totalItems={snapshot.kendaraan.length}
+              onPageChange={setKendaraanStatusPage}
+            />
           </div>
 
-          <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-            <h2 className="mb-3 flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
-              <Laptop className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
-              Peralatan Elektronik
-            </h2>
-            <div className="space-y-2.5">
-              {snapshot.peralatan.map((a) => {
-                const activeEqLoan = snapshot.peminjaman.find(
-                  (ln) =>
-                    ln.jenisAset === 'Peralatan' &&
-                    ln.asetId === a.alatId &&
-                    (ln.status === 'Digunakan' || ln.status === 'Disetujui'),
-                );
-                const activeSipEq = (snapshot.sipLaptop || []).find(
-                  (s) => s.alatId === a.alatId && s.status === 'Aktif',
-                );
-                const resolvedEqStatus =
-                  a.status === 'Dipinjam' || Boolean(activeEqLoan) || Boolean(activeSipEq) ? 'Dipinjam' : 'Tersedia';
-                return (
-                  <div
-                    key={a.alatId}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-[#E5EAF1] p-3 text-xs dark:border-[#1E3557]"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-semibold text-slate-900 dark:text-white">{a.namaAlat}</p>
-                      <p className="text-slate-500 dark:text-slate-400">
-                        {a.kode} · Kategori: {a.kategori} · Kondisi: {a.kondisi}
-                      </p>
-                      {activeSipEq && (
-                        <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-blue-300">
-                          SIP Jangka Panjang · {activeSipEq.namaPeminjam}
-                          {activeSipEq.nomorSip ? ` (${activeSipEq.nomorSip})` : ''}
-                        </p>
-                      )}
-                    </div>
-                    <StatusLabel status={resolvedEqStatus} />
-                  </div>
-                );
-              })}
+          <div className="flex flex-col justify-between gap-4 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+            <div>
+              <h2 className="mb-3 flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
+                <Laptop className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
+                Peralatan Elektronik
+              </h2>
+              {snapshot.peralatan.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-[#E5EAF1] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                  Belum ada data peralatan elektronik.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {pagedPeralatanStatus.rows.map((a) => {
+                    const activeEqLoan = snapshot.peminjaman.find(
+                      (ln) =>
+                        ln.jenisAset === 'Peralatan' &&
+                        ln.asetId === a.alatId &&
+                        (ln.status === 'Digunakan' || ln.status === 'Disetujui'),
+                    );
+                    const activeSipEq = (snapshot.sipLaptop || []).find(
+                      (s) => s.alatId === a.alatId && s.status === 'Aktif',
+                    );
+                    const resolvedEqStatus =
+                      a.status === 'Dipinjam' || Boolean(activeEqLoan) || Boolean(activeSipEq) ? 'Dipinjam' : 'Tersedia';
+                    return (
+                      <div
+                        key={a.alatId}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-[#E5EAF1] p-3 text-xs dark:border-[#1E3557]"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900 dark:text-white">{a.namaAlat}</p>
+                          <p className="text-slate-500 dark:text-slate-400">
+                            {a.kode} · Kategori: {a.kategori} · Kondisi: {a.kondisi}
+                          </p>
+                          {activeSipEq && (
+                            <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-blue-300">
+                              SIP Jangka Panjang · {activeSipEq.namaPeminjam}
+                              {activeSipEq.nomorSip ? ` (${activeSipEq.nomorSip})` : ''}
+                            </p>
+                          )}
+                        </div>
+                        <StatusLabel status={resolvedEqStatus} />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
+            <PaginationControls
+              page={pagedPeralatanStatus.safePage}
+              totalPages={pagedPeralatanStatus.totalPages}
+              totalItems={snapshot.peralatan.length}
+              onPageChange={setPeralatanStatusPage}
+            />
           </div>
 
           <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 lg:col-span-2 dark:border-[#1E3557] dark:bg-[#0C1E3A]">

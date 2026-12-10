@@ -8,6 +8,7 @@ import {
   FileText,
   Home,
   Plus,
+  RotateCcw,
   Search,
   Trash2,
   Upload,
@@ -28,6 +29,12 @@ export const RumahDinasView: React.FC = () => {
   const today = getTodayWib();
 
   const [page, setPage] = useState(1);
+  const [rumdinPage, setRumdinPage] = useState(1);
+  const [rumdinSearch, setRumdinSearch] = useState('');
+  const [filterKondisi, setFilterKondisi] = useState<
+    'ALL' | 'Baik/Layak Huni' | 'Rusak Ringan' | 'Rusak Berat' | 'Renovasi'
+  >('ALL');
+  const [filterPenghunian, setFilterPenghunian] = useState<'ALL' | 'Dihuni' | 'Kosong'>('ALL');
 
   // Form Permohonan Penghunian (Pegawai)
   const [formOpen, setFormOpen] = useState(false);
@@ -102,6 +109,71 @@ export const RumahDinasView: React.FC = () => {
       setHistPegawaiId(filteredPegawai[0].pegawaiId);
     }
   }, [filteredPegawai, histPegawaiId]);
+
+  const activeOccupantByRumdinId = useMemo(() => {
+    const map = new Map<string, HunianRumdin>();
+    for (const h of snapshot.hunianRumdin) {
+      if (h.status === 'Aktif' && !map.has(h.rumdinId)) {
+        map.set(h.rumdinId, h);
+      }
+    }
+    return map;
+  }, [snapshot.hunianRumdin]);
+
+  const rumdinStats = useMemo(() => {
+    let dihuni = 0;
+    let hasRenovasi = false;
+    for (const rd of snapshot.rumahDinas) {
+      if (activeOccupantByRumdinId.has(rd.rumdinId)) dihuni++;
+      if (rd.statusKondisi === 'Renovasi') hasRenovasi = true;
+    }
+    const total = snapshot.rumahDinas.length;
+    return {
+      total,
+      dihuni,
+      kosong: Math.max(0, total - dihuni),
+      hasRenovasi,
+    };
+  }, [snapshot.rumahDinas, activeOccupantByRumdinId]);
+
+  const filteredRumahDinas = useMemo(() => {
+    const q = rumdinSearch.trim().toLowerCase();
+    return snapshot.rumahDinas.filter((rd) => {
+      if (filterKondisi !== 'ALL') {
+        if (filterKondisi === 'Baik/Layak Huni') {
+          if (rd.statusKondisi !== 'Baik/Layak Huni' && rd.statusKondisi !== 'Layak Huni') {
+            return false;
+          }
+        } else if (rd.statusKondisi !== filterKondisi) {
+          return false;
+        }
+      }
+
+      const occupant = activeOccupantByRumdinId.get(rd.rumdinId);
+      if (filterPenghunian === 'Dihuni' && !occupant) return false;
+      if (filterPenghunian === 'Kosong' && occupant) return false;
+
+      if (!q) return true;
+      return (
+        rd.kodeRumah.toLowerCase().includes(q) ||
+        rd.namaRumah.toLowerCase().includes(q) ||
+        rd.alamat.toLowerCase().includes(q) ||
+        rd.tipe.toLowerCase().includes(q) ||
+        (occupant?.namaPenghuni || '').toLowerCase().includes(q)
+      );
+    });
+  }, [snapshot.rumahDinas, activeOccupantByRumdinId, filterKondisi, filterPenghunian, rumdinSearch]);
+
+  const pagedRumdin = paginateList(filteredRumahDinas, rumdinPage, 10);
+  const hasActiveRumdinFilter =
+    rumdinSearch.trim() !== '' || filterKondisi !== 'ALL' || filterPenghunian !== 'ALL';
+
+  const resetRumdinFilters = () => {
+    setRumdinSearch('');
+    setFilterKondisi('ALL');
+    setFilterPenghunian('ALL');
+    setRumdinPage(1);
+  };
 
   const paged = paginateList(snapshot.hunianRumdin, page, 10);
 
@@ -332,65 +404,179 @@ export const RumahDinasView: React.FC = () => {
         )}
       </div>
 
-      {/* Katalog Unit Rumah Dinas */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {snapshot.rumahDinas.map((rd) => {
-          const occupant = snapshot.hunianRumdin.find((h) => h.rumdinId === rd.rumdinId && h.status === 'Aktif');
-          const sipEnd = occupant?.sipBerlakuSampai || occupant?.tanggalKeluar;
-          return (
-            <div
-              key={rd.rumdinId}
-              className="flex flex-col justify-between rounded-xl border border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-mono-tabular text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
-                      {rd.kodeRumah}
-                    </p>
-                    <p className="font-display text-sm font-semibold text-slate-900 dark:text-white">{rd.namaRumah}</p>
-                  </div>
-                  <Home className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
-                </div>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{rd.alamat}</p>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{rd.tipe}</p>
-              </div>
-              <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E5EAF1] pt-3 text-xs dark:border-[#1E3557]">
-                {occupant ? (
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-slate-800 dark:text-slate-200">
-                      Penghuni: {occupant.namaPenghuni}
-                    </p>
-                    {(occupant.nomorSip || occupant.sipBerlakuSampai) && sipEnd && (
-                      <p className="font-mono-tabular truncate text-[11px] text-slate-500 dark:text-slate-400">
-                        SIP s.d. {formatTanggalIndo(sipEnd)}
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <span
-                    className={`font-medium ${
-                      rd.statusKondisi === 'Rusak Berat'
-                        ? 'text-rose-700 dark:text-rose-400'
-                        : rd.statusKondisi === 'Rusak Ringan' || rd.statusKondisi === 'Renovasi'
-                          ? 'text-amber-700 dark:text-amber-400'
-                          : 'text-emerald-700 dark:text-emerald-400'
-                    }`}
-                  >
-                    {rd.statusKondisi === 'Renovasi'
-                      ? 'Dalam Renovasi'
-                      : rd.statusKondisi === 'Rusak Berat'
-                        ? 'Rusak Berat'
-                        : rd.statusKondisi === 'Rusak Ringan'
-                          ? 'Rusak Ringan'
-                          : 'Kosong / Tersedia'}
-                  </span>
-                )}
-                <StatusLabel status={occupant ? 'Aktif' : rd.statusKondisi} />
-              </div>
+      {/* Daftar Rumah Dinas (Filter Kondisi, Status Penghunian & Paginasi 10 Data/Halaman) */}
+      <div className="min-w-0 rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+        <div className="mb-4 flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 dark:border-[#1E3557]">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+              Daftar Rumah Dinas
+            </h2>
+            <p className="tabular-nums text-xs text-slate-500 dark:text-slate-400">
+              Menampilkan {filteredRumahDinas.length} dari {rumdinStats.total} unit · {rumdinStats.dihuni} dihuni ·{' '}
+              {rumdinStats.kosong} kosong
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center">
+            <div className="relative min-w-0 sm:col-span-2 lg:min-w-[220px] lg:flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={rumdinSearch}
+                onChange={(e) => {
+                  setRumdinSearch(e.target.value);
+                  setRumdinPage(1);
+                }}
+                aria-label="Cari rumah dinas"
+                placeholder="Cari kode, nama unit, alamat, atau penghuni..."
+                className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] py-2 pr-3 pl-9 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              />
             </div>
-          );
-        })}
+
+            <div className="min-w-0 lg:w-48">
+              <select
+                value={filterKondisi}
+                onChange={(e) => {
+                  setFilterKondisi(
+                    e.target.value as 'ALL' | 'Baik/Layak Huni' | 'Rusak Ringan' | 'Rusak Berat' | 'Renovasi',
+                  );
+                  setRumdinPage(1);
+                }}
+                aria-label="Filter kondisi rumah dinas"
+                className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              >
+                <option value="ALL">Semua Kondisi</option>
+                <option value="Baik/Layak Huni">Baik / Layak Huni</option>
+                <option value="Rusak Ringan">Rusak Ringan</option>
+                <option value="Rusak Berat">Rusak Berat</option>
+                {rumdinStats.hasRenovasi && <option value="Renovasi">Dalam Renovasi</option>}
+              </select>
+            </div>
+
+            <div className="min-w-0 lg:w-52">
+              <select
+                value={filterPenghunian}
+                onChange={(e) => {
+                  setFilterPenghunian(e.target.value as 'ALL' | 'Dihuni' | 'Kosong');
+                  setRumdinPage(1);
+                }}
+                aria-label="Filter status penghunian rumah dinas"
+                className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              >
+                <option value="ALL">Semua Status Penghunian</option>
+                <option value="Dihuni">Dihuni (Aktif)</option>
+                <option value="Kosong">Kosong / Belum Dihuni</option>
+              </select>
+            </div>
+
+            {hasActiveRumdinFilter && (
+              <button
+                type="button"
+                onClick={resetRumdinFilters}
+                className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-slate-100 sm:col-span-2 sm:min-h-0 lg:col-span-1 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                Reset Filter
+              </button>
+            )}
+          </div>
+        </div>
+
+        {snapshot.rumahDinas.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-[#E5EAF1] bg-[#F8FAFC] px-4 py-8 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-400">
+            Belum ada data unit rumah dinas tercatat di master Pengaturan.
+          </div>
+        ) : filteredRumahDinas.length === 0 ? (
+          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-[#E5EAF1] bg-[#F8FAFC] px-4 py-8 text-center dark:border-[#1E3557] dark:bg-[#091830]">
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              Tidak ada rumah dinas yang sesuai dengan filter kondisi atau status penghunian saat ini.
+            </p>
+            <button
+              type="button"
+              onClick={resetRumdinFilters}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-pintu-primary px-3.5 py-1.5 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-0"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Tampilkan Semua Unit
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {pagedRumdin.rows.map((rd) => {
+              const occupant = activeOccupantByRumdinId.get(rd.rumdinId);
+              const sipEnd = occupant?.sipBerlakuSampai || occupant?.tanggalKeluar;
+              return (
+                <div
+                  key={rd.rumdinId}
+                  className="flex flex-col justify-between rounded-lg bg-[#F3F5F9]/90 p-3.5 dark:bg-[#091830]"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-mono-tabular text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                          {rd.kodeRumah}
+                        </p>
+                        <p className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                          {rd.namaRumah}
+                        </p>
+                      </div>
+                      <Home className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{rd.alamat}</p>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      {rd.tipe}
+                      {occupant ? ` · Kondisi: ${rd.statusKondisi}` : ''}
+                    </p>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E5EAF1] pt-3 text-xs dark:border-[#1E3557]">
+                    {occupant ? (
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-slate-800 dark:text-slate-200">
+                          Penghuni: {occupant.namaPenghuni}
+                        </p>
+                        {(occupant.nomorSip || occupant.sipBerlakuSampai) && sipEnd && (
+                          <p className="font-mono-tabular truncate text-[11px] text-slate-500 dark:text-slate-400">
+                            SIP s.d. {formatTanggalIndo(sipEnd)}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <span
+                        className={`font-medium ${
+                          rd.statusKondisi === 'Rusak Berat'
+                            ? 'text-rose-700 dark:text-rose-400'
+                            : rd.statusKondisi === 'Rusak Ringan' || rd.statusKondisi === 'Renovasi'
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-emerald-700 dark:text-emerald-400'
+                        }`}
+                      >
+                        {rd.statusKondisi === 'Renovasi'
+                          ? 'Dalam Renovasi'
+                          : rd.statusKondisi === 'Rusak Berat'
+                            ? 'Rusak Berat'
+                            : rd.statusKondisi === 'Rusak Ringan'
+                              ? 'Rusak Ringan'
+                              : 'Kosong / Tersedia'}
+                      </span>
+                    )}
+                    <StatusLabel status={occupant ? 'Aktif' : rd.statusKondisi} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {filteredRumahDinas.length > 0 && (
+          <div className="mt-4">
+            <PaginationControls
+              page={pagedRumdin.safePage}
+              totalPages={pagedRumdin.totalPages}
+              totalItems={filteredRumahDinas.length}
+              onPageChange={setRumdinPage}
+            />
+          </div>
+        )}
       </div>
 
       {/* Tabel Permohonan & Riwayat Hunian */}

@@ -22,8 +22,8 @@ import {
   getVehicleAvailability,
   timeToMinutes,
 } from '../utils/availability';
-import { formatRentangJamWib, formatTanggalIndo, getTodayWib } from '../utils/formatters';
-import { StatusLabel } from './CommonUI';
+import { formatRentangJamWib, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
+import { PaginationControls, StatusLabel } from './CommonUI';
 
 type WidgetCategory = 'semua' | 'ruangan' | 'kendaraan' | 'peralatan' | 'driver';
 type SlotPreset = 'now' | 'today' | 'custom';
@@ -112,6 +112,15 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
   const freeVehiclesCount = vehicles.filter((v) => v.status === 'Tersedia').length;
   const freeEquipmentCount = equipments.filter((e) => e.status === 'Tersedia').length;
   const standbyDriversCount = drivers.filter((d) => d.status === 'Siaga').length;
+
+  const [vehiclePage, setVehiclePage] = useState(1);
+  const [roomPage, setRoomPage] = useState(1);
+  const [equipmentPage, setEquipmentPage] = useState(1);
+
+  const isCompactAllPreview = compact && category === 'semua';
+  const pagedVehicles = useMemo(() => paginateList(vehicles, vehiclePage, 10), [vehicles, vehiclePage]);
+  const pagedRooms = useMemo(() => paginateList(rooms, roomPage, 10), [rooms, roomPage]);
+  const pagedEquipments = useMemo(() => paginateList(equipments, equipmentPage, 10), [equipments, equipmentPage]);
 
   const showRoomSection = category === 'semua' || category === 'ruangan';
   const showVehicleSection = category === 'semua' || category === 'kendaraan';
@@ -382,186 +391,216 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
           <div className={`grid grid-cols-1 gap-4 ${compact ? 'lg:grid-cols-2' : 'xl:grid-cols-2'}`}>
             {/* Kendaraan */}
             {showVehicleSection && (
-              <div className="space-y-2 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#1E3557]">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
-                    <Car className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
-                    Kendaraan Dinas
-                  </h3>
-                  <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
-                    {freeVehiclesCount} siap pakai
-                  </span>
-                </div>
-                {vehicles.length === 0 ? (
-                  <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
-                    Belum ada master kendaraan dinas.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {(compact && category === 'semua' ? vehicles.slice(0, 4) : vehicles).map((item) => {
-                      const conflict = item.conflicts[0];
-                      const isFree = item.status === 'Tersedia';
-                      return (
-                        <div
-                          key={item.vehicle.kendaraanId}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F3F5F9] px-3 py-2 text-xs dark:bg-[#091830]"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate font-semibold text-slate-900 dark:text-white">
-                              {item.vehicle.merkJenis}
-                            </p>
-                            <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
-                              {item.vehicle.nopol} · Kap {item.vehicle.kapasitas} org
-                            </p>
-                            {conflict && (
-                              <p className="mt-0.5 truncate text-[11px] text-amber-700 dark:text-amber-300">
-                                {formatRentangJamWib(conflict.jamMulai, conflict.jamSelesai)} · {conflict.namaPemohon} ({conflict.tujuan})
-                              </p>
-                            )}
-                          </div>
-                          <div className="flex shrink-0 items-center gap-2">
-                            <StatusLabel status={item.status} />
-                            {isFree && canRequestLoan && onPickAsset && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenAsset('Kendaraan', item.vehicle.kendaraanId)}
-                                className="inline-flex items-center gap-1 rounded-md bg-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
-                              >
-                                <Plus className="h-3 w-3 text-pintu-accent" />
-                                Ajukan
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
+              <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#1E3557]">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                      <Car className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
+                      Kendaraan Dinas
+                    </h3>
+                    <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                      {freeVehiclesCount} siap pakai
+                    </span>
                   </div>
+                  {vehicles.length === 0 ? (
+                    <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
+                      Belum ada master kendaraan dinas.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {(isCompactAllPreview ? vehicles.slice(0, 4) : pagedVehicles.rows).map((item) => {
+                        const conflict = item.conflicts[0];
+                        const isFree = item.status === 'Tersedia';
+                        return (
+                          <div
+                            key={item.vehicle.kendaraanId}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F3F5F9] px-3 py-2 text-xs dark:bg-[#091830]"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate font-semibold text-slate-900 dark:text-white">
+                                {item.vehicle.merkJenis}
+                              </p>
+                              <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                                {item.vehicle.nopol} · Kap {item.vehicle.kapasitas} org
+                              </p>
+                              {conflict && (
+                                <p className="mt-0.5 truncate text-[11px] text-amber-700 dark:text-amber-300">
+                                  {formatRentangJamWib(conflict.jamMulai, conflict.jamSelesai)} · {conflict.namaPemohon} ({conflict.tujuan})
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <StatusLabel status={item.status} />
+                              {isFree && canRequestLoan && onPickAsset && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenAsset('Kendaraan', item.vehicle.kendaraanId)}
+                                  className="inline-flex items-center gap-1 rounded-md bg-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
+                                >
+                                  <Plus className="h-3 w-3 text-pintu-accent" />
+                                  Ajukan
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+                {!isCompactAllPreview && (
+                  <PaginationControls
+                    page={pagedVehicles.safePage}
+                    totalPages={pagedVehicles.totalPages}
+                    totalItems={vehicles.length}
+                    onPageChange={setVehiclePage}
+                  />
                 )}
               </div>
             )}
 
             {/* Ruangan Rapat */}
             {showRoomSection && (
-              <div className="space-y-2 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#1E3557]">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
-                    <Building2 className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
-                    Ruangan Rapat &amp; Pertemuan
-                  </h3>
-                  <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
-                    {freePhysicalRoomsCount} ruang fisik bebas
-                  </span>
-                </div>
-                {rooms.length === 0 ? (
-                  <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
-                    Belum ada master ruangan rapat.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {(compact && category === 'semua' ? rooms.slice(0, 4) : rooms).map((item) => {
-                      const conflict = item.conflicts[0];
-                      const canBookThisRoom = (item.status === 'Tersedia' || item.status === 'Virtual') && canBookAgenda && onPickRoom;
-                      return (
-                        <div
-                          key={item.room.ruanganId}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F3F5F9] px-3 py-2 text-xs dark:bg-[#091830]"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate font-semibold text-slate-900 dark:text-white">
-                              {item.room.namaRuangan}
-                            </p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              Kapasitas {item.room.kapasitas} org · {item.room.lokasi || 'Kanwil DJPb'}
-                            </p>
-                            {conflict && (
-                              <p className="mt-0.5 truncate text-[11px] text-rose-700 dark:text-rose-300">
-                                {formatRentangJamWib(conflict.jamMulai, conflict.jamSelesai)} · {conflict.judul}
-                              </p>
-                            )}
-                          </div>
-                          <div className="flex shrink-0 items-center gap-2">
-                            <StatusLabel status={item.status} />
-                            {canBookThisRoom && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenRoom(item.room.ruanganId)}
-                                className="inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
-                              >
-                                Pakai
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
+              <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#1E3557]">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                      <Building2 className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
+                      Ruangan Rapat &amp; Pertemuan
+                    </h3>
+                    <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                      {freePhysicalRoomsCount} ruang fisik bebas
+                    </span>
                   </div>
+                  {rooms.length === 0 ? (
+                    <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
+                      Belum ada master ruangan rapat.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {(isCompactAllPreview ? rooms.slice(0, 4) : pagedRooms.rows).map((item) => {
+                        const conflict = item.conflicts[0];
+                        const canBookThisRoom = (item.status === 'Tersedia' || item.status === 'Virtual') && canBookAgenda && onPickRoom;
+                        return (
+                          <div
+                            key={item.room.ruanganId}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F3F5F9] px-3 py-2 text-xs dark:bg-[#091830]"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate font-semibold text-slate-900 dark:text-white">
+                                {item.room.namaRuangan}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Kapasitas {item.room.kapasitas} org · {item.room.lokasi || 'Kanwil DJPb'}
+                              </p>
+                              {conflict && (
+                                <p className="mt-0.5 truncate text-[11px] text-rose-700 dark:text-rose-300">
+                                  {formatRentangJamWib(conflict.jamMulai, conflict.jamSelesai)} · {conflict.judul}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <StatusLabel status={item.status} />
+                              {canBookThisRoom && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenRoom(item.room.ruanganId)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                                >
+                                  Pakai
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+                {!isCompactAllPreview && (
+                  <PaginationControls
+                    page={pagedRooms.safePage}
+                    totalPages={pagedRooms.totalPages}
+                    totalItems={rooms.length}
+                    onPageChange={setRoomPage}
+                  />
                 )}
               </div>
             )}
 
             {/* Peralatan Elektronik */}
             {showEquipmentSection && (
-              <div className="space-y-2 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#1E3557]">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
-                    <Laptop className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
-                    Peralatan Elektronik
-                  </h3>
-                  <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
-                    {freeEquipmentCount} tersedia
-                  </span>
-                </div>
-                {equipments.length === 0 ? (
-                  <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
-                    Belum ada master peralatan elektronik.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {(compact && category === 'semua' ? equipments.slice(0, 4) : equipments).map((item) => {
-                      const conflict = item.conflicts[0];
-                      const isFree = item.status === 'Tersedia';
-                      return (
-                        <div
-                          key={item.equipment.alatId}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F3F5F9] px-3 py-2 text-xs dark:bg-[#091830]"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate font-semibold text-slate-900 dark:text-white">
-                              {item.equipment.namaAlat}
-                            </p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              {item.equipment.kode} · {item.equipment.kategori} · Kondisi {item.equipment.kondisi}
-                            </p>
-                            {item.activeSip ? (
-                              <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-blue-300">
-                                SIP Jangka Panjang · {item.activeSip.namaPeminjam}
-                                {item.activeSip.nomorSip ? ` (${item.activeSip.nomorSip})` : ''}
-                              </p>
-                            ) : (
-                              conflict && (
-                                <p className="mt-0.5 truncate text-[11px] text-amber-700 dark:text-amber-300">
-                                  {formatRentangJamWib(conflict.jamMulai, conflict.jamSelesai)} · {conflict.namaPemohon}
-                                </p>
-                              )
-                            )}
-                          </div>
-                          <div className="flex shrink-0 items-center gap-2">
-                            <StatusLabel status={item.status} />
-                            {isFree && canRequestLoan && onPickAsset && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenAsset('Peralatan', item.equipment.alatId)}
-                                className="inline-flex items-center gap-1 rounded-md bg-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
-                              >
-                                <Plus className="h-3 w-3 text-pintu-accent" />
-                                Ajukan
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
+              <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#1E3557]">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                      <Laptop className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
+                      Peralatan Elektronik
+                    </h3>
+                    <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                      {freeEquipmentCount} tersedia
+                    </span>
                   </div>
+                  {equipments.length === 0 ? (
+                    <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
+                      Belum ada master peralatan elektronik.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {(isCompactAllPreview ? equipments.slice(0, 4) : pagedEquipments.rows).map((item) => {
+                        const conflict = item.conflicts[0];
+                        const isFree = item.status === 'Tersedia';
+                        return (
+                          <div
+                            key={item.equipment.alatId}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F3F5F9] px-3 py-2 text-xs dark:bg-[#091830]"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate font-semibold text-slate-900 dark:text-white">
+                                {item.equipment.namaAlat}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {item.equipment.kode} · {item.equipment.kategori} · Kondisi {item.equipment.kondisi}
+                              </p>
+                              {item.activeSip ? (
+                                <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-blue-300">
+                                  SIP Jangka Panjang · {item.activeSip.namaPeminjam}
+                                  {item.activeSip.nomorSip ? ` (${item.activeSip.nomorSip})` : ''}
+                                </p>
+                              ) : (
+                                conflict && (
+                                  <p className="mt-0.5 truncate text-[11px] text-amber-700 dark:text-amber-300">
+                                    {formatRentangJamWib(conflict.jamMulai, conflict.jamSelesai)} · {conflict.namaPemohon}
+                                  </p>
+                                )
+                              )}
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <StatusLabel status={item.status} />
+                              {isFree && canRequestLoan && onPickAsset && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenAsset('Peralatan', item.equipment.alatId)}
+                                  className="inline-flex items-center gap-1 rounded-md bg-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
+                                >
+                                  <Plus className="h-3 w-3 text-pintu-accent" />
+                                  Ajukan
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+                {!isCompactAllPreview && (
+                  <PaginationControls
+                    page={pagedEquipments.safePage}
+                    totalPages={pagedEquipments.totalPages}
+                    totalItems={equipments.length}
+                    onPageChange={setEquipmentPage}
+                  />
                 )}
               </div>
             )}

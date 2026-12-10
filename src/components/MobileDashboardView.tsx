@@ -27,6 +27,7 @@ import {
   getTodayWib,
 } from '../utils/formatters';
 import { canAccessMenu, isSekelikGuest } from '../utils/rbac';
+import { PegawaiInfographicCard } from './PegawaiInfographicCard';
 import { UserAvatar } from './UserAvatar';
 
 interface MobileDashboardViewProps {
@@ -785,6 +786,16 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
           )}
         </div>
       </section>
+
+      {!isSekelik && (
+        <PegawaiInfographicCard
+          compact
+          records={snapshot.dataPegawai || []}
+          unitKerjaList={snapshot.unitKerja}
+          canManagePegawai={canAccessMenu(currentUser, 'kehadiran-pegawai')}
+          onNavigateToUpload={() => setActiveMenu('kehadiran-pegawai')}
+        />
+      )}
     </div>
   );
 };

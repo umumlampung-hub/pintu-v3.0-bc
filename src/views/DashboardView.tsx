@@ -17,6 +17,7 @@ import { RealTimeAvailabilityWidget } from '../components/AvailabilityWidget';
 import { BudgetInfographicCard } from '../components/BudgetInfographicCard';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { MobileDashboardView } from '../components/MobileDashboardView';
+import { PegawaiInfographicCard } from '../components/PegawaiInfographicCard';
 import { usePintu } from '../context/PintuContext';
 import type { HunianRumdin } from '../types/pintu';
 import {
@@ -814,6 +815,14 @@ export const DashboardView: React.FC = () => {
         onChangeYear={setSelectedJenisYear}
         selectedTw={selectedCumulativeTw}
         onSelectTw={setSelectedCumulativeTw}
+      />
+
+      {/* Infografis Data Pegawai (sumber: Manajemen Kehadiran -> Unggah Data Pegawai) */}
+      <PegawaiInfographicCard
+        records={snapshot.dataPegawai || []}
+        unitKerjaList={snapshot.unitKerja}
+        canManagePegawai={canAccessMenu(currentUser, 'kehadiran-pegawai')}
+        onNavigateToUpload={() => setActiveMenu('kehadiran-pegawai')}
       />
         </>
       )}

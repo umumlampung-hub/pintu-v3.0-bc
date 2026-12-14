@@ -9,7 +9,6 @@ import {
   Monitor,
   PieChart,
   Route,
-  Users,
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
 import { addDaysIso, durationHours, getTodayWib } from '../utils/formatters';
@@ -218,7 +217,7 @@ export const AnalitikView: React.FC = () => {
     return { rows: sorted, maxFreq, totalKm, totalBbm };
   }, [snapshot.kendaraan, filteredLoans]);
 
-  // Pemanfaatan peralatan elektronik
+  // Pemanfaatan peralatan elektronik (Top 5 paling sering dipakai/dipinjam)
   const equipmentUsage = useMemo(() => {
     const rows = snapshot.peralatan.map((eq) => {
       const loans = filteredLoans.filter((l) => l.jenisAset === 'Peralatan' && l.asetId === eq.alatId);
@@ -227,9 +226,12 @@ export const AnalitikView: React.FC = () => {
         frekuensi: loans.length,
       };
     });
-    const sorted = [...rows].sort((a, b) => b.frekuensi - a.frekuensi);
-    const maxFreq = Math.max(1, ...sorted.map((r) => r.frekuensi));
-    return { rows: sorted, maxFreq };
+    const topUsed = [...rows]
+      .filter((r) => r.frekuensi > 0)
+      .sort((a, b) => b.frekuensi - a.frekuensi || a.namaAlat.localeCompare(b.namaAlat, 'id'))
+      .slice(0, 5);
+    const maxFreq = Math.max(1, ...topUsed.map((r) => r.frekuensi));
+    return { rows: topUsed, maxFreq, totalUnits: rows.length };
   }, [snapshot.peralatan, filteredLoans]);
 
   const topLeader = leaderLoad.list[0];
@@ -746,32 +748,50 @@ export const AnalitikView: React.FC = () => {
           </div>
         </div>
 
-        {/* Utilitas Peralatan Kantor Infographic */}
+        {/* Utilitas Peralatan Kantor Infographic (Top 5 Paling Sering Dipakai/Dipinjam) */}
         <div className="min-w-0 rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-          <div className="mb-4">
-            <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-white">
-              <Users className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
-              Utilitas Peralatan
-            </h2>
-            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-              Frekuensi peminjaman per perangkat elektronik
-            </p>
+          <div className="mb-4 flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-white">
+                <Laptop className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                Utilitas Peralatan
+              </h2>
+              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                5 jenis peralatan yang paling sering dipakai/dipinjam
+              </p>
+            </div>
+            {equipmentUsage.rows.length > 0 && (
+              <span className="font-mono-tabular shrink-0 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Top {equipmentUsage.rows.length} / {equipmentUsage.totalUnits} unit
+              </span>
+            )}
           </div>
 
-          {equipmentUsage.rows.length === 0 ? (
+          {equipmentUsage.totalUnits === 0 ? (
             <p className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
               Belum ada data peralatan elektronik.
             </p>
+          ) : equipmentUsage.rows.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#E5EAF1] bg-[#F8FAFC] px-4 py-8 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-400">
+              Belum ada peminjaman peralatan pada periode ini.
+            </div>
           ) : (
-            <div className="space-y-3">
-              {equipmentUsage.rows.map((eq) => {
-                const pct = eq.frekuensi > 0 ? Math.max(8, Math.round((eq.frekuensi / equipmentUsage.maxFreq) * 100)) : 0;
+            <div className="space-y-3.5">
+              {equipmentUsage.rows.map((eq, idx) => {
+                const pct = Math.max(8, Math.round((eq.frekuensi / equipmentUsage.maxFreq) * 100));
                 return (
-                  <div key={eq.alatId} className="space-y-1 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate font-medium text-slate-800 dark:text-slate-200">{eq.namaAlat}</p>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400">{eq.kategori}</p>
+                  <div key={eq.alatId} className="space-y-1.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <span className="font-mono-tabular mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[#F3F5F9] text-[11px] font-bold text-slate-700 dark:bg-[#091830] dark:text-slate-200">
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-slate-800 dark:text-slate-200">{eq.namaAlat}</p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {eq.kategori} · {eq.kode}
+                          </p>
+                        </div>
                       </div>
                       <span className="font-mono-tabular shrink-0 font-semibold text-pintu-ink dark:text-pintu-accent-dark">
                         {eq.frekuensi}x

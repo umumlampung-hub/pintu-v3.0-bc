@@ -217,7 +217,9 @@ export const PeminjamanView: React.FC = () => {
     return [...list].sort((a, b) => {
       if (a.status === 'Aktif' && b.status !== 'Aktif') return -1;
       if (a.status !== 'Aktif' && b.status === 'Aktif') return 1;
-      return (b.tanggalMulai + b.createdAt).localeCompare(a.tanggalMulai + a.createdAt);
+      const keyB = `${String(b.tanggalMulai || '')}${String(b.createdAt || '')}`;
+      const keyA = `${String(a.tanggalMulai || '')}${String(a.createdAt || '')}`;
+      return keyB.localeCompare(keyA);
     });
   }, [snapshot.sipLaptop]);
 
@@ -227,13 +229,13 @@ export const PeminjamanView: React.FC = () => {
       if (sipFilterStatus !== 'ALL' && s.status !== sipFilterStatus) return false;
       if (!q) return true;
       return (
-        s.namaLaptop.toLowerCase().includes(q) ||
-        (s.kodeAset || '').toLowerCase().includes(q) ||
-        (s.spesifikasiAtauSn || '').toLowerCase().includes(q) ||
-        s.namaPeminjam.toLowerCase().includes(q) ||
-        (s.nipPeminjam || '').toLowerCase().includes(q) ||
-        (s.nomorSip || '').toLowerCase().includes(q) ||
-        s.keperluan.toLowerCase().includes(q)
+        String(s.namaLaptop || '').toLowerCase().includes(q) ||
+        String(s.kodeAset || '').toLowerCase().includes(q) ||
+        String(s.spesifikasiAtauSn || '').toLowerCase().includes(q) ||
+        String(s.namaPeminjam || '').toLowerCase().includes(q) ||
+        String(s.nipPeminjam || '').toLowerCase().includes(q) ||
+        String(s.nomorSip || '').toLowerCase().includes(q) ||
+        String(s.keperluan || '').toLowerCase().includes(q)
       );
     });
   }, [sipLaptopLogs, sipFilterStatus, sipSearch]);
@@ -718,6 +720,12 @@ export const PeminjamanView: React.FC = () => {
           : `SIP Laptop ${resolvedNamaLaptop} (${peminjamPayload.namaPeminjam}) berhasil direkam.`,
       );
       setSipModalOpen(false);
+      if (sipFilterStatus !== 'ALL' && sipFilterStatus !== sipStatus) {
+        setSipFilterStatus('ALL');
+      }
+      if (sipSearch.trim()) {
+        setSipSearch('');
+      }
       setSipPage(1);
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal menyimpan Riwayat SIP Laptop.');

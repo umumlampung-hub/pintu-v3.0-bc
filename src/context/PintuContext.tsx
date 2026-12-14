@@ -6,6 +6,8 @@ import type {
   MenuId,
   PengaturanSubmenuId,
   PintuDatabaseSnapshot,
+  SipLaptopRecord,
+  SipLaptopStatus,
   ThemeMode,
   UserAccount,
   UserRole,
@@ -155,6 +157,41 @@ function normalizeUserAccount(raw: unknown): UserAccount | null {
   };
 }
 
+function normalizeSipLaptopItem(raw: Partial<SipLaptopRecord> | null | undefined): SipLaptopRecord {
+  const item = raw && typeof raw === 'object' ? raw : {};
+  const str = (val: unknown): string => (val === undefined || val === null ? '' : String(val));
+  const rawStatus = str(item.status).trim();
+  const status: SipLaptopStatus =
+    rawStatus === 'Dikembalikan' || rawStatus === 'Berakhir' ? rawStatus : 'Aktif';
+  return {
+    sipId: str(item.sipId),
+    alatId: str(item.alatId),
+    kodeAset: str(item.kodeAset),
+    namaLaptop: str(item.namaLaptop),
+    spesifikasiAtauSn: str(item.spesifikasiAtauSn),
+    peminjamId: str(item.peminjamId),
+    namaPeminjam: str(item.namaPeminjam),
+    nipPeminjam: str(item.nipPeminjam).trim() || '-',
+    jabatanPeminjam: str(item.jabatanPeminjam),
+    unitId: str(item.unitId).trim() || 'UNIT-UMUM',
+    nomorSip: str(item.nomorSip),
+    tanggalMulai: str(item.tanggalMulai),
+    tanggalBerakhir: str(item.tanggalBerakhir),
+    tanggalKembali: str(item.tanggalKembali),
+    keperluan: str(item.keperluan),
+    kondisiPinjam: item.kondisiPinjam === 'Perbaikan' ? 'Perbaikan' : 'Baik',
+    kondisiKembali: str(item.kondisiKembali),
+    status,
+    namaDokumenSip: str(item.namaDokumenSip),
+    docDataUrlSip: str(item.docDataUrlSip) || undefined,
+    docDriveIdSip: str(item.docDriveIdSip),
+    catatan: str(item.catatan),
+    dicatatOleh: str(item.dicatatOleh),
+    createdAt: str(item.createdAt),
+    updatedAt: str(item.updatedAt),
+  };
+}
+
 function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
   const seed = createKanwilSeedData();
   if (!raw || typeof raw !== 'object') return seed;
@@ -205,7 +242,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
       jamSelesai: cleanTime(item.jamSelesai),
     })),
     pemeliharaanKendaraan: arr(data.pemeliharaanKendaraan),
-    sipLaptop: arr(data.sipLaptop),
+    sipLaptop: arr<SipLaptopRecord>(data.sipLaptop).map(normalizeSipLaptopItem),
     atkMaster: arr(data.atkMaster),
     permintaanAtk: arr(data.permintaanAtk),
     rencanaBelanja: arr(data.rencanaBelanja),
@@ -965,7 +1002,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         case 'saveSipLaptop': {
           if (!result || typeof result !== 'object') return prev;
-          const item = result as NonNullable<PintuDatabaseSnapshot['sipLaptop']>[number];
+          const item = normalizeSipLaptopItem(result as SipLaptopRecord);
           const curList = prev.sipLaptop || [];
           const prevItem = curList.find((s) => s.sipId === item.sipId);
           const nextSipList = prevItem
@@ -987,7 +1024,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         case 'returnSipLaptop': {
           if (!result || typeof result !== 'object') return prev;
-          const item = result as NonNullable<PintuDatabaseSnapshot['sipLaptop']>[number];
+          const item = normalizeSipLaptopItem(result as SipLaptopRecord);
           const nextSipList = (prev.sipLaptop || []).map((s) => (s.sipId === item.sipId ? item : s));
           const nextPeralatan = prev.peralatan.map((eq) => {
             if (eq.alatId !== item.alatId) return eq;
@@ -1249,6 +1286,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const rawObj =
             rawData && typeof rawData === 'object' ? (rawData as unknown as Record<string, unknown>) : {};
           const rawHasPaguField = Boolean('paguBelanja' in rawObj);
+          const rawHasSipLaptopField = Boolean('sipLaptop' in rawObj);
           const isCoreOnly = rawObj.bootstrapStage === 'core' || !('rencanaBelanja' in rawObj);
           const isLegacySessionValid = rawObj.legacySessionValid === true;
           const isOutdatedGas = rawObj.outdatedGasDeployment === true;
@@ -1290,10 +1328,17 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               return sanitizeSnapshotForSekelik(data);
             }
             if (!isCoreOnly) {
-              if (!rawHasPaguField && hasValidSession && (prev.paguBelanja || []).length > 0) {
-                return { ...data, paguBelanja: prev.paguBelanja };
-              }
-              return data;
+              return {
+                ...data,
+                paguBelanja:
+                  !rawHasPaguField && hasValidSession && (prev.paguBelanja || []).length > 0
+                    ? prev.paguBelanja
+                    : data.paguBelanja,
+                sipLaptop:
+                  !rawHasSipLaptopField && hasValidSession && (prev.sipLaptop || []).length > 0
+                    ? prev.sipLaptop
+                    : data.sipLaptop,
+              };
             }
             return {
               ...prev,
@@ -1348,6 +1393,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 const restRawObj =
                   rawRest && typeof rawRest === 'object' ? (rawRest as unknown as Record<string, unknown>) : {};
                 const restHasPagu = Boolean('paguBelanja' in restRawObj);
+                const restHasSipLaptop = Boolean('sipLaptop' in restRawObj);
                 const normalizedRest = normalizeSnapshot(rawRest);
                 setSnapshot((prev) => ({
                   ...prev,
@@ -1357,6 +1403,10 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   drivers: normalizedRest.drivers,
                   peminjaman: normalizedRest.peminjaman,
                   pemeliharaanKendaraan: normalizedRest.pemeliharaanKendaraan,
+                  sipLaptop:
+                    !restHasSipLaptop && (prev.sipLaptop || []).length > 0
+                      ? prev.sipLaptop
+                      : normalizedRest.sipLaptop,
                   atkMaster: normalizedRest.atkMaster,
                   permintaanAtk: normalizedRest.permintaanAtk,
                   rencanaBelanja: normalizedRest.rencanaBelanja,

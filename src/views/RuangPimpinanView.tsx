@@ -1,9 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { CheckSquare, Crown, Forward, NotebookPen } from 'lucide-react';
+import { Check, CheckSquare, ChevronDown, ChevronUp, Copy, Crown, Forward, NotebookPen, Send } from 'lucide-react';
 import { ModalShell, StatusLabel } from '../components/CommonUI';
 import { usePintu } from '../context/PintuContext';
 import type { AgendaItem } from '../types/pintu';
-import { addDaysIso, formatRentangJamWib, formatTanggalIndo, getTodayWib } from '../utils/formatters';
+import { computeExpiryAlerts } from '../utils/expiryRadar';
+import {
+  addDaysIso,
+  buildWhatsAppLink,
+  formatRentangJamWib,
+  formatTanggalIndo,
+  getTodayWib,
+} from '../utils/formatters';
+import { buildMorningBriefText, copyTextToClipboard } from '../utils/morningBrief';
 import { hasRole } from '../utils/rbac';
 
 export const RuangPimpinanView: React.FC = () => {
@@ -18,7 +26,23 @@ export const RuangPimpinanView: React.FC = () => {
   const [tindakLanjut, setTindakLanjut] = useState('');
   const [statusTindakLanjut, setStatusTindakLanjut] = useState<'Belum' | 'Proses' | 'Selesai'>('Proses');
 
+  // Generator Morning Brief 1-Klik
+  const [briefPanelOpen, setBriefPanelOpen] = useState(false);
+  const [includeTomorrow, setIncludeTomorrow] = useState(true);
+  const [includeSdm, setIncludeSdm] = useState(true);
+  const [includePendingAndExpiry, setIncludePendingAndExpiry] = useState(true);
+  const [selectedWaContactId, setSelectedWaContactId] = useState('');
+  const [briefCopied, setBriefCopied] = useState(false);
+
   const canDelegate = hasRole(currentUser, 'Admin', 'Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 1');
+  const canGenerateBrief = hasRole(
+    currentUser,
+    'Admin',
+    'Pimpinan Tingkat 1',
+    'Pimpinan Tingkat 2',
+    'Sekretaris Pimpinan Tingkat 1',
+    'Sekretaris Pimpinan Tingkat 2',
+  );
   const canEditNotes = hasRole(
     currentUser,
     'Admin',
@@ -37,6 +61,42 @@ export const RuangPimpinanView: React.FC = () => {
   const followUps = useMemo(() => {
     return snapshot.agenda.filter((a) => a.notulensi || a.tindakLanjut);
   }, [snapshot.agenda]);
+
+  const urgentExpiryCount = useMemo(
+    () => computeExpiryAlerts(snapshot, currentUser, today).length,
+    [snapshot, currentUser, today],
+  );
+
+  const briefText = useMemo(
+    () =>
+      buildMorningBriefText(snapshot, today, {
+        includeTomorrow,
+        includeSdm,
+        includePendingAndExpiry,
+        urgentExpiryCount,
+      }),
+    [snapshot, today, includeTomorrow, includeSdm, includePendingAndExpiry, urgentExpiryCount],
+  );
+
+  const whatsappBriefHref = useMemo(() => {
+    const contact = (snapshot.config.waContacts || []).find((c) => c.id === selectedWaContactId);
+    if (contact?.noWa) {
+      return buildWhatsAppLink(contact.noWa, briefText);
+    }
+    return `https://wa.me/?text=${encodeURIComponent(briefText)}`;
+  }, [snapshot.config.waContacts, selectedWaContactId, briefText]);
+
+  const handleCopyBrief = async () => {
+    const ok = await copyTextToClipboard(briefText);
+    if (ok) {
+      setBriefCopied(true);
+      notify('success', 'Ringkasan Morning Brief berhasil disalin ke papan klip.');
+      setTimeout(() => setBriefCopied(false), 2000);
+    } else {
+      notify('error', 'Browser memblokir akses papan klip. Gunakan pratinjau untuk menyalin teks secara manual.');
+      setBriefPanelOpen(true);
+    }
+  };
 
   const handleSaveDelegation = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,18 +134,146 @@ export const RuangPimpinanView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-xl border border-[#E5EAF1] bg-pintu-primary p-6 text-pintu-on-primary dark:border-[#1E3557]">
-        <div className="flex items-center gap-2 text-xs font-semibold text-pintu-accent">
-          <Crown className="h-4 w-4" />
-          <span>Ruang Eksekutif Pimpinan</span>
+      <div className="flex flex-col gap-4 rounded-xl border border-[#E5EAF1] bg-pintu-primary p-6 text-pintu-on-primary lg:flex-row lg:items-center lg:justify-between dark:border-[#1E3557]">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 text-xs font-semibold text-pintu-accent">
+            <Crown className="h-4 w-4 shrink-0" />
+            <span>Ruang Eksekutif Pimpinan</span>
+          </div>
+          <h1 className="font-display mt-1 text-xl font-bold text-pintu-on-primary">
+            Morning Brief, Delegasi Kehadiran &amp; Pemantauan Tindak Lanjut
+          </h1>
+          <p className="mt-1 text-xs text-pintu-on-primary-muted">
+            Ringkasan agenda hari ini ({formatTanggalIndo(today)}) dan besok ({formatTanggalIndo(tomorrow)})
+          </p>
         </div>
-        <h1 className="font-display mt-1 text-xl font-bold text-pintu-on-primary">
-          Morning Brief, Delegasi Kehadiran & Pemantauan Tindak Lanjut
-        </h1>
-        <p className="mt-1 text-xs text-pintu-on-primary-muted">
-          Ringkasan agenda hari ini ({formatTanggalIndo(today)}) dan besok ({formatTanggalIndo(tomorrow)})
-        </p>
+
+        {canGenerateBrief && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCopyBrief}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-pintu-accent px-4 py-2 text-xs font-bold whitespace-nowrap text-pintu-on-accent transition hover:opacity-90"
+            >
+              {briefCopied ? <Check className="h-4 w-4 shrink-0" /> : <Copy className="h-4 w-4 shrink-0" />}
+              {briefCopied ? 'Brief Tersalin' : 'Salin Morning Brief'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setBriefPanelOpen((v) => !v)}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-current/25 bg-pintu-on-primary-surface px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-pintu-on-primary transition hover:opacity-90"
+            >
+              <Send className="h-3.5 w-3.5 shrink-0" />
+              Pratinjau &amp; WA
+              {briefPanelOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+        )}
       </div>
+
+      {/* Generator Morning Brief Siap Bagikan */}
+      {canGenerateBrief && briefPanelOpen && (
+        <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+          <div className="flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557]">
+            <div>
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+                Generator Morning Brief Siap Bagikan
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Susun ringkasan eksekutif otomatis untuk dibagikan ke WhatsApp pimpinan atau email internal
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopyBrief}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-pintu-primary px-3.5 py-1.5 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
+              >
+                {briefCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {briefCopied ? 'Tersalin' : 'Salin Teks Brief'}
+              </button>
+              <a
+                href={whatsappBriefHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Kirim via WhatsApp
+              </a>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <div className="space-y-3 text-xs">
+              <p className="font-semibold text-slate-900 dark:text-white">Komponen Ringkasan</p>
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-2.5 dark:border-[#1E3557] dark:bg-[#091830]">
+                <input
+                  type="checkbox"
+                  checked={includeTomorrow}
+                  onChange={(e) => setIncludeTomorrow(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-pintu-primary"
+                />
+                <span className="text-slate-700 dark:text-slate-200">
+                  Sertakan Agenda Besok (H+1)
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-2.5 dark:border-[#1E3557] dark:bg-[#091830]">
+                <input
+                  type="checkbox"
+                  checked={includeSdm}
+                  onChange={(e) => setIncludeSdm(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-pintu-primary"
+                />
+                <span className="text-slate-700 dark:text-slate-200">
+                  Sertakan Pejabat Plh/Plt &amp; Kehadiran Pegawai
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-2.5 dark:border-[#1E3557] dark:bg-[#091830]">
+                <input
+                  type="checkbox"
+                  checked={includePendingAndExpiry}
+                  onChange={(e) => setIncludePendingAndExpiry(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-pintu-primary"
+                />
+                <span className="text-slate-700 dark:text-slate-200">
+                  Sertakan Persetujuan Tertunda &amp; Pengingat Masa Berlaku
+                </span>
+              </label>
+
+              <div>
+                <label className="mb-1 block font-medium text-slate-700 dark:text-slate-300">
+                  Tujuan Kontak WhatsApp
+                </label>
+                <select
+                  value={selectedWaContactId}
+                  onChange={(e) => setSelectedWaContactId(e.target.value)}
+                  className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                >
+                  <option value="">Pilih kontak/grup di WhatsApp</option>
+                  {(snapshot.config.waContacts || []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nama} ({c.jabatan})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="lg:col-span-2">
+              <label className="mb-1.5 block text-xs font-semibold text-slate-900 dark:text-white">
+                Pratinjau Teks Morning Brief
+              </label>
+              <textarea
+                readOnly
+                rows={12}
+                value={briefText}
+                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-3 text-xs leading-relaxed text-slate-800 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200"
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Morning Brief Hari Ini & H+1 */}
       <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">

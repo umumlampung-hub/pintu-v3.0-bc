@@ -7,8 +7,10 @@ import {
   CalendarDays,
   CalendarPlus,
   Car,
+  Check,
   ChevronRight,
   Clock,
+  Copy,
   LogIn,
   MapPin,
   Package,
@@ -19,6 +21,7 @@ import {
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
 import type { AgendaItem, MenuId } from '../types/pintu';
+import { computeExpiryAlerts } from '../utils/expiryRadar';
 import {
   addDaysIso,
   formatRentangJamWib,
@@ -26,7 +29,9 @@ import {
   getGreetingWib,
   getTodayWib,
 } from '../utils/formatters';
-import { canAccessMenu, isSekelikGuest } from '../utils/rbac';
+import { buildMorningBriefText, copyTextToClipboard } from '../utils/morningBrief';
+import { canAccessMenu, hasRole, isSekelikGuest } from '../utils/rbac';
+import { ExpiryRadarCard } from './ExpiryRadarCard';
 import { PegawaiInfographicCard } from './PegawaiInfographicCard';
 import { UserAvatar } from './UserAvatar';
 
@@ -43,14 +48,47 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
     snapshot,
     currentUser,
     token,
+    notify,
     setActiveMenu,
     setSelectedAgendaDetail,
     setAuthModalMode,
   } = usePintu();
 
   const isSekelik = isSekelikGuest(currentUser);
+  const canViewExpiryRadar = hasRole(currentUser, 'Admin', 'Pelaksana TURT');
+  const canGenerateBrief = hasRole(
+    currentUser,
+    'Admin',
+    'Pimpinan Tingkat 1',
+    'Pimpinan Tingkat 2',
+    'Sekretaris Pimpinan Tingkat 1',
+    'Sekretaris Pimpinan Tingkat 2',
+  );
+  const [briefCopied, setBriefCopied] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const today = getTodayWib();
+
+  const expiryAlerts = useMemo(
+    () => (canViewExpiryRadar ? computeExpiryAlerts(snapshot, currentUser, today) : []),
+    [canViewExpiryRadar, snapshot, currentUser, today],
+  );
+
+  const handleCopyMobileBrief = async () => {
+    const text = buildMorningBriefText(snapshot, today, {
+      includeTomorrow: true,
+      includeSdm: true,
+      includePendingAndExpiry: true,
+      urgentExpiryCount: expiryAlerts.length,
+    });
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setBriefCopied(true);
+      notify('success', 'Morning Brief berhasil disalin.');
+      setTimeout(() => setBriefCopied(false), 2000);
+    } else {
+      notify('error', 'Gagal menyalin otomatis. Buka Ruang Pimpinan untuk pratinjau teks.');
+    }
+  };
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30000);
@@ -564,16 +602,28 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
           <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
             Agenda Hari Ini ({todayAgendas.length})
           </h3>
-          {canAccessMenu(currentUser, 'kalender') && (
-            <button
-              type="button"
-              onClick={() => setActiveMenu('kalender')}
-              className="inline-flex min-h-[36px] items-center gap-0.5 text-xs font-semibold text-pintu-ink dark:text-pintu-accent-dark"
-            >
-              Lihat Semua
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {canGenerateBrief && (
+              <button
+                type="button"
+                onClick={handleCopyMobileBrief}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-[11px] font-semibold text-pintu-ink dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-pintu-accent-dark"
+              >
+                {briefCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {briefCopied ? 'Tersalin' : 'Brief'}
+              </button>
+            )}
+            {canAccessMenu(currentUser, 'kalender') && (
+              <button
+                type="button"
+                onClick={() => setActiveMenu('kalender')}
+                className="inline-flex min-h-[36px] items-center gap-0.5 text-xs font-semibold text-pintu-ink dark:text-pintu-accent-dark"
+              >
+                Lihat Semua
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         {todayAgendas.length === 0 ? (
@@ -788,13 +838,19 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
       </section>
 
       {!isSekelik && (
-        <PegawaiInfographicCard
-          compact
-          records={snapshot.dataPegawai || []}
-          unitKerjaList={snapshot.unitKerja}
-          canManagePegawai={canAccessMenu(currentUser, 'kehadiran-pegawai')}
-          onNavigateToUpload={() => setActiveMenu('kehadiran-pegawai')}
-        />
+        <>
+          {canViewExpiryRadar && (
+            <ExpiryRadarCard compact alerts={expiryAlerts} onNavigateMenu={setActiveMenu} />
+          )}
+
+          <PegawaiInfographicCard
+            compact
+            records={snapshot.dataPegawai || []}
+            unitKerjaList={snapshot.unitKerja}
+            canManagePegawai={canAccessMenu(currentUser, 'kehadiran-pegawai')}
+            onNavigateToUpload={() => setActiveMenu('kehadiran-pegawai')}
+          />
+        </>
       )}
     </div>
   );

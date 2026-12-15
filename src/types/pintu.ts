@@ -60,6 +60,7 @@ export type PengaturanSubmenuId =
   | 'kategori-agenda'
   | 'daftar-ruangan'
   | 'wa-organisasi'
+  | 'portal-aplikasi'
   | 'backup-data'
   | 'panduan-setup';
 
@@ -561,6 +562,37 @@ export interface WaContactConfig {
   noWa: string; // format 628xxx
 }
 
+export type PortalAppKategori =
+  | 'Persuratan & Tata Usaha'
+  | 'Keuangan & Anggaran'
+  | 'Kepegawaian & Kinerja'
+  | 'Layanan Internal'
+  | 'Aplikasi Lainnya';
+
+export type PortalAppIconKey =
+  | 'auto'
+  | 'file-text'
+  | 'landmark'
+  | 'users'
+  | 'layers'
+  | 'globe'
+  | 'book-open'
+  | 'shield-check'
+  | 'briefcase'
+  | 'wrench'
+  | 'bar-chart';
+
+export interface PortalAppLink {
+  id: string;
+  nama: string;
+  deskripsi: string;
+  url: string;
+  kategori: PortalAppKategori;
+  ikon?: PortalAppIconKey;
+  tampilUntukTamu?: boolean;
+  aktif: boolean;
+}
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export interface AppConfiguration {
@@ -580,6 +612,7 @@ export interface AppConfiguration {
   pejabatPenandatanganNip: string;
   pejabatPenandatanganJabatan: string;
   waContacts: WaContactConfig[];
+  portalAplikasi?: PortalAppLink[];
   defaultPaguByYear?: Record<string, string>;
   versiAplikasi: string;
 }

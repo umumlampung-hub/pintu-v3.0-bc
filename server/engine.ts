@@ -4331,6 +4331,38 @@ export class PintuEngine {
           }
           cfgUpdates.gasWebAppUrl = String(cfgUpdates.gasWebAppUrl).trim();
         }
+        if (cfgUpdates.portalAplikasi !== undefined) {
+          const rawApps = Array.isArray(cfgUpdates.portalAplikasi) ? cfgUpdates.portalAplikasi : [];
+          cfgUpdates.portalAplikasi = rawApps.map((item, idx) => {
+            const nama = String(item?.nama || '').trim();
+            const rawUrl = String(item?.url || '').trim();
+            if (!nama) {
+              throw new Error('Nama aplikasi pada Portal Aplikasi Terkait wajib diisi.');
+            }
+            let validUrl = '';
+            try {
+              const parsed = new URL(rawUrl);
+              if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                validUrl = parsed.toString();
+              }
+            } catch {
+              validUrl = '';
+            }
+            if (!validUrl) {
+              throw new Error(`URL untuk "${nama}" harus diawali https:// atau http://.`);
+            }
+            return {
+              id: String(item?.id || `APP-${Date.now()}-${idx}`).trim(),
+              nama: nama.slice(0, 80),
+              deskripsi: String(item?.deskripsi || '').trim().slice(0, 160),
+              url: validUrl,
+              kategori: item?.kategori || 'Layanan Internal',
+              ikon: item?.ikon || 'auto',
+              tampilUntukTamu: Boolean(item?.tampilUntukTamu),
+              aktif: item?.aktif !== false,
+            };
+          });
+        }
         this.state.snapshot.config = {
           ...this.state.snapshot.config,
           ...cfgUpdates,

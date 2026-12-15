@@ -90,6 +90,7 @@ function buildGasConfigObject_() {
     pejabatPenandatanganNip: cfgObj.pejabatPenandatanganNip || '-',
     pejabatPenandatanganJabatan: cfgObj.pejabatPenandatanganJabatan || 'Kepala Bagian Umum',
     waContacts: cfgObj.waContactsJson ? JSON.parse(cfgObj.waContactsJson) : [],
+    portalAplikasi: cfgObj.portalAplikasiJson ? JSON.parse(cfgObj.portalAplikasiJson) : [],
     defaultPaguByYear: cfgObj.defaultPaguByYearJson ? JSON.parse(cfgObj.defaultPaguByYearJson) : {},
     versiAplikasi: 'PINTU v3.0'
   };

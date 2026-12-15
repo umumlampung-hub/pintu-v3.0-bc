@@ -21,6 +21,7 @@ import { ModalShell, PaginationControls, StatusLabel } from '../components/Commo
 import { ExpiryRadarCard } from '../components/ExpiryRadarCard';
 import { MobileDashboardView } from '../components/MobileDashboardView';
 import { PegawaiInfographicCard } from '../components/PegawaiInfographicCard';
+import { PortalAplikasiCard } from '../components/PortalAplikasiCard';
 import { usePintu } from '../context/PintuContext';
 import type { HunianRumdin } from '../types/pintu';
 import {
@@ -41,8 +42,17 @@ import { buildMorningBriefText, copyTextToClipboard } from '../utils/morningBrie
 import { canAccessMenu, hasRole, isSekelikGuest } from '../utils/rbac';
 
 export const DashboardView: React.FC = () => {
-  const { snapshot, currentUser, notify, setSelectedAgendaDetail, setActiveMenu } = usePintu();
+  const {
+    snapshot,
+    currentUser,
+    notify,
+    performAction,
+    setSelectedAgendaDetail,
+    setActiveMenu,
+    setPengaturanSubmenu,
+  } = usePintu();
   const isSekelik = isSekelikGuest(currentUser);
+  const isAdmin = hasRole(currentUser, 'Admin');
   const today = getTodayWib();
   const { monday, sunday } = getWeekBoundsWib(today);
   const currentMonthPrefix = today.slice(0, 7);
@@ -438,6 +448,28 @@ export const DashboardView: React.FC = () => {
           onPickRoom={() => setActiveMenu('rekam-agenda')}
         />
       )}
+
+      {/* Portal Aplikasi Terkait (Pintasan Web App Kanwil seperti AKSARA, SAKTI, OM-SPAN) */}
+      <PortalAplikasiCard
+        apps={snapshot.config.portalAplikasi || []}
+        isAdmin={isAdmin}
+        isSekelik={isSekelik}
+        onManageLinks={() => {
+          setPengaturanSubmenu('portal-aplikasi');
+          setActiveMenu('pengaturan');
+        }}
+        onReorderApps={
+          isAdmin
+            ? (nextApps) => {
+                performAction('updateConfig', { portalAplikasi: nextApps })
+                  .then(() => notify('success', 'Urutan kartu Portal Aplikasi Terkait diperbarui.'))
+                  .catch((err) =>
+                    notify('error', err instanceof Error ? err.message : 'Gagal memperbarui urutan aplikasi.'),
+                  );
+              }
+            : undefined
+        }
+      />
 
       {/* Main Grid: Agenda Hari Ini + Ketersediaan Pegawai & Plh */}
       <div className={`grid grid-cols-1 gap-6 ${isSekelik ? '' : 'xl:grid-cols-3'}`}>

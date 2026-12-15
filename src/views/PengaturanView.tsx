@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Building2,
   CalendarRange,
   Check,
@@ -11,7 +13,9 @@ import {
   Database,
   Download,
   ExternalLink,
+  GripVertical,
   History,
+  LayoutGrid,
   Monitor,
   Moon,
   Palette,
@@ -36,6 +40,9 @@ import type {
   Kendaraan,
   PengaturanSubmenuId,
   PeralatanElektronik,
+  PortalAppIconKey,
+  PortalAppKategori,
+  PortalAppLink,
   Ruangan,
   RumahDinas,
   ThemeMode,
@@ -50,6 +57,11 @@ import {
   type LastBackupRecord,
 } from '../utils/backup';
 import { downloadCsv, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
+import {
+  PORTAL_APP_ICON_OPTIONS,
+  reorderPortalAppsList,
+  resolvePortalAppIcon,
+} from '../utils/portalApps';
 import { ALL_ROLES, hasRole } from '../utils/rbac';
 import { APP_COLOR_THEMES, deriveSecondaryColor, normalizeHex } from '../utils/theme';
 
@@ -64,6 +76,7 @@ const TABS: Array<{ id: PengaturanSubmenuId; label: string }> = [
   { id: 'kategori-agenda', label: 'Kategori Agenda' },
   { id: 'daftar-ruangan', label: 'Daftar Ruangan' },
   { id: 'wa-organisasi', label: 'WA, Pejabat & Unit' },
+  { id: 'portal-aplikasi', label: 'Portal Aplikasi Terkait' },
   { id: 'backup-data', label: 'Pencadangan Data' },
   { id: 'panduan-setup', label: 'Panduan & Checklist' },
 ];
@@ -184,6 +197,19 @@ export const PengaturanView: React.FC = () => {
   const [newWaJabatan, setNewWaJabatan] = useState('');
   const [newWaNo, setNewWaNo] = useState('');
   const [newWaPeran, setNewWaPeran] = useState<'Pelaksana TURT' | 'Approver'>('Pelaksana TURT');
+
+  // Portal Aplikasi Terkait
+  const [editingPortalApp, setEditingPortalApp] = useState<PortalAppLink | null>(null);
+  const [portalAppNama, setPortalAppNama] = useState('');
+  const [portalAppUrl, setPortalAppUrl] = useState('');
+  const [portalAppKategori, setPortalAppKategori] = useState<PortalAppKategori>('Persuratan & Tata Usaha');
+  const [portalAppIkon, setPortalAppIkon] = useState<PortalAppIconKey>('auto');
+  const [portalAppDeskripsi, setPortalAppDeskripsi] = useState('');
+  const [portalAppAktif, setPortalAppAktif] = useState(true);
+  const [portalAppTamu, setPortalAppTamu] = useState(false);
+  const [portalAppSaving, setPortalAppSaving] = useState(false);
+  const [draggingPortalId, setDraggingPortalId] = useState<string | null>(null);
+  const [dragOverPortalId, setDragOverPortalId] = useState<string | null>(null);
 
   // Checklist pengujian interaktif
   const [checkedTests, setCheckedTests] = useState<Record<number, boolean>>({});
@@ -4018,6 +4044,528 @@ export const PengaturanView: React.FC = () => {
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 8b. Portal Aplikasi Terkait */}
+      {pengaturanSubmenu === 'portal-aplikasi' && (
+        <div className="space-y-6">
+          <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+            <div className="flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557]">
+              <div>
+                <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-white">
+                  <LayoutGrid className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
+                  Portal Aplikasi Terkait (Pintasan Beranda)
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Tautkan web app lain seperti AKSARA, SAKTI, OM-SPAN, atau aplikasi internal Kanwil agar muncul sebagai kartu pintasan di Dashboard/Beranda.
+                </p>
+              </div>
+            </div>
+
+            {!isAdmin ? (
+              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                Hanya akun dengan peran <strong>Admin</strong> yang dapat menambah atau mengubah daftar tautan aplikasi terkait.
+              </div>
+            ) : (
+              <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
+                {/* Form Tambah / Ubah Tautan Aplikasi */}
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const cleanNama = portalAppNama.trim();
+                    const cleanUrl = portalAppUrl.trim();
+                    if (!cleanNama || !cleanUrl) {
+                      notify('error', 'Nama aplikasi dan URL Web App wajib diisi.');
+                      return;
+                    }
+                    let validatedUrl = '';
+                    try {
+                      const parsed = new URL(cleanUrl);
+                      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                        validatedUrl = parsed.toString();
+                      }
+                    } catch {
+                      validatedUrl = '';
+                    }
+                    if (!validatedUrl) {
+                      notify('error', 'URL Web App harus diawali https:// atau http:// yang valid.');
+                      return;
+                    }
+
+                    const currentList = snapshot.config.portalAplikasi || [];
+                    const entry: PortalAppLink = {
+                      id: editingPortalApp ? editingPortalApp.id : `APP-${Date.now()}`,
+                      nama: cleanNama,
+                      url: validatedUrl,
+                      kategori: portalAppKategori,
+                      ikon: portalAppIkon,
+                      deskripsi: portalAppDeskripsi.trim(),
+                      aktif: portalAppAktif,
+                      tampilUntukTamu: portalAppTamu,
+                    };
+                    const nextList = editingPortalApp
+                      ? currentList.map((item) => (item.id === editingPortalApp.id ? entry : item))
+                      : [...currentList, entry];
+
+                    setPortalAppSaving(true);
+                    try {
+                      await performAction('updateConfig', { portalAplikasi: nextList });
+                      notify(
+                        'success',
+                        editingPortalApp
+                          ? `Pintasan "${cleanNama}" berhasil diperbarui.`
+                          : `Pintasan "${cleanNama}" berhasil ditambahkan ke Portal Beranda.`,
+                      );
+                      setEditingPortalApp(null);
+                      setPortalAppNama('');
+                      setPortalAppUrl('');
+                      setPortalAppKategori('Persuratan & Tata Usaha');
+                      setPortalAppIkon('auto');
+                      setPortalAppDeskripsi('');
+                      setPortalAppAktif(true);
+                      setPortalAppTamu(false);
+                    } catch (err) {
+                      notify('error', err instanceof Error ? err.message : 'Gagal menyimpan tautan aplikasi.');
+                    } finally {
+                      setPortalAppSaving(false);
+                    }
+                  }}
+                  className="space-y-3.5 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-4 text-xs lg:col-span-5 dark:border-[#1E3557] dark:bg-[#091830]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-semibold text-slate-900 dark:text-white">
+                      {editingPortalApp ? `Ubah Pintasan: ${editingPortalApp.nama}` : 'Tambah Tautan Aplikasi Baru'}
+                    </h3>
+                  </div>
+
+                  {!editingPortalApp && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        Isi Cepat Template Populer:
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          {
+                            nama: 'Web App AKSARA',
+                            kategori: 'Persuratan & Tata Usaha' as PortalAppKategori,
+                            ikon: 'file-text' as PortalAppIconKey,
+                            deskripsi: 'Aplikasi Kearsipan, Persuratan & Tata Usaha Kanwil DJPb',
+                          },
+                          {
+                            nama: 'OM-SPAN',
+                            kategori: 'Keuangan & Anggaran' as PortalAppKategori,
+                            ikon: 'landmark' as PortalAppIconKey,
+                            deskripsi: 'Online Monitoring Sistem Perbendaharaan dan Anggaran Negara',
+                          },
+                          {
+                            nama: 'SAKTI',
+                            kategori: 'Keuangan & Anggaran' as PortalAppKategori,
+                            ikon: 'bar-chart' as PortalAppIconKey,
+                            deskripsi: 'Sistem Aplikasi Keuangan Tingkat Instansi',
+                          },
+                          {
+                            nama: 'e-Kinerja BKN',
+                            kategori: 'Kepegawaian & Kinerja' as PortalAppKategori,
+                            ikon: 'briefcase' as PortalAppIconKey,
+                            deskripsi: 'Pengelolaan Kinerja & SKP Pegawai ASN',
+                          },
+                        ].map((preset) => (
+                          <button
+                            key={preset.nama}
+                            type="button"
+                            onClick={() => {
+                              setPortalAppNama(preset.nama);
+                              setPortalAppKategori(preset.kategori);
+                              setPortalAppIkon(preset.ikon);
+                              setPortalAppDeskripsi(preset.deskripsi);
+                            }}
+                            className="rounded-md border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-pintu-primary hover:text-pintu-ink dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:border-pintu-accent"
+                          >
+                            + {preset.nama}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="mb-1 block font-medium text-slate-700 dark:text-slate-200">
+                      Nama Aplikasi <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={80}
+                      value={portalAppNama}
+                      onChange={(e) => setPortalAppNama(e.target.value)}
+                      placeholder="Contoh: Web App AKSARA"
+                      className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block font-medium text-slate-700 dark:text-slate-200">
+                      URL Web App <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="url"
+                      required
+                      value={portalAppUrl}
+                      onChange={(e) => setPortalAppUrl(e.target.value)}
+                      placeholder="https://script.google.com/... atau https://..."
+                      className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block font-medium text-slate-700 dark:text-slate-200">
+                      Kategori Layanan
+                    </label>
+                    <select
+                      value={portalAppKategori}
+                      onChange={(e) => setPortalAppKategori(e.target.value as PortalAppKategori)}
+                      className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                    >
+                      <option value="Persuratan & Tata Usaha">Persuratan &amp; Tata Usaha</option>
+                      <option value="Keuangan & Anggaran">Keuangan &amp; Anggaran</option>
+                      <option value="Kepegawaian & Kinerja">Kepegawaian &amp; Kinerja</option>
+                      <option value="Layanan Internal">Layanan Internal</option>
+                      <option value="Aplikasi Lainnya">Aplikasi Lainnya</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block font-medium text-slate-700 dark:text-slate-200">
+                      Ikon Kartu Pintasan
+                    </label>
+                    <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-4">
+                      {PORTAL_APP_ICON_OPTIONS.map((opt) => {
+                        const OptIcon = opt.icon;
+                        const active = portalAppIkon === opt.key;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => setPortalAppIkon(opt.key)}
+                            title={opt.label}
+                            className={`flex flex-col items-center justify-center gap-1 rounded-lg border px-1.5 py-2 text-[10px] font-medium transition ${
+                              active
+                                ? 'border-pintu-primary bg-white text-pintu-ink dark:border-pintu-accent dark:bg-[#0C1E3A] dark:text-pintu-accent'
+                                : 'border-[#E5EAF1] bg-white/70 text-slate-600 hover:border-slate-300 dark:border-[#1E3557] dark:bg-[#0C1E3A]/60 dark:text-slate-300 dark:hover:border-slate-600'
+                            }`}
+                          >
+                            <OptIcon className="h-3.5 w-3.5 shrink-0" />
+                            <span className="max-w-full truncate">{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block font-medium text-slate-700 dark:text-slate-200">
+                      Deskripsi Singkat (Opsional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={160}
+                      value={portalAppDeskripsi}
+                      onChange={(e) => setPortalAppDeskripsi(e.target.value)}
+                      placeholder="Contoh: Sistem persuratan, disposisi, dan arsip digital Kanwil"
+                      className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                    />
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={portalAppAktif}
+                        onChange={(e) => setPortalAppAktif(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 text-pintu-primary"
+                      />
+                      Aktif dan tampilkan di kartu Portal Dashboard
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={portalAppTamu}
+                        onChange={(e) => setPortalAppTamu(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 text-pintu-primary"
+                      />
+                      Juga tampilkan pada Mode Tamu (Sekelik)
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap justify-end gap-2 pt-2">
+                    {editingPortalApp && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingPortalApp(null);
+                          setPortalAppNama('');
+                          setPortalAppUrl('');
+                          setPortalAppKategori('Persuratan & Tata Usaha');
+                          setPortalAppIkon('auto');
+                          setPortalAppDeskripsi('');
+                          setPortalAppAktif(true);
+                          setPortalAppTamu(false);
+                        }}
+                        className="min-h-[36px] rounded-lg border border-[#E5EAF1] px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        Batal
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={portalAppSaving}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-pintu-primary px-4 py-1.5 font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50"
+                    >
+                      {editingPortalApp ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5 text-pintu-accent" />}
+                      {portalAppSaving ? 'Menyimpan...' : editingPortalApp ? 'Simpan Perubahan' : 'Tambahkan Aplikasi'}
+                    </button>
+                  </div>
+                </form>
+
+                {/* Daftar Aplikasi Terkait */}
+                <div className="space-y-3 lg:col-span-7">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
+                      Daftar Tautan Terdaftar ({(snapshot.config.portalAplikasi || []).length})
+                    </h3>
+                    {(snapshot.config.portalAplikasi || []).length > 1 && (
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Seret kartu atau gunakan tombol panah untuk mengatur urutan
+                      </span>
+                    )}
+                  </div>
+
+                  {(snapshot.config.portalAplikasi || []).length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-[#E5EAF1] bg-[#F8FAFC] p-8 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-400">
+                      Belum ada aplikasi terkait yang ditambahkan. Pilih template cepat di sebelah kiri (mis. Web App AKSARA) lalu tempelkan URL aplikasinya.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {(snapshot.config.portalAplikasi || []).map((app, index, arr) => {
+                        const AppIcon = resolvePortalAppIcon(app.ikon, app.kategori);
+                        const isDragging = draggingPortalId === app.id;
+                        const isDragTarget =
+                          dragOverPortalId === app.id &&
+                          draggingPortalId &&
+                          draggingPortalId !== app.id;
+                        const saveReordered = (nextList: PortalAppLink[]) => {
+                          performAction('updateConfig', { portalAplikasi: nextList })
+                            .then(() =>
+                              notify('success', 'Urutan kartu Portal Aplikasi Terkait diperbarui.'),
+                            )
+                            .catch((err) =>
+                              notify(
+                                'error',
+                                err instanceof Error ? err.message : 'Gagal memperbarui urutan aplikasi.',
+                              ),
+                            );
+                        };
+                        return (
+                          <div
+                            key={app.id}
+                            draggable={arr.length > 1}
+                            onDragStart={(e) => {
+                              setDraggingPortalId(app.id);
+                              e.dataTransfer.effectAllowed = 'move';
+                              e.dataTransfer.setData('text/plain', app.id);
+                            }}
+                            onDragOver={(e) => {
+                              if (arr.length <= 1) return;
+                              e.preventDefault();
+                              e.dataTransfer.dropEffect = 'move';
+                              if (dragOverPortalId !== app.id) setDragOverPortalId(app.id);
+                            }}
+                            onDragLeave={() => {
+                              if (dragOverPortalId === app.id) setDragOverPortalId(null);
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              if (draggingPortalId && draggingPortalId !== app.id) {
+                                saveReordered(
+                                  reorderPortalAppsList(arr, draggingPortalId, app.id),
+                                );
+                              }
+                              setDraggingPortalId(null);
+                              setDragOverPortalId(null);
+                            }}
+                            onDragEnd={() => {
+                              setDraggingPortalId(null);
+                              setDragOverPortalId(null);
+                            }}
+                            className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition sm:flex-row sm:items-center ${
+                              isDragging
+                                ? 'border-pintu-primary bg-[#F8FAFC] opacity-45 dark:border-pintu-accent dark:bg-[#091830]'
+                                : isDragTarget
+                                  ? 'border-dashed border-pintu-primary bg-[#F4F8FC] dark:border-pintu-accent dark:bg-[#102648]'
+                                  : 'border-[#E5EAF1] bg-[#F8FAFC] dark:border-[#1E3557] dark:bg-[#091830]'
+                            }`}
+                          >
+                            <div className="flex min-w-0 flex-1 items-start gap-2.5 text-xs">
+                              {arr.length > 1 && (
+                                <span
+                                  title="Seret untuk mengurutkan"
+                                  className="mt-2 hidden shrink-0 cursor-grab text-slate-400 active:cursor-grabbing sm:inline-flex"
+                                >
+                                  <GripVertical className="h-4 w-4" />
+                                </span>
+                              )}
+                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-pintu-primary/8 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent-dark">
+                                <AppIcon className="h-4 w-4" />
+                              </div>
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-semibold text-slate-900 dark:text-white">
+                                    {app.nama}
+                                  </span>
+                                  <span
+                                    className={`text-[11px] font-semibold ${
+                                      app.aktif !== false
+                                        ? 'text-emerald-700 dark:text-emerald-300'
+                                        : 'text-slate-500 dark:text-slate-400'
+                                    }`}
+                                  >
+                                    · {app.aktif !== false ? 'Aktif' : 'Nonaktif'}
+                                  </span>
+                                  {app.tampilUntukTamu && (
+                                    <span className="text-[11px] text-sky-700 dark:text-sky-300">
+                                      · Publik (Sekelik)
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                  {app.kategori}
+                                </p>
+                                {app.deskripsi && (
+                                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                                    {app.deskripsi}
+                                  </p>
+                                )}
+                                <p className="truncate font-mono text-[11px] text-pintu-ink dark:text-pintu-accent-dark">
+                                  {app.url}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                              {arr.length > 1 && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={index === 0}
+                                    onClick={() =>
+                                      saveReordered(
+                                        reorderPortalAppsList(arr, app.id, arr[index - 1].id),
+                                      )
+                                    }
+                                    title="Geser ke atas"
+                                    aria-label={`Geser ${app.nama} ke atas`}
+                                    className="inline-flex min-h-[32px] items-center justify-center rounded-lg border border-[#E5EAF1] bg-white px-2 py-1 text-slate-600 transition hover:bg-slate-50 disabled:opacity-35 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-300"
+                                  >
+                                    <ArrowUp className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={index === arr.length - 1}
+                                    onClick={() =>
+                                      saveReordered(
+                                        reorderPortalAppsList(arr, app.id, arr[index + 1].id),
+                                      )
+                                    }
+                                    title="Geser ke bawah"
+                                    aria-label={`Geser ${app.nama} ke bawah`}
+                                    className="inline-flex min-h-[32px] items-center justify-center rounded-lg border border-[#E5EAF1] bg-white px-2 py-1 text-slate-600 transition hover:bg-slate-50 disabled:opacity-35 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-300"
+                                  >
+                                    <ArrowDown className="h-3.5 w-3.5" />
+                                  </button>
+                                </>
+                              )}
+                              <a
+                                href={app.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-[#102648]"
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                                Buka
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextList = arr.map((item) =>
+                                    item.id === app.id ? { ...item, aktif: item.aktif === false } : item,
+                                  );
+                                  performAction('updateConfig', { portalAplikasi: nextList })
+                                    .then(() =>
+                                      notify(
+                                        'success',
+                                        `Pintasan "${app.nama}" ${app.aktif === false ? 'diaktifkan' : 'dinonaktifkan'}.`,
+                                      ),
+                                    )
+                                    .catch((err) =>
+                                      notify('error', err instanceof Error ? err.message : 'Gagal mengubah status tautan.'),
+                                    );
+                                }}
+                                className="min-h-[32px] rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-[#102648]"
+                              >
+                                {app.aktif !== false ? 'Nonaktifkan' : 'Aktifkan'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingPortalApp(app);
+                                  setPortalAppNama(app.nama);
+                                  setPortalAppUrl(app.url);
+                                  setPortalAppKategori(app.kategori);
+                                  setPortalAppIkon(app.ikon || 'auto');
+                                  setPortalAppDeskripsi(app.deskripsi || '');
+                                  setPortalAppAktif(app.aktif !== false);
+                                  setPortalAppTamu(Boolean(app.tampilUntukTamu));
+                                }}
+                                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-ink transition hover:bg-slate-100 dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-slate-800"
+                              >
+                                <Pencil className="h-3 w-3" />
+                                Ubah
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextList = arr.filter((item) => item.id !== app.id);
+                                  performAction('updateConfig', { portalAplikasi: nextList })
+                                    .then(() => {
+                                      if (editingPortalApp?.id === app.id) {
+                                        setEditingPortalApp(null);
+                                        setPortalAppNama('');
+                                        setPortalAppUrl('');
+                                        setPortalAppIkon('auto');
+                                        setPortalAppDeskripsi('');
+                                      }
+                                      notify('success', `Pintasan "${app.nama}" dihapus.`);
+                                    })
+                                    .catch((err) =>
+                                      notify('error', err instanceof Error ? err.message : 'Gagal menghapus tautan.'),
+                                    );
+                                }}
+                                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-700"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                Hapus
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

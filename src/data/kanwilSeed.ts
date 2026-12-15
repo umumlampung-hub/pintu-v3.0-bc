@@ -21,6 +21,7 @@ export function createKanwilSeedData(): PintuDatabaseSnapshot {
       pejabatPenandatanganNip: '-',
       pejabatPenandatanganJabatan: 'Kepala Bagian Umum',
       waContacts: [],
+      portalAplikasi: [],
       defaultPaguByYear: {},
       versiAplikasi: 'PINTU v3.0',
     },

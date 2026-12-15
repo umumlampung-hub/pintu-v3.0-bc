@@ -7,6 +7,9 @@ import type {
   MenuId,
   PengaturanSubmenuId,
   PintuDatabaseSnapshot,
+  PortalAppIconKey,
+  PortalAppKategori,
+  PortalAppLink,
   SipLaptopRecord,
   SipLaptopStatus,
   ThemeMode,
@@ -217,6 +220,62 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     return formatted === '--:--' ? '' : formatted;
   };
 
+  const validPortalCategories: PortalAppKategori[] = [
+    'Persuratan & Tata Usaha',
+    'Keuangan & Anggaran',
+    'Kepegawaian & Kinerja',
+    'Layanan Internal',
+    'Aplikasi Lainnya',
+  ];
+
+  const sanitizePortalApps = (list: unknown): PortalAppLink[] => {
+    if (!Array.isArray(list)) return [];
+    const result: PortalAppLink[] = [];
+    for (const rawItem of list) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const item = rawItem as Partial<PortalAppLink>;
+      const nama = String(item.nama || '').trim();
+      const rawUrl = String(item.url || '').trim();
+      if (!nama || !rawUrl) continue;
+      let safeUrl = '';
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          safeUrl = parsed.toString();
+        }
+      } catch {
+        safeUrl = '';
+      }
+      if (!safeUrl) continue;
+      const katRaw = String(item.kategori || '').trim() as PortalAppKategori;
+      const validIcons: PortalAppIconKey[] = [
+        'auto',
+        'file-text',
+        'landmark',
+        'users',
+        'layers',
+        'globe',
+        'book-open',
+        'shield-check',
+        'briefcase',
+        'wrench',
+        'bar-chart',
+      ];
+      const iconRaw = String(item.ikon || 'auto').trim() as PortalAppIconKey;
+      result.push({
+        id: String(item.id || `APP-${result.length + 1}`).trim(),
+        nama,
+        deskripsi: String(item.deskripsi || '').trim(),
+        url: safeUrl,
+        kategori: validPortalCategories.includes(katRaw) ? katRaw : 'Layanan Internal',
+        ikon: validIcons.includes(iconRaw) ? iconRaw : 'auto',
+        tampilUntukTamu: Boolean(item.tampilUntukTamu),
+        aktif: item.aktif !== false,
+      });
+    }
+    return result;
+  };
+
   return {
     ...seed,
     ...data,
@@ -224,6 +283,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
       ...seed.config,
       ...rawConfig,
       waContacts: Array.isArray(rawConfig.waContacts) ? rawConfig.waContacts : [],
+      portalAplikasi: sanitizePortalApps(rawConfig.portalAplikasi),
       defaultPaguByYear:
         rawConfig.defaultPaguByYear && typeof rawConfig.defaultPaguByYear === 'object'
           ? rawConfig.defaultPaguByYear
@@ -278,6 +338,12 @@ function sanitizeSnapshotForSekelik(snap: PintuDatabaseSnapshot): PintuDatabaseS
   const maxDate = addDaysIso(today, 7);
   return {
     ...snap,
+    config: {
+      ...snap.config,
+      portalAplikasi: Array.isArray(snap.config?.portalAplikasi)
+        ? snap.config.portalAplikasi.filter((app) => app.aktif !== false && Boolean(app.tampilUntukTamu))
+        : [],
+    },
     ruangan: [],
     kendaraan: [],
     peralatan: [],

@@ -33,6 +33,7 @@ import { buildMorningBriefText, copyTextToClipboard } from '../utils/morningBrie
 import { canAccessMenu, hasRole, isSekelikGuest } from '../utils/rbac';
 import { ExpiryRadarCard } from './ExpiryRadarCard';
 import { PegawaiInfographicCard } from './PegawaiInfographicCard';
+import { PortalAplikasiCard } from './PortalAplikasiCard';
 import { UserAvatar } from './UserAvatar';
 
 interface MobileDashboardViewProps {
@@ -49,12 +50,15 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
     currentUser,
     token,
     notify,
+    performAction,
     setActiveMenu,
+    setPengaturanSubmenu,
     setSelectedAgendaDetail,
     setAuthModalMode,
   } = usePintu();
 
   const isSekelik = isSekelikGuest(currentUser);
+  const isAdmin = hasRole(currentUser, 'Admin');
   const canViewExpiryRadar = hasRole(currentUser, 'Admin', 'Pelaksana TURT');
   const canGenerateBrief = hasRole(
     currentUser,
@@ -836,6 +840,28 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
           )}
         </div>
       </section>
+
+      <PortalAplikasiCard
+        compact
+        apps={snapshot.config.portalAplikasi || []}
+        isAdmin={isAdmin}
+        isSekelik={isSekelik}
+        onManageLinks={() => {
+          setPengaturanSubmenu('portal-aplikasi');
+          setActiveMenu('pengaturan');
+        }}
+        onReorderApps={
+          isAdmin
+            ? (nextApps) => {
+                performAction('updateConfig', { portalAplikasi: nextApps })
+                  .then(() => notify('success', 'Urutan kartu Portal Aplikasi Terkait diperbarui.'))
+                  .catch((err) =>
+                    notify('error', err instanceof Error ? err.message : 'Gagal memperbarui urutan aplikasi.'),
+                  );
+              }
+            : undefined
+        }
+      />
 
       {!isSekelik && (
         <>

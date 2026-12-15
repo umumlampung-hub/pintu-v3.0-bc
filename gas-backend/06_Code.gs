@@ -2271,6 +2271,35 @@ function doPost(e) {
             newCfgBatch.push({ key: 'waContactsJson', value: waJson });
           }
         }
+        if (payload.portalAplikasi !== undefined) {
+          var rawAppsGas = Array.isArray(payload.portalAplikasi) ? payload.portalAplikasi : [];
+          var cleanAppsGas = rawAppsGas.map(function (item, idx) {
+            var appNama = String((item && item.nama) || '').trim();
+            var appUrl = String((item && item.url) || '').trim();
+            if (!appNama) throw new Error('Nama aplikasi pada Portal Aplikasi Terkait wajib diisi.');
+            if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(appUrl)) {
+              throw new Error('URL untuk "' + appNama + '" harus diawali https:// atau http://.');
+            }
+            return {
+              id: String((item && item.id) || ('APP-' + Date.now() + '-' + idx)).trim(),
+              nama: appNama.slice(0, 80),
+              deskripsi: String((item && item.deskripsi) || '').trim().slice(0, 160),
+              url: appUrl,
+              kategori: String((item && item.kategori) || 'Layanan Internal').trim(),
+              ikon: String((item && item.ikon) || 'auto').trim(),
+              tampilUntukTamu: Boolean(item && item.tampilUntukTamu),
+              aktif: item ? item.aktif !== false : true
+            };
+          });
+          var portalJson = JSON.stringify(cleanAppsGas);
+          if ('portalAplikasiJson' in existingCfgValMap) {
+            if (existingCfgValMap.portalAplikasiJson !== portalJson) {
+              updateRecordById_('DB_CORE', 'Config', 'key', 'portalAplikasiJson', { value: portalJson });
+            }
+          } else {
+            newCfgBatch.push({ key: 'portalAplikasiJson', value: portalJson });
+          }
+        }
         if (newCfgBatch.length > 0) {
           appendRecordsBatch_('DB_CORE', 'Config', newCfgBatch);
         }

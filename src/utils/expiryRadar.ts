@@ -3,11 +3,18 @@ import { addDaysIso, formatTanggalIndo } from './formatters';
 import { canAccessMenu, hasRole, isSekelikGuest } from './rbac';
 
 export type ExpiryCategory = 'SIP Laptop' | 'Rumah Dinas' | 'Kendaraan' | 'Plh/Plt';
+export type ExpiryDocumentType =
+  | 'SIP Laptop'
+  | 'SIP Rumah Dinas'
+  | 'Pajak / KIR Kendaraan'
+  | 'Servis Kendaraan'
+  | 'Surat Plh/Plt';
 export type ExpiryUrgency = 'lewat' | 'segera' | 'mendekati';
 
 export interface ExpiryAlertItem {
   id: string;
   category: ExpiryCategory;
+  documentType: ExpiryDocumentType;
   title: string;
   subtitle: string;
   deadlineLabel: string;
@@ -69,6 +76,7 @@ export function computeExpiryAlerts(
     alerts.push({
       id: `sip-laptop-${sip.sipId}`,
       category: 'SIP Laptop',
+      documentType: 'SIP Laptop',
       title: `${sip.namaLaptop}${sip.nomorSip ? ` · ${sip.nomorSip}` : ''}`,
       subtitle: `Pemegang: ${sip.namaPeminjam}`,
       deadlineLabel: `Batas ${formatTanggalIndo(sip.tanggalBerakhir)}`,
@@ -91,6 +99,7 @@ export function computeExpiryAlerts(
     alerts.push({
       id: `rumdin-${h.hunianId}`,
       category: 'Rumah Dinas',
+      documentType: 'SIP Rumah Dinas',
       title: `${h.namaRumah}${h.nomorSip ? ` · ${h.nomorSip}` : ''}`,
       subtitle: `Penghuni: ${h.namaPenghuni}`,
       deadlineLabel: `Berlaku s.d. ${formatTanggalIndo(expiryDate)}`,
@@ -112,6 +121,7 @@ export function computeExpiryAlerts(
     alerts.push({
       id: `plh-${plh.plhId}`,
       category: 'Plh/Plt',
+      documentType: 'Surat Plh/Plt',
       title: `${plh.jenis} ${plh.jabatanDefinitif}`,
       subtitle: `${plh.namaPejabatPlh} (menggantikan ${plh.namaPejabatDefinitif})`,
       deadlineLabel: `Selesai ${formatTanggalIndo(plh.tanggalSelesai)}`,
@@ -154,6 +164,7 @@ export function computeExpiryAlerts(
           alerts.push({
             id: `veh-servis-${veh.kendaraanId}`,
             category: 'Kendaraan',
+            documentType: 'Servis Kendaraan',
             title: `${veh.merkJenis} (${veh.nopol})`,
             subtitle: `Servis berkala · Odometer ${currentKm.toLocaleString('id-ID')} km`,
             deadlineLabel: `Target ${targetKm.toLocaleString('id-ID')} km`,
@@ -176,6 +187,7 @@ export function computeExpiryAlerts(
         alerts.push({
           id: `veh-pajak-${veh.kendaraanId}`,
           category: 'Kendaraan',
+          documentType: 'Pajak / KIR Kendaraan',
           title: `${veh.merkJenis} (${veh.nopol})`,
           subtitle: `Perpanjangan Pajak / KIR (terakhir ${formatTanggalIndo(latestTax.tanggal)})`,
           deadlineLabel: `Jatuh tempo ${formatTanggalIndo(nextDue)}`,

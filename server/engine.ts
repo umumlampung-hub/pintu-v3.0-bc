@@ -4358,6 +4358,7 @@ export class PintuEngine {
               url: validUrl,
               kategori: item?.kategori || 'Layanan Internal',
               ikon: item?.ikon || 'auto',
+              warna: item?.warna || 'auto',
               tampilUntukTamu: Boolean(item?.tampilUntukTamu),
               aktif: item?.aktif !== false,
             };

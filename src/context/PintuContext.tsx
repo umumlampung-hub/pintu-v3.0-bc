@@ -7,6 +7,7 @@ import type {
   MenuId,
   PengaturanSubmenuId,
   PintuDatabaseSnapshot,
+  PortalAppColorKey,
   PortalAppIconKey,
   PortalAppKategori,
   PortalAppLink,
@@ -261,7 +262,18 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
         'wrench',
         'bar-chart',
       ];
+      const validColors: PortalAppColorKey[] = [
+        'auto',
+        'blue',
+        'emerald',
+        'amber',
+        'indigo',
+        'teal',
+        'rose',
+        'slate',
+      ];
       const iconRaw = String(item.ikon || 'auto').trim() as PortalAppIconKey;
+      const colorRaw = String(item.warna || 'auto').trim() as PortalAppColorKey;
       result.push({
         id: String(item.id || `APP-${result.length + 1}`).trim(),
         nama,
@@ -269,6 +281,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
         url: safeUrl,
         kategori: validPortalCategories.includes(katRaw) ? katRaw : 'Layanan Internal',
         ikon: validIcons.includes(iconRaw) ? iconRaw : 'auto',
+        warna: validColors.includes(colorRaw) ? colorRaw : 'auto',
         tampilUntukTamu: Boolean(item.tampilUntukTamu),
         aktif: item.aktif !== false,
       });

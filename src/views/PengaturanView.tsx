@@ -40,6 +40,7 @@ import type {
   Kendaraan,
   PengaturanSubmenuId,
   PeralatanElektronik,
+  PortalAppColorKey,
   PortalAppIconKey,
   PortalAppKategori,
   PortalAppLink,
@@ -58,9 +59,11 @@ import {
 } from '../utils/backup';
 import { downloadCsv, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
 import {
+  PORTAL_APP_COLOR_OPTIONS,
   PORTAL_APP_ICON_OPTIONS,
   reorderPortalAppsList,
   resolvePortalAppIcon,
+  resolvePortalAppTheme,
 } from '../utils/portalApps';
 import { ALL_ROLES, hasRole } from '../utils/rbac';
 import { APP_COLOR_THEMES, deriveSecondaryColor, normalizeHex } from '../utils/theme';
@@ -204,6 +207,7 @@ export const PengaturanView: React.FC = () => {
   const [portalAppUrl, setPortalAppUrl] = useState('');
   const [portalAppKategori, setPortalAppKategori] = useState<PortalAppKategori>('Persuratan & Tata Usaha');
   const [portalAppIkon, setPortalAppIkon] = useState<PortalAppIconKey>('auto');
+  const [portalAppWarna, setPortalAppWarna] = useState<PortalAppColorKey>('auto');
   const [portalAppDeskripsi, setPortalAppDeskripsi] = useState('');
   const [portalAppAktif, setPortalAppAktif] = useState(true);
   const [portalAppTamu, setPortalAppTamu] = useState(false);
@@ -4101,6 +4105,7 @@ export const PengaturanView: React.FC = () => {
                       url: validatedUrl,
                       kategori: portalAppKategori,
                       ikon: portalAppIkon,
+                      warna: portalAppWarna,
                       deskripsi: portalAppDeskripsi.trim(),
                       aktif: portalAppAktif,
                       tampilUntukTamu: portalAppTamu,
@@ -4123,6 +4128,7 @@ export const PengaturanView: React.FC = () => {
                       setPortalAppUrl('');
                       setPortalAppKategori('Persuratan & Tata Usaha');
                       setPortalAppIkon('auto');
+                      setPortalAppWarna('auto');
                       setPortalAppDeskripsi('');
                       setPortalAppAktif(true);
                       setPortalAppTamu(false);
@@ -4179,6 +4185,7 @@ export const PengaturanView: React.FC = () => {
                               setPortalAppNama(preset.nama);
                               setPortalAppKategori(preset.kategori);
                               setPortalAppIkon(preset.ikon);
+                              setPortalAppWarna('auto');
                               setPortalAppDeskripsi(preset.deskripsi);
                             }}
                             className="rounded-md border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-pintu-primary hover:text-pintu-ink dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:border-pintu-accent"
@@ -4265,6 +4272,52 @@ export const PengaturanView: React.FC = () => {
                   </div>
 
                   <div>
+                    <label className="mb-1.5 block font-medium text-slate-700 dark:text-slate-200">
+                      Warna Background Kartu
+                    </label>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {PORTAL_APP_COLOR_OPTIONS.map((opt) => {
+                        const active = portalAppWarna === opt.key;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => setPortalAppWarna(opt.key)}
+                            title={opt.label}
+                            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${
+                              active
+                                ? 'border-pintu-primary bg-white text-pintu-ink shadow-xs dark:border-pintu-accent dark:bg-[#0C1E3A] dark:text-pintu-accent'
+                                : 'border-[#E5EAF1] bg-white/70 text-slate-600 hover:border-slate-300 dark:border-[#1E3557] dark:bg-[#0C1E3A]/60 dark:text-slate-300 dark:hover:border-slate-600'
+                            }`}
+                          >
+                            <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${opt.swatchClass}`} />
+                            <span className="truncate">{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {(() => {
+                      const PreviewIcon = resolvePortalAppIcon(portalAppIkon, portalAppKategori);
+                      const previewTheme = resolvePortalAppTheme(portalAppWarna, portalAppKategori);
+                      return (
+                        <div className={`mt-2.5 flex items-center gap-2.5 rounded-xl border p-2.5 transition ${previewTheme.cardClass}`}>
+                          <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${previewTheme.iconBoxClass}`}>
+                            <PreviewIcon className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-semibold text-slate-900 dark:text-white">
+                              {portalAppNama.trim() || 'Pratinjau Kartu Aplikasi'}
+                            </p>
+                            <p className={`truncate text-[10px] font-medium ${previewTheme.metaTextClass}`}>
+                              {portalAppKategori}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  <div>
                     <label className="mb-1 block font-medium text-slate-700 dark:text-slate-200">
                       Deskripsi Singkat (Opsional)
                     </label>
@@ -4309,6 +4362,7 @@ export const PengaturanView: React.FC = () => {
                           setPortalAppUrl('');
                           setPortalAppKategori('Persuratan & Tata Usaha');
                           setPortalAppIkon('auto');
+                          setPortalAppWarna('auto');
                           setPortalAppDeskripsi('');
                           setPortalAppAktif(true);
                           setPortalAppTamu(false);
@@ -4350,6 +4404,7 @@ export const PengaturanView: React.FC = () => {
                     <div className="space-y-2.5">
                       {(snapshot.config.portalAplikasi || []).map((app, index, arr) => {
                         const AppIcon = resolvePortalAppIcon(app.ikon, app.kategori);
+                        const appTheme = resolvePortalAppTheme(app.warna, app.kategori);
                         const isDragging = draggingPortalId === app.id;
                         const isDragTarget =
                           dragOverPortalId === app.id &&
@@ -4404,7 +4459,7 @@ export const PengaturanView: React.FC = () => {
                                 ? 'border-pintu-primary bg-[#F8FAFC] opacity-45 dark:border-pintu-accent dark:bg-[#091830]'
                                 : isDragTarget
                                   ? 'border-dashed border-pintu-primary bg-[#F4F8FC] dark:border-pintu-accent dark:bg-[#102648]'
-                                  : 'border-[#E5EAF1] bg-[#F8FAFC] dark:border-[#1E3557] dark:bg-[#091830]'
+                                  : appTheme.cardClass
                             }`}
                           >
                             <div className="flex min-w-0 flex-1 items-start gap-2.5 text-xs">
@@ -4416,7 +4471,7 @@ export const PengaturanView: React.FC = () => {
                                   <GripVertical className="h-4 w-4" />
                                 </span>
                               )}
-                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-pintu-primary/8 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent-dark">
+                              <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${appTheme.iconBoxClass}`}>
                                 <AppIcon className="h-4 w-4" />
                               </div>
                               <div className="min-w-0 flex-1 space-y-1">
@@ -4524,11 +4579,12 @@ export const PengaturanView: React.FC = () => {
                                   setPortalAppUrl(app.url);
                                   setPortalAppKategori(app.kategori);
                                   setPortalAppIkon(app.ikon || 'auto');
+                                  setPortalAppWarna(app.warna || 'auto');
                                   setPortalAppDeskripsi(app.deskripsi || '');
                                   setPortalAppAktif(app.aktif !== false);
                                   setPortalAppTamu(Boolean(app.tampilUntukTamu));
                                 }}
-                                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-ink transition hover:bg-slate-100 dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-slate-800"
+                                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-pintu-primary bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-pintu-ink transition hover:bg-white dark:border-pintu-accent dark:bg-[#0C1E3A]/80 dark:text-pintu-accent-dark dark:hover:bg-slate-800"
                               >
                                 <Pencil className="h-3 w-3" />
                                 Ubah
@@ -4544,6 +4600,7 @@ export const PengaturanView: React.FC = () => {
                                         setPortalAppNama('');
                                         setPortalAppUrl('');
                                         setPortalAppIkon('auto');
+                                        setPortalAppWarna('auto');
                                         setPortalAppDeskripsi('');
                                       }
                                       notify('success', `Pintasan "${app.nama}" dihapus.`);

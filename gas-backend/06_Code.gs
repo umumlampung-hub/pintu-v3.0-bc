@@ -2287,6 +2287,7 @@ function doPost(e) {
               url: appUrl,
               kategori: String((item && item.kategori) || 'Layanan Internal').trim(),
               ikon: String((item && item.ikon) || 'auto').trim(),
+              warna: String((item && item.warna) || 'auto').trim(),
               tampilUntukTamu: Boolean(item && item.tampilUntukTamu),
               aktif: item ? item.aktif !== false : true
             };

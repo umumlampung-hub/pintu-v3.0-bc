@@ -582,6 +582,16 @@ export type PortalAppIconKey =
   | 'wrench'
   | 'bar-chart';
 
+export type PortalAppColorKey =
+  | 'auto'
+  | 'blue'
+  | 'emerald'
+  | 'amber'
+  | 'indigo'
+  | 'teal'
+  | 'rose'
+  | 'slate';
+
 export interface PortalAppLink {
   id: string;
   nama: string;
@@ -589,6 +599,7 @@ export interface PortalAppLink {
   url: string;
   kategori: PortalAppKategori;
   ikon?: PortalAppIconKey;
+  warna?: PortalAppColorKey;
   tampilUntukTamu?: boolean;
   aktif: boolean;
 }

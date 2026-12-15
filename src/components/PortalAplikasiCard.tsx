@@ -9,7 +9,11 @@ import {
   X,
 } from 'lucide-react';
 import type { PortalAppLink } from '../types/pintu';
-import { reorderPortalAppsList, resolvePortalAppIcon } from '../utils/portalApps';
+import {
+  reorderPortalAppsList,
+  resolvePortalAppIcon,
+  resolvePortalAppTheme,
+} from '../utils/portalApps';
 
 interface PortalAplikasiCardProps {
   apps: PortalAppLink[];
@@ -165,6 +169,7 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
         >
           {filteredApps.map((app) => {
             const Icon = resolvePortalAppIcon(app.ikon, app.kategori);
+            const theme = resolvePortalAppTheme(app.warna, app.kategori);
             const hostLabel = getHostnameLabel(app.url);
             const isDragging = draggingId === app.id;
             const isDragTarget = dragOverId === app.id && draggingId && draggingId !== app.id;
@@ -196,12 +201,12 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
                   setDraggingId(null);
                   setDragOverId(null);
                 }}
-                className={`group relative rounded-xl border transition ${
+                className={`group relative rounded-xl border transition duration-150 motion-safe:hover:-translate-y-0.5 ${
                   isDragging
                     ? 'border-pintu-primary opacity-45 dark:border-pintu-accent'
                     : isDragTarget
                       ? 'border-dashed border-pintu-primary bg-[#F4F8FC] dark:border-pintu-accent dark:bg-[#102648]'
-                      : 'border-[#E5EAF1] bg-[#F8FAFC] hover:border-pintu-primary hover:bg-white dark:border-[#1E3557] dark:bg-[#091830] dark:hover:border-pintu-accent dark:hover:bg-[#102648]/60'
+                      : theme.cardClass
                 }`}
               >
                 <a
@@ -209,25 +214,29 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
                   target="_blank"
                   rel="noopener noreferrer"
                   draggable={false}
-                  className="flex min-h-[76px] items-start justify-between gap-3 p-3.5"
+                  className="flex min-h-[82px] items-start justify-between gap-3 p-3.5"
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-3">
                     {canDragReorder && (
                       <span
                         title="Seret kartu untuk mengubah urutan"
-                        className="mt-2 hidden shrink-0 cursor-grab text-slate-300 transition group-hover:text-slate-500 active:cursor-grabbing sm:inline-flex dark:text-slate-600 dark:group-hover:text-slate-300"
+                        className="mt-2 hidden shrink-0 cursor-grab text-slate-400/70 transition group-hover:text-slate-600 active:cursor-grabbing sm:inline-flex dark:text-slate-500 dark:group-hover:text-slate-200"
                       >
                         <GripVertical className="h-4 w-4" />
                       </span>
                     )}
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-pintu-primary/8 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent-dark">
+                    <div
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-transform duration-150 motion-safe:group-hover:scale-105 ${theme.iconBoxClass}`}
+                    >
                       <Icon className="h-4 w-4" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-slate-900 group-hover:text-pintu-ink dark:text-white dark:group-hover:text-pintu-accent">
+                      <p
+                        className={`truncate text-sm font-semibold text-slate-900 transition-colors dark:text-white ${theme.titleHoverClass}`}
+                      >
                         {app.nama}
                       </p>
-                      <p className="mt-0.5 truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      <p className={`mt-0.5 truncate text-[11px] font-medium ${theme.metaTextClass}`}>
                         {app.kategori} · {hostLabel}
                       </p>
                       {app.deskripsi && (
@@ -237,7 +246,9 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
                       )}
                     </div>
                   </div>
-                  <ExternalLink className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-pintu-ink dark:text-slate-500 dark:group-hover:text-pintu-accent" />
+                  <ExternalLink
+                    className={`mt-0.5 h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${theme.externalIconClass}`}
+                  />
                 </a>
               </div>
             );

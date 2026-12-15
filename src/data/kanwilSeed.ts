@@ -117,6 +117,7 @@ export function createKanwilSeedData(): PintuDatabaseSnapshot {
     dataPegawai: [],
     rumahDinas: [],
     hunianRumdin: [],
+    helpdeskSarpras: [],
     auditLogs: [],
     authLogs: [],
     notifications: [],

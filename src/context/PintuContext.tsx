@@ -3,6 +3,7 @@ import { createKanwilSeedData } from '../data/kanwilSeed';
 import { callPintuApi } from '../services/pintuApi';
 import type {
   AgendaItem,
+  HelpdeskSarprasTicket,
   MenuId,
   PengaturanSubmenuId,
   PintuDatabaseSnapshot,
@@ -260,6 +261,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     dataPegawai: arr(data.dataPegawai),
     rumahDinas: arr(data.rumahDinas),
     hunianRumdin: arr(data.hunianRumdin),
+    helpdeskSarpras: arr<HelpdeskSarprasTicket>(data.helpdeskSarpras),
     users: arr(data.users),
     auditLogs: arr(data.auditLogs),
     authLogs: arr(data.authLogs),
@@ -305,6 +307,7 @@ function sanitizeSnapshotForSekelik(snap: PintuDatabaseSnapshot): PintuDatabaseS
     dataPegawai: [],
     rumahDinas: [],
     hunianRumdin: [],
+    helpdeskSarpras: [],
     users: [],
     auditLogs: [],
     authLogs: [],
@@ -1127,6 +1130,34 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             lastSyncedAt: nowIso,
           };
         }
+        case 'createHelpdeskSarpras': {
+          if (!result || typeof result !== 'object') return prev;
+          const item = result as HelpdeskSarprasTicket;
+          return {
+            ...prev,
+            helpdeskSarpras: [item, ...(prev.helpdeskSarpras || [])],
+            lastSyncedAt: nowIso,
+          };
+        }
+        case 'updateHelpdeskSarprasStatus': {
+          if (!result || typeof result !== 'object') return prev;
+          const updated = result as HelpdeskSarprasTicket;
+          return {
+            ...prev,
+            helpdeskSarpras: (prev.helpdeskSarpras || []).map((t) =>
+              t.tiketId === updated.tiketId ? updated : t,
+            ),
+            lastSyncedAt: nowIso,
+          };
+        }
+        case 'deleteHelpdeskSarpras': {
+          const tiketId = String(payload.tiketId || '');
+          return {
+            ...prev,
+            helpdeskSarpras: (prev.helpdeskSarpras || []).filter((t) => t.tiketId !== tiketId),
+            lastSyncedAt: nowIso,
+          };
+        }
         case 'createKetidakhadiran': {
           if (!result || typeof result !== 'object') return prev;
           const item = result as PintuDatabaseSnapshot['ketidakhadiran'][number];
@@ -1287,6 +1318,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             rawData && typeof rawData === 'object' ? (rawData as unknown as Record<string, unknown>) : {};
           const rawHasPaguField = Boolean('paguBelanja' in rawObj);
           const rawHasSipLaptopField = Boolean('sipLaptop' in rawObj);
+          const rawHasHelpdeskField = Boolean('helpdeskSarpras' in rawObj);
           const isCoreOnly = rawObj.bootstrapStage === 'core' || !('rencanaBelanja' in rawObj);
           const isLegacySessionValid = rawObj.legacySessionValid === true;
           const isOutdatedGas = rawObj.outdatedGasDeployment === true;
@@ -1338,6 +1370,10 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   !rawHasSipLaptopField && hasValidSession && (prev.sipLaptop || []).length > 0
                     ? prev.sipLaptop
                     : data.sipLaptop,
+                helpdeskSarpras:
+                  !rawHasHelpdeskField && hasValidSession && (prev.helpdeskSarpras || []).length > 0
+                    ? prev.helpdeskSarpras
+                    : data.helpdeskSarpras,
               };
             }
             return {
@@ -1394,6 +1430,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   rawRest && typeof rawRest === 'object' ? (rawRest as unknown as Record<string, unknown>) : {};
                 const restHasPagu = Boolean('paguBelanja' in restRawObj);
                 const restHasSipLaptop = Boolean('sipLaptop' in restRawObj);
+                const restHasHelpdesk = Boolean('helpdeskSarpras' in restRawObj);
                 const normalizedRest = normalizeSnapshot(rawRest);
                 setSnapshot((prev) => ({
                   ...prev,
@@ -1423,6 +1460,10 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   dataPegawai: normalizedRest.dataPegawai,
                   rumahDinas: normalizedRest.rumahDinas,
                   hunianRumdin: normalizedRest.hunianRumdin,
+                  helpdeskSarpras:
+                    !restHasHelpdesk && (prev.helpdeskSarpras || []).length > 0
+                      ? prev.helpdeskSarpras
+                      : normalizedRest.helpdeskSarpras,
                   users: normalizedRest.users,
                   auditLogs: normalizedRest.auditLogs,
                   authLogs: normalizedRest.authLogs,

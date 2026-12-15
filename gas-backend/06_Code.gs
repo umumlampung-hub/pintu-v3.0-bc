@@ -792,6 +792,134 @@ function doPost(e) {
         }
         return jsonResponse_(true, histRecord);
 
+      case 'createHelpdeskSarpras':
+        requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Pelaksana TURT', 'Approver', 'Pegawai', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana SDM', 'Pelaksana Keuangan']);
+        var hlpKatList = ['Gedung & Bangunan', 'AC & Pendingin', 'Listrik & Penerangan', 'Rumah Dinas', 'Air & Sanitasi', 'Jaringan & Sarana Lainnya'];
+        var hlpKatRaw = String(payload.kategori || 'Gedung & Bangunan').trim();
+        var hlpKat = hlpKatList.indexOf(hlpKatRaw) !== -1 ? hlpKatRaw : 'Gedung & Bangunan';
+        var hlpPrioRaw = String(payload.prioritas || 'Normal').trim();
+        var hlpPrio = (hlpPrioRaw === 'Darurat' || hlpPrioRaw === 'Mendesak') ? hlpPrioRaw : 'Normal';
+        var hlpLokasi = String(payload.lokasi || '').trim();
+        if (!hlpLokasi) throw new Error('Lokasi kerusakan (ruangan, lantai, atau rumah dinas) wajib diisi.');
+        var hlpJudul = String(payload.judul || '').trim();
+        if (!hlpJudul) throw new Error('Judul ringkas keluhan atau kerusakan wajib diisi.');
+        var hlpDesk = String(payload.deskripsi || '').trim();
+        if (!hlpDesk) throw new Error('Deskripsi detail kerusakan wajib diisi.');
+
+        var hlpTodayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        var hlpYm = hlpTodayWib.slice(0, 7).replace('-', '');
+        var hlpAll = readTable_('DB_OPERATIONAL', 'HelpdeskSarpras');
+        var hlpSeqCount = 0;
+        for (var hsi = 0; hsi < hlpAll.length; hsi++) {
+          if (String(hlpAll[hsi].nomorTiket || '').indexOf(hlpYm) !== -1) hlpSeqCount += 1;
+        }
+        var hlpSeqStr = String(hlpSeqCount + 1);
+        while (hlpSeqStr.length < 3) hlpSeqStr = '0' + hlpSeqStr;
+        var hlpNomor = 'HLP-' + hlpYm + '-' + hlpSeqStr;
+        var hlpNowIso = new Date().toISOString();
+        var rawHlpFoto = payload.fotoBase64 || payload.fotoDataUrl || '';
+        var hlpFotoDriveId = rawHlpFoto
+          ? savePrivateDriveFile_(rawHlpFoto, payload.fotoNama || ('helpdesk_' + Date.now() + '.jpg'), 'HelpdeskSarpras')
+          : '';
+
+        var hlpSaved = appendRecord_('DB_OPERATIONAL', 'HelpdeskSarpras', {
+          tiketId: 'HLP-' + Date.now(),
+          nomorTiket: hlpNomor,
+          pelaporId: actor.userId,
+          namaPelapor: actor.nama,
+          nipPelapor: (actor.nip && actor.nip !== '-') ? actor.nip : '',
+          unitId: actor.unitId || 'UNIT-UMUM',
+          noWaPelapor: String(payload.noWaPelapor || actor.noWa || '').trim(),
+          kategori: hlpKat,
+          lokasi: hlpLokasi,
+          rumdinId: String(payload.rumdinId || '').trim(),
+          prioritas: hlpPrio,
+          judul: hlpJudul,
+          deskripsi: hlpDesk,
+          fotoNama: String(payload.fotoNama || '').trim(),
+          fotoDriveId: hlpFotoDriveId,
+          status: 'Baru',
+          petugasId: '',
+          namaPetugas: '',
+          catatanPenanganan: '',
+          estimasiSelesai: '',
+          tanggalLapor: hlpTodayWib,
+          tanggalSelesai: '',
+          createdAt: hlpNowIso,
+          updatedAt: hlpNowIso
+        });
+        createNotification_(
+          ['Admin', 'Pelaksana TURT'],
+          '',
+          'Laporan Helpdesk Sarpras Baru (' + hlpPrio + ')',
+          hlpNomor + ' · ' + hlpKat + ' (' + hlpLokasi + '): ' + hlpJudul + ' — oleh ' + actor.nama + '.',
+          'helpdesk-sarpras',
+          hlpSaved.tiketId
+        );
+        recordAudit_(actor.userId, actor.nama, 'HelpdeskSarpras', 'CREATE', hlpSaved.tiketId, hlpNomor + ' [' + hlpKat + '/' + hlpPrio + '] ' + hlpJudul);
+        return jsonResponse_(true, hlpSaved);
+
+      case 'updateHelpdeskSarprasStatus':
+        requireRoles(['Admin', 'Pelaksana TURT']);
+        var updHlpId = String(payload.tiketId || '').trim();
+        var updHlpList = readTable_('DB_OPERATIONAL', 'HelpdeskSarpras');
+        var updHlpTarget = null;
+        for (var uhi = 0; uhi < updHlpList.length; uhi++) {
+          if (String(updHlpList[uhi].tiketId) === updHlpId) { updHlpTarget = updHlpList[uhi]; break; }
+        }
+        if (!updHlpTarget) throw new Error('Tiket Helpdesk Sarpras tidak ditemukan.');
+        var validHlpStatuses = ['Baru', 'Diproses', 'Menunggu Suku Cadang', 'Selesai', 'Ditolak'];
+        var nextHlpStatus = String(payload.status || updHlpTarget.status).trim();
+        if (validHlpStatuses.indexOf(nextHlpStatus) === -1) {
+          throw new Error('Status tindak lanjut Helpdesk Sarpras tidak valid.');
+        }
+        var updHlpToday = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        var updHlpFields = {
+          status: nextHlpStatus,
+          petugasId: actor.userId,
+          namaPetugas: String(payload.namaPetugas || actor.nama).trim() || actor.nama,
+          updatedAt: new Date().toISOString()
+        };
+        if (payload.catatanPenanganan !== undefined) {
+          updHlpFields.catatanPenanganan = String(payload.catatanPenanganan || '').trim();
+        }
+        if (payload.estimasiSelesai !== undefined) {
+          updHlpFields.estimasiSelesai = String(payload.estimasiSelesai || '').trim();
+        }
+        if (nextHlpStatus === 'Selesai') {
+          updHlpFields.tanggalSelesai = String(payload.tanggalSelesai || updHlpToday).trim() || updHlpToday;
+        } else if (nextHlpStatus === 'Baru' || nextHlpStatus === 'Diproses' || nextHlpStatus === 'Menunggu Suku Cadang') {
+          updHlpFields.tanggalSelesai = '';
+        }
+        var updHlpSaved = updateRecordById_('DB_OPERATIONAL', 'HelpdeskSarpras', 'tiketId', updHlpId, updHlpFields);
+        createNotification_(
+          ['Pegawai', 'Pelaksana TURT'],
+          updHlpTarget.pelaporId,
+          'Update Helpdesk ' + updHlpTarget.nomorTiket + ': ' + nextHlpStatus,
+          updHlpTarget.judul + ' (' + updHlpTarget.lokasi + ') kini berstatus ' + nextHlpStatus + (updHlpFields.catatanPenanganan ? (' — ' + updHlpFields.catatanPenanganan) : '') + '.',
+          'helpdesk-sarpras',
+          updHlpId
+        );
+        recordAudit_(actor.userId, actor.nama, 'HelpdeskSarpras', 'UPDATE', updHlpId, updHlpTarget.nomorTiket + ' -> ' + nextHlpStatus);
+        return jsonResponse_(true, updHlpSaved);
+
+      case 'deleteHelpdeskSarpras':
+        var delHlpId = String(payload.tiketId || '').trim();
+        var delHlpRows = readTable_('DB_OPERATIONAL', 'HelpdeskSarpras');
+        var delHlpTarget = null;
+        for (var dhi = 0; dhi < delHlpRows.length; dhi++) {
+          if (String(delHlpRows[dhi].tiketId) === delHlpId) { delHlpTarget = delHlpRows[dhi]; break; }
+        }
+        if (!delHlpTarget) throw new Error('Tiket Helpdesk Sarpras tidak ditemukan.');
+        var isHlpMgr = roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana TURT') !== -1;
+        var isHlpOwnNew = String(delHlpTarget.pelaporId) === String(actor.userId) && delHlpTarget.status === 'Baru';
+        if (!isHlpMgr && !isHlpOwnNew) {
+          throw new Error('Hanya Pelaksana TURT/Admin atau pelapor saat status masih Baru yang dapat menghapus tiket.');
+        }
+        deleteRecordById_('DB_OPERATIONAL', 'HelpdeskSarpras', 'tiketId', delHlpId);
+        recordAudit_(actor.userId, actor.nama, 'HelpdeskSarpras', 'DELETE', delHlpId, 'Hapus tiket ' + delHlpTarget.nomorTiket);
+        return jsonResponse_(true, true);
+
       case 'createKetidakhadiran':
         requireRoles(['Admin', 'Pelaksana SDM']);
         var rawAbsDoc = payload.docBase64 || payload.docDataUrl || '';
@@ -2184,7 +2312,22 @@ function doPost(e) {
             }
           } catch (eSipFile) {}
         }
+        var isOwnHelpdeskFile = false;
         if (!isOwnAvatarFile && !isOwnSipFile) {
+          try {
+            var hlpFilesList = readTable_('DB_OPERATIONAL', 'HelpdeskSarpras');
+            for (var hfi = 0; hfi < hlpFilesList.length; hfi++) {
+              var hrow = hlpFilesList[hfi];
+              if (String(hrow.fotoDriveId || '') === reqFileId || String(hrow.tiketId || '') === reqFileId) {
+                if (String(hrow.pelaporId || '') === String(actor.userId)) {
+                  isOwnHelpdeskFile = true;
+                  break;
+                }
+              }
+            }
+          } catch (eHlpFile) {}
+        }
+        if (!isOwnAvatarFile && !isOwnSipFile && !isOwnHelpdeskFile) {
           requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM', 'Pelaksana TURT', 'Approver']);
         }
         return jsonResponse_(true, readPrivateDriveFile_(reqFileId));

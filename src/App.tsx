@@ -80,6 +80,10 @@ const RumahDinasView = lazyWithRetry(
   () => import('./views/RumahDinasView').then((m) => ({ default: m.RumahDinasView })),
   'rumah-dinas',
 );
+const HelpdeskSarprasView = lazyWithRetry(
+  () => import('./views/HelpdeskSarprasView').then((m) => ({ default: m.HelpdeskSarprasView })),
+  'helpdesk-sarpras',
+);
 const CetakLaporanView = lazyWithRetry(
   () => import('./views/CetakLaporanView').then((m) => ({ default: m.CetakLaporanView })),
   'laporan',
@@ -137,6 +141,8 @@ const PintuWorkspace: React.FC = () => {
         return <BelanjaView mode="realisasi" />;
       case 'rumah-dinas':
         return <RumahDinasView />;
+      case 'helpdesk-sarpras':
+        return <HelpdeskSarprasView />;
       case 'laporan':
         return <CetakLaporanView />;
       case 'pengaturan':

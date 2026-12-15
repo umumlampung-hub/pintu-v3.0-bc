@@ -32,6 +32,7 @@ import {
   UserCircle2,
   Users,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
@@ -156,6 +157,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         activeLoans: 0,
         pendingAtk: 0,
         activeRumdin: 0,
+        openHelpdesk: 0,
         todayAbsences: 0,
         todayPlh: 0,
         realisasiCount: 0,
@@ -175,6 +177,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       ).length,
       pendingAtk: snapshot.permintaanAtk.filter((r) => r.status === 'Menunggu' || r.status === 'Disetujui').length,
       activeRumdin: snapshot.hunianRumdin.filter((h) => h.status === 'Aktif').length,
+      openHelpdesk: (snapshot.helpdeskSarpras || []).filter((h) =>
+        ['Baru', 'Diproses', 'Menunggu Suku Cadang'].includes(h.status),
+      ).length,
       todayAbsences: snapshot.ketidakhadiran.filter((k) => k.tanggalMulai <= today && k.tanggalSelesai >= today).length,
       todayPlh: snapshot.penunjukanPlh.filter((p) => p.tanggalMulai <= today && p.tanggalSelesai >= today).length,
       realisasiCount: snapshot.realisasiBelanja.length,
@@ -247,6 +252,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         {(canAccessMenu(currentUser, 'peminjaman') ||
           canAccessMenu(currentUser, 'atk') ||
           canAccessMenu(currentUser, 'rumah-dinas') ||
+          canAccessMenu(currentUser, 'helpdesk-sarpras') ||
           canAccessMenu(currentUser, 'kehadiran-lembur')) && (
           <div className="pt-1">
             <button
@@ -297,6 +303,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   >
                     <Home className="h-3.5 w-3.5 shrink-0" />
                     <span className="truncate">Permohonan Rumah Dinas</span>
+                  </button>
+                )}
+                {canAccessMenu(currentUser, 'helpdesk-sarpras') && (
+                  <button
+                    type="button"
+                    onClick={() => navClick('helpdesk-sarpras')}
+                    className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition ${
+                      activeMenu === 'helpdesk-sarpras' ? 'bg-pintu-secondary text-pintu-accent' : 'text-pintu-on-primary-muted hover:bg-pintu-on-primary-surface hover:text-pintu-on-primary'
+                    }`}
+                  >
+                    <Wrench className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Helpdesk Sarpras</span>
                   </button>
                 )}
                 {canAccessMenu(currentUser, 'kehadiran-lembur') && (
@@ -893,6 +911,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   {(canAccessMenu(currentUser, 'peminjaman') ||
                     canAccessMenu(currentUser, 'atk') ||
                     canAccessMenu(currentUser, 'rumah-dinas') ||
+                    canAccessMenu(currentUser, 'helpdesk-sarpras') ||
                     canAccessMenu(currentUser, 'kehadiran-lembur') ||
                     canAccessMenu(currentUser, 'kehadiran-cuti') ||
                     canAccessMenu(currentUser, 'kehadiran-plh') ||
@@ -920,6 +939,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                             label: 'Rumah Dinas',
                             meta: layananSummary.activeRumdin > 0 ? `${layananSummary.activeRumdin} hunian aktif` : undefined,
                             icon: Home,
+                          },
+                          {
+                            id: 'helpdesk-sarpras' as MenuId,
+                            label: 'Helpdesk Sarpras',
+                            meta: layananSummary.openHelpdesk > 0 ? `${layananSummary.openHelpdesk} terbuka` : undefined,
+                            icon: Wrench,
                           },
                           { id: 'kehadiran-lembur' as MenuId, label: 'Pengajuan Lembur', icon: Clock },
                           {

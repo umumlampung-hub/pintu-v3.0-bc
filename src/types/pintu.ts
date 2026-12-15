@@ -47,6 +47,7 @@ export type MenuId =
   | 'belanja-revisi'
   | 'belanja-realisasi'
   | 'rumah-dinas'
+  | 'helpdesk-sarpras'
   | 'laporan'
   | 'pengaturan';
 
@@ -480,6 +481,46 @@ export interface HunianRumdin {
   createdAt: string;
 }
 
+export type HelpdeskKategori =
+  | 'Gedung & Bangunan'
+  | 'AC & Pendingin'
+  | 'Listrik & Penerangan'
+  | 'Rumah Dinas'
+  | 'Air & Sanitasi'
+  | 'Jaringan & Sarana Lainnya';
+
+export type HelpdeskPrioritas = 'Normal' | 'Mendesak' | 'Darurat';
+
+export type HelpdeskStatus = 'Baru' | 'Diproses' | 'Menunggu Suku Cadang' | 'Selesai' | 'Ditolak';
+
+export interface HelpdeskSarprasTicket {
+  tiketId: string;
+  nomorTiket: string;
+  pelaporId: string;
+  namaPelapor: string;
+  nipPelapor?: string;
+  unitId: string;
+  noWaPelapor?: string;
+  kategori: HelpdeskKategori;
+  lokasi: string;
+  rumdinId?: string;
+  prioritas: HelpdeskPrioritas;
+  judul: string;
+  deskripsi: string;
+  fotoNama?: string;
+  fotoDataUrl?: string;
+  fotoDriveId?: string;
+  status: HelpdeskStatus;
+  petugasId?: string;
+  namaPetugas?: string;
+  catatanPenanganan?: string;
+  estimasiSelesai?: string;
+  tanggalLapor: string;
+  tanggalSelesai?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AuditLogEntry {
   logId: string;
   timestamp: string;
@@ -569,6 +610,7 @@ export interface PintuDatabaseSnapshot {
   dataPegawai?: PegawaiRecord[];
   rumahDinas: RumahDinas[];
   hunianRumdin: HunianRumdin[];
+  helpdeskSarpras?: HelpdeskSarprasTicket[];
   auditLogs: AuditLogEntry[];
   authLogs: AuthLogEntry[];
   notifications: AppNotification[];

@@ -12,6 +12,10 @@ import type {
   AgendaItem,
   AppConfiguration,
   ATKMasterItem,
+  HelpdeskKategori,
+  HelpdeskPrioritas,
+  HelpdeskSarprasTicket,
+  HelpdeskStatus,
   HunianRumdin,
   MenuId,
   PaguBelanjaItem,
@@ -249,6 +253,9 @@ export class PintuEngine {
           }
           if (!Array.isArray(parsed.snapshot.sipLaptop)) {
             parsed.snapshot.sipLaptop = [];
+          }
+          if (!Array.isArray(parsed.snapshot.helpdeskSarpras)) {
+            parsed.snapshot.helpdeskSarpras = [];
           }
           if (!Array.isArray(parsed.pushSubscriptions)) {
             parsed.pushSubscriptions = [];
@@ -936,6 +943,7 @@ export class PintuEngine {
             dataPegawai: [],
             rumahDinas: [],
             hunianRumdin: [],
+            helpdeskSarpras: [],
             sessionValid: false,
             sessionUser: null,
             needsAdminSetup: this.hasInitialAdminSetupPending(),
@@ -968,6 +976,7 @@ export class PintuEngine {
           dataPegawai: structuredClone(snap.dataPegawai || []),
           rumahDinas: structuredClone(snap.rumahDinas),
           hunianRumdin: structuredClone(snap.hunianRumdin),
+          helpdeskSarpras: structuredClone(snap.helpdeskSarpras || []),
           auditLogs: isAdmin ? structuredClone(snap.auditLogs) : [],
           authLogs: isAdmin ? structuredClone(snap.authLogs) : [],
           notifications: structuredClone(snap.notifications),
@@ -1024,6 +1033,7 @@ export class PintuEngine {
           snap.dataPegawai = [];
           snap.rumahDinas = [];
           snap.hunianRumdin = [];
+          snap.helpdeskSarpras = [];
         } else if (!actor.roles.includes('Admin')) {
           snap.auditLogs = [];
           snap.authLogs = [];
@@ -2430,6 +2440,163 @@ export class PintuEngine {
 
         this.persist();
         return hunian;
+      }
+
+      case 'createHelpdeskSarpras': {
+        const user = this.requireRoles(actor, [
+          'Admin',
+          'Pimpinan Tingkat 1',
+          'Pimpinan Tingkat 2',
+          'Pelaksana TURT',
+          'Approver',
+          'Pegawai',
+          'Sekretaris Pimpinan Tingkat 1',
+          'Sekretaris Pimpinan Tingkat 2',
+          'Pelaksana SDM',
+          'Pelaksana Keuangan',
+        ]);
+        if (!Array.isArray(this.state.snapshot.helpdeskSarpras)) {
+          this.state.snapshot.helpdeskSarpras = [];
+        }
+        const VALID_CATEGORIES: HelpdeskKategori[] = [
+          'Gedung & Bangunan',
+          'AC & Pendingin',
+          'Listrik & Penerangan',
+          'Rumah Dinas',
+          'Air & Sanitasi',
+          'Jaringan & Sarana Lainnya',
+        ];
+        const rawKat = String(payload.kategori || 'Gedung & Bangunan').trim() as HelpdeskKategori;
+        const kategori: HelpdeskKategori = VALID_CATEGORIES.includes(rawKat) ? rawKat : 'Gedung & Bangunan';
+        const rawPrioritas = String(payload.prioritas || 'Normal').trim() as HelpdeskPrioritas;
+        const prioritas: HelpdeskPrioritas =
+          rawPrioritas === 'Darurat' || rawPrioritas === 'Mendesak' ? rawPrioritas : 'Normal';
+
+        const lokasi = String(payload.lokasi || '').trim();
+        if (!lokasi) throw new Error('Lokasi kerusakan (ruangan, lantai, atau rumah dinas) wajib diisi.');
+        const judul = String(payload.judul || '').trim();
+        if (!judul) throw new Error('Judul ringkas keluhan atau kerusakan wajib diisi.');
+        const deskripsi = String(payload.deskripsi || '').trim();
+        if (!deskripsi) throw new Error('Deskripsi detail kerusakan wajib diisi.');
+
+        const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const ymPrefix = todayWib.slice(0, 7).replace('-', '');
+        const seqNum =
+          this.state.snapshot.helpdeskSarpras.filter((t) => String(t.nomorTiket || '').includes(ymPrefix)).length + 1;
+        const nomorTiket = `HLP-${ymPrefix}-${String(seqNum).padStart(3, '0')}`;
+        const nowIso = new Date().toISOString();
+
+        const tiket: HelpdeskSarprasTicket = {
+          tiketId: `HLP-${Date.now()}`,
+          nomorTiket,
+          pelaporId: user.userId,
+          namaPelapor: user.nama,
+          nipPelapor: user.nip && user.nip !== '-' ? user.nip : undefined,
+          unitId: user.unitId || 'UNIT-UMUM',
+          noWaPelapor: String(payload.noWaPelapor || user.noWa || '').trim() || undefined,
+          kategori,
+          lokasi,
+          rumdinId: payload.rumdinId ? String(payload.rumdinId).trim() : undefined,
+          prioritas,
+          judul,
+          deskripsi,
+          fotoNama: payload.fotoNama ? String(payload.fotoNama).trim() : undefined,
+          fotoDataUrl: payload.fotoDataUrl ? String(payload.fotoDataUrl) : undefined,
+          status: 'Baru',
+          tanggalLapor: todayWib,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        this.state.snapshot.helpdeskSarpras.unshift(tiket);
+        this.addNotification(
+          ['Admin', 'Pelaksana TURT'],
+          `Laporan Helpdesk Sarpras Baru (${prioritas})`,
+          `${nomorTiket} · ${kategori} (${lokasi}): ${judul} — oleh ${user.nama}.`,
+          'helpdesk-sarpras',
+          tiket.tiketId,
+        );
+        this.addAudit(
+          user,
+          'HelpdeskSarpras',
+          'CREATE',
+          tiket.tiketId,
+          `${nomorTiket} [${kategori}/${prioritas}] ${judul} @ ${lokasi}`,
+        );
+        this.persist();
+        return tiket;
+      }
+
+      case 'updateHelpdeskSarprasStatus': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana TURT']);
+        if (!Array.isArray(this.state.snapshot.helpdeskSarpras)) {
+          this.state.snapshot.helpdeskSarpras = [];
+        }
+        const tiketId = String(payload.tiketId || '').trim();
+        const tiket = this.state.snapshot.helpdeskSarpras.find((t) => t.tiketId === tiketId);
+        if (!tiket) throw new Error('Tiket Helpdesk Sarpras tidak ditemukan.');
+
+        const VALID_STATUS: HelpdeskStatus[] = ['Baru', 'Diproses', 'Menunggu Suku Cadang', 'Selesai', 'Ditolak'];
+        const nextStatus = String(payload.status || tiket.status).trim() as HelpdeskStatus;
+        if (!VALID_STATUS.includes(nextStatus)) {
+          throw new Error('Status tindak lanjut Helpdesk Sarpras tidak valid.');
+        }
+
+        const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const nowIso = new Date().toISOString();
+
+        tiket.status = nextStatus;
+        tiket.petugasId = user.userId;
+        tiket.namaPetugas = String(payload.namaPetugas || user.nama).trim() || user.nama;
+        if (payload.catatanPenanganan !== undefined) {
+          tiket.catatanPenanganan = String(payload.catatanPenanganan || '').trim() || undefined;
+        }
+        if (payload.estimasiSelesai !== undefined) {
+          tiket.estimasiSelesai = String(payload.estimasiSelesai || '').trim() || undefined;
+        }
+        if (nextStatus === 'Selesai') {
+          tiket.tanggalSelesai = String(payload.tanggalSelesai || todayWib).trim() || todayWib;
+        } else if (nextStatus === 'Baru' || nextStatus === 'Diproses' || nextStatus === 'Menunggu Suku Cadang') {
+          tiket.tanggalSelesai = undefined;
+        }
+        tiket.updatedAt = nowIso;
+
+        this.addNotification(
+          ['Pegawai', 'Pelaksana TURT'],
+          `Update Helpdesk ${tiket.nomorTiket}: ${nextStatus}`,
+          `${tiket.judul} (${tiket.lokasi}) kini berstatus ${nextStatus}${tiket.catatanPenanganan ? ` — ${tiket.catatanPenanganan}` : ''}.`,
+          'helpdesk-sarpras',
+          tiket.tiketId,
+          tiket.pelaporId,
+        );
+        this.addAudit(
+          user,
+          'HelpdeskSarpras',
+          'UPDATE',
+          tiket.tiketId,
+          `${tiket.nomorTiket} -> ${nextStatus}`,
+        );
+        this.persist();
+        return tiket;
+      }
+
+      case 'deleteHelpdeskSarpras': {
+        if (!actor) throw new Error('Silakan login terlebih dahulu.');
+        if (!Array.isArray(this.state.snapshot.helpdeskSarpras)) {
+          this.state.snapshot.helpdeskSarpras = [];
+        }
+        const tiketId = String(payload.tiketId || '').trim();
+        const idx = this.state.snapshot.helpdeskSarpras.findIndex((t) => t.tiketId === tiketId);
+        if (idx === -1) throw new Error('Tiket Helpdesk Sarpras tidak ditemukan.');
+        const target = this.state.snapshot.helpdeskSarpras[idx];
+        const isManager = actor.roles.includes('Admin') || actor.roles.includes('Pelaksana TURT');
+        const isOwnNew = target.pelaporId === actor.userId && target.status === 'Baru';
+        if (!isManager && !isOwnNew) {
+          throw new Error('Hanya Pelaksana TURT/Admin atau pelapor saat status masih Baru yang dapat menghapus tiket.');
+        }
+        this.state.snapshot.helpdeskSarpras.splice(idx, 1);
+        this.addAudit(actor, 'HelpdeskSarpras', 'DELETE', tiketId, `Hapus tiket ${target.nomorTiket}`);
+        this.persist();
+        return true;
       }
 
       case 'createKetidakhadiran': {
@@ -4105,8 +4272,23 @@ export class PintuEngine {
                 (s.peminjamId === actor.userId || (actor.nip && actor.nip !== '-' && s.nipPeminjam === actor.nip)),
             )
           : false;
-        if (!sipOwnerMatch) {
+        const helpdeskOwnerMatch = actor
+          ? (this.state.snapshot.helpdeskSarpras || []).some(
+              (h) => (h.tiketId === fileId || h.fotoDriveId === fileId) && h.pelaporId === actor.userId,
+            )
+          : false;
+        if (!sipOwnerMatch && !helpdeskOwnerMatch) {
           this.requireRoles(actor, ['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM', 'Pelaksana TURT', 'Approver']);
+        }
+        const fromHelpdesk = (this.state.snapshot.helpdeskSarpras || []).find(
+          (h) => (h.tiketId === fileId || h.fotoDriveId === fileId) && h.fotoDataUrl,
+        );
+        if (fromHelpdesk?.fotoDataUrl) {
+          return {
+            fileName: fromHelpdesk.fotoNama || `Foto_${fileId}.jpg`,
+            mimeType: 'application/octet-stream',
+            dataUrl: fromHelpdesk.fotoDataUrl,
+          };
         }
         const fromAbs = this.state.snapshot.ketidakhadiran.find((k) => k.absenId === fileId && k.docDataUrl);
         if (fromAbs?.docDataUrl) {

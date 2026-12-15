@@ -446,6 +446,19 @@ function doPost(e) {
         if (payload.statusKendaraan === 'Tersedia' || payload.statusKendaraan === 'Digunakan' || payload.statusKendaraan === 'Perawatan') {
           updateRecordById_('DB_CORE', 'Kendaraan', 'kendaraanId', chosenVeh.kendaraanId, { status: payload.statusKendaraan });
         }
+        var mntOdo = Number(payload.odometerKm || 0);
+        var mntTargetKm = payload.servisBerikutnyaKm !== undefined && payload.servisBerikutnyaKm !== '' ? Number(payload.servisBerikutnyaKm) : 0;
+        if (mntTargetKm > 0 && mntOdo > 0 && (mntTargetKm - mntOdo) <= 300) {
+          var mntRemKm = mntTargetKm - mntOdo;
+          createNotification_(
+            ['Admin', 'Pelaksana TURT'],
+            '',
+            'Pengingat Servis Berkala · Kendaraan',
+            vehLabel + ': ' + (mntRemKm <= 0 ? ('lewat ' + Math.abs(mntRemKm) + ' km') : ('sisa ' + mntRemKm + ' km')) + ' menuju target ' + mntTargetKm + ' km.',
+            'peminjaman',
+            chosenVeh.kendaraanId
+          );
+        }
         return jsonResponse_(true, mntResult);
 
       case 'deletePemeliharaanKendaraan':
@@ -565,6 +578,19 @@ function doPost(e) {
           try { syncGasEquipmentStatus_(sipPrevAlatId); } catch (ePrevEq) {}
         }
         try { syncGasEquipmentStatus_(sipAlatId); } catch (eCurEq) {}
+        if (sipStatus === 'Aktif' && sipTglBerakhir) {
+          var sipDaysLeft = diffDaysIsoGas_(sipWibToday, sipTglBerakhir);
+          if (sipDaysLeft !== null && sipDaysLeft <= 7) {
+            createNotification_(
+              ['Admin', 'Pelaksana TURT'],
+              '',
+              'Pengingat Masa Berlaku · SIP Laptop',
+              sipNamaLaptop + (sipFields.nomorSip ? ' · ' + sipFields.nomorSip : '') + ' (' + sipNamaPeminjam + '): ' + formatExpiryDaysGas_(sipDaysLeft) + ' (batas ' + sipTglBerakhir + ').',
+              'peminjaman',
+              sipSaved.sipId
+            );
+          }
+        }
         return jsonResponse_(true, sipSaved);
 
       case 'returnSipLaptop':
@@ -750,6 +776,20 @@ function doPost(e) {
         };
         appendRecord_('DB_RUMDIN', 'HunianRumdin', histRecord);
         recordAudit_(actor.userId, actor.nama, 'HunianRumdin', 'CREATE', histRecord.hunianId, 'Rekam Riwayat Hunian ' + histUnit.namaRumah + ' (' + histNamaPenghuni + ')');
+        if (histStatus === 'Aktif') {
+          var histTodayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+          var histDaysLeft = diffDaysIsoGas_(histTodayWib, histSipSampai);
+          if (histDaysLeft !== null && histDaysLeft <= 7) {
+            createNotification_(
+              ['Admin', 'Pelaksana TURT'],
+              '',
+              'Pengingat Masa Berlaku · Rumah Dinas',
+              histUnit.namaRumah + (histNomorSip ? ' · ' + histNomorSip : '') + ' (' + histNamaPenghuni + '): ' + formatExpiryDaysGas_(histDaysLeft) + ' (s.d. ' + histSipSampai + ').',
+              'rumah-dinas',
+              histRecord.hunianId
+            );
+          }
+        }
         return jsonResponse_(true, histRecord);
 
       case 'createKetidakhadiran':

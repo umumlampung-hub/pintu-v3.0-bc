@@ -470,6 +470,14 @@ function collectPendingAgendaReminders_() {
     }
   }
 
+  var expiryResult = collectPendingExpiryReminders_(todayWib, sentMap, nowIso);
+  for (var ei = 0; ei < expiryResult.items.length; ei++) {
+    items.push(expiryResult.items[ei]);
+  }
+  for (var eli = 0; eli < expiryResult.logs.length; eli++) {
+    newLogs.push(expiryResult.logs[eli]);
+  }
+
   if (newLogs.length > 0) {
     appendRecordsBatch_('DB_AUDIT', 'AgendaReminderLog', newLogs);
   }
@@ -477,6 +485,263 @@ function collectPendingAgendaReminders_() {
   return {
     items: items,
     subscriptions: items.length > 0 ? readActivePushSubscriptions_() : []
+  };
+}
+
+function diffDaysIsoGas_(fromIso, toIso) {
+  var from = String(fromIso || '').trim().slice(0, 10);
+  var to = String(toIso || '').trim().slice(0, 10);
+  var re = /^\d{4}-\d{2}-\d{2}$/;
+  if (!re.test(from) || !re.test(to)) return null;
+  var fp = from.split('-');
+  var tp = to.split('-');
+  var fromMs = Date.UTC(Number(fp[0]), Number(fp[1]) - 1, Number(fp[2]));
+  var toMs = Date.UTC(Number(tp[0]), Number(tp[1]) - 1, Number(tp[2]));
+  if (isNaN(fromMs) || isNaN(toMs)) return null;
+  return Math.round((toMs - fromMs) / 86400000);
+}
+
+function addDaysIsoGas_(isoDate, days) {
+  var clean = String(isoDate || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
+  var p = clean.split('-');
+  var dt = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]) + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+function formatExpiryDaysGas_(daysLeft) {
+  if (daysLeft < 0) return 'lewat ' + Math.abs(daysLeft) + ' hari';
+  if (daysLeft === 0) return 'berakhir hari ini';
+  return daysLeft + ' hari lagi';
+}
+
+function collectPendingExpiryReminders_(todayWib, sentMap, nowIso) {
+  var candidates = [];
+  var logs = [];
+  var monthKey = todayWib.slice(0, 7);
+  var expiryTargetRoles = ['Admin', 'Pelaksana TURT'];
+
+  function enqueueCandidate(cand) {
+    if (sentMap[cand.remKey]) return;
+    sentMap[cand.remKey] = true;
+    candidates.push(cand);
+    logs.push({
+      remKey: cand.remKey,
+      agendaId: cand.targetRecordId,
+      reminderType: cand.reminderType,
+      sentAt: nowIso
+    });
+  }
+
+  // 1. SIP Laptop (Aktif <= 30 hari / lewat batas)
+  var sipList = readTable_('DB_OPERATIONAL', 'SipLaptop');
+  for (var si = 0; si < sipList.length; si++) {
+    var sip = sipList[si];
+    if (!sip || sip.status !== 'Aktif' || !sip.tanggalBerakhir) continue;
+    var sipDays = diffDaysIsoGas_(todayWib, sip.tanggalBerakhir);
+    if (sipDays === null || sipDays > 30) continue;
+    var sipTier = sipDays < 0 ? ('OVR_' + monthKey) : (sipDays === 0 ? 'D0' : (sipDays <= 7 ? 'S7' : 'M30'));
+    var sipStatusTxt = formatExpiryDaysGas_(sipDays);
+    var sipLabel = String(sip.namaLaptop || '') + (sip.nomorSip ? ' · ' + sip.nomorSip : '');
+    enqueueCandidate({
+      remKey: 'EXP_SIP_' + sip.sipId + '_' + sipTier,
+      reminderType: 'EXP_SIP',
+      urgencyRank: sipDays < 0 ? 0 : (sipDays <= 7 ? 1 : 2),
+      sortWeight: sipDays,
+      title: 'Pengingat Masa Berlaku · SIP Laptop',
+      message: sipLabel + ' (' + sip.namaPeminjam + '): ' + sipStatusTxt + ' (batas ' + String(sip.tanggalBerakhir).slice(0, 10) + ').',
+      shortSummary: 'SIP Laptop ' + sip.namaLaptop + ' (' + sipStatusTxt + ')',
+      targetTab: 'peminjaman',
+      targetRecordId: String(sip.sipId),
+      tag: 'exp-sip-' + sip.sipId
+    });
+  }
+
+  // 2. Rumah Dinas (Aktif <= 45 hari / lewat batas)
+  var hunianList = readTable_('DB_RUMDIN', 'HunianRumdin');
+  for (var hi = 0; hi < hunianList.length; hi++) {
+    var h = hunianList[hi];
+    if (!h || h.status !== 'Aktif') continue;
+    var expDate = String(h.sipBerlakuSampai || h.tanggalKeluar || '').trim().slice(0, 10);
+    var rumdinDays = diffDaysIsoGas_(todayWib, expDate);
+    if (rumdinDays === null || rumdinDays > 45) continue;
+    var rumdinTier = rumdinDays < 0 ? ('OVR_' + monthKey) : (rumdinDays === 0 ? 'D0' : (rumdinDays <= 7 ? 'S7' : 'M45'));
+    var rumdinStatusTxt = formatExpiryDaysGas_(rumdinDays);
+    var rumdinLabel = String(h.namaRumah || '') + (h.nomorSip ? ' · ' + h.nomorSip : '');
+    enqueueCandidate({
+      remKey: 'EXP_RUMDIN_' + h.hunianId + '_' + rumdinTier,
+      reminderType: 'EXP_RUMDIN',
+      urgencyRank: rumdinDays < 0 ? 0 : (rumdinDays <= 7 ? 1 : 2),
+      sortWeight: rumdinDays,
+      title: 'Pengingat Masa Berlaku · Rumah Dinas',
+      message: rumdinLabel + ' (' + h.namaPenghuni + '): ' + rumdinStatusTxt + ' (s.d. ' + expDate + ').',
+      shortSummary: 'Rumah Dinas ' + h.namaRumah + ' (' + rumdinStatusTxt + ')',
+      targetTab: 'rumah-dinas',
+      targetRecordId: String(h.hunianId),
+      tag: 'exp-rumdin-' + h.hunianId
+    });
+  }
+
+  // 3. Penunjukan Plh/Plt aktif berakhir dalam 0..3 hari
+  var plhList = readTable_('DB_KEPEGAWAIAN', 'PenunjukanPlh');
+  for (var pi = 0; pi < plhList.length; pi++) {
+    var plh = plhList[pi];
+    if (!plh || !plh.tanggalMulai || !plh.tanggalSelesai) continue;
+    var tglMulai = String(plh.tanggalMulai).slice(0, 10);
+    var tglSelesai = String(plh.tanggalSelesai).slice(0, 10);
+    if (tglMulai > todayWib) continue;
+    var plhDays = diffDaysIsoGas_(todayWib, tglSelesai);
+    if (plhDays === null || plhDays < 0 || plhDays > 3) continue;
+    var plhTier = plhDays === 0 ? 'D0' : 'S3';
+    var plhStatusTxt = formatExpiryDaysGas_(plhDays);
+    var plhJenis = String(plh.jenis || 'Plh');
+    enqueueCandidate({
+      remKey: 'EXP_PLH_' + plh.plhId + '_' + plhTier,
+      reminderType: 'EXP_PLH',
+      urgencyRank: 1,
+      sortWeight: plhDays,
+      title: 'Pengingat Masa Berlaku · ' + plhJenis,
+      message: plhJenis + ' ' + plh.jabatanDefinitif + ' (' + plh.namaPejabatPlh + '): ' + plhStatusTxt + ' (selesai ' + tglSelesai + ').',
+      shortSummary: plhJenis + ' ' + plh.jabatanDefinitif + ' (' + plhStatusTxt + ')',
+      targetTab: 'dashboard',
+      targetRecordId: String(plh.plhId),
+      tag: 'exp-plh-' + plh.plhId
+    });
+  }
+
+  // 4. Kendaraan Dinas: Servis Berkala (<= 1000 km) & Pajak/KIR (<= 30 hari)
+  var vehList = readTable_('DB_CORE', 'Kendaraan');
+  var maintLogs = readTable_('DB_OPERATIONAL', 'PemeliharaanKendaraan');
+  var loanList = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
+
+  for (var vi = 0; vi < vehList.length; vi++) {
+    var veh = vehList[vi];
+    var vehLogs = [];
+    for (var mi = 0; mi < maintLogs.length; mi++) {
+      if (String(maintLogs[mi].kendaraanId) === String(veh.kendaraanId)) {
+        vehLogs.push(maintLogs[mi]);
+      }
+    }
+    if (vehLogs.length === 0) continue;
+    vehLogs.sort(function (a, b) {
+      var ka = String(a.tanggal || '') + String(a.createdAt || '');
+      var kb = String(b.tanggal || '') + String(b.createdAt || '');
+      return kb < ka ? -1 : (kb > ka ? 1 : 0);
+    });
+
+    var latestNextService = null;
+    var maxLogKm = 0;
+    var latestTax = null;
+    for (var li = 0; li < vehLogs.length; li++) {
+      var mLog = vehLogs[li];
+      var odo = Number(mLog.odometerKm || 0);
+      if (odo > maxLogKm) maxLogKm = odo;
+      if (!latestNextService && Number(mLog.servisBerikutnyaKm || 0) > 0) {
+        latestNextService = mLog;
+      }
+      if (!latestTax && mLog.jenisKegiatan === 'Pajak / KIR' && /^\d{4}-\d{2}-\d{2}$/.test(String(mLog.tanggal || '').slice(0, 10))) {
+        latestTax = mLog;
+      }
+    }
+
+    if (latestNextService) {
+      var targetKm = Number(latestNextService.servisBerikutnyaKm);
+      var maxLoanKm = 0;
+      for (var lni = 0; lni < loanList.length; lni++) {
+        var ln = loanList[lni];
+        if (ln.jenisAset === 'Kendaraan' && String(ln.asetId) === String(veh.kendaraanId)) {
+          var kmEnd = Number(ln.kmAkhir || 0);
+          if (kmEnd > maxLoanKm) maxLoanKm = kmEnd;
+        }
+      }
+      var currentKm = Math.max(maxLogKm, maxLoanKm);
+      if (currentKm > 0) {
+        var remKm = targetKm - currentKm;
+        if (remKm <= 1000) {
+          var srvTier = remKm <= 0 ? ('KMOVR_' + monthKey) : (remKm <= 300 ? 'KM300' : 'KM1000');
+          var srvTxt = remKm <= 0 ? ('lewat ' + Math.abs(remKm) + ' km') : ('sisa ' + remKm + ' km');
+          enqueueCandidate({
+            remKey: 'EXP_VEH_SRV_' + veh.kendaraanId + '_' + srvTier,
+            reminderType: 'EXP_VEH_SRV',
+            urgencyRank: remKm <= 0 ? 0 : (remKm <= 300 ? 1 : 2),
+            sortWeight: remKm <= 0 ? -5 : (remKm <= 300 ? 2 : 12),
+            title: 'Pengingat Servis Berkala · Kendaraan',
+            message: veh.merkJenis + ' (' + veh.nopol + '): ' + srvTxt + ' menuju target ' + targetKm + ' km (odometer ' + currentKm + ' km).',
+            shortSummary: 'Servis ' + veh.nopol + ' (' + srvTxt + ')',
+            targetTab: 'peminjaman',
+            targetRecordId: String(veh.kendaraanId),
+            tag: 'exp-veh-srv-' + veh.kendaraanId
+          });
+        }
+      }
+    }
+
+    if (latestTax) {
+      var nextDue = addDaysIsoGas_(String(latestTax.tanggal).slice(0, 10), 365);
+      var taxDays = diffDaysIsoGas_(todayWib, nextDue);
+      if (taxDays !== null && taxDays <= 30) {
+        var taxTier = taxDays < 0 ? ('OVR_' + monthKey) : (taxDays === 0 ? 'D0' : (taxDays <= 7 ? 'S7' : 'M30'));
+        var taxTxt = formatExpiryDaysGas_(taxDays);
+        enqueueCandidate({
+          remKey: 'EXP_VEH_TAX_' + veh.kendaraanId + '_' + taxTier,
+          reminderType: 'EXP_VEH_TAX',
+          urgencyRank: taxDays < 0 ? 0 : (taxDays <= 7 ? 1 : 2),
+          sortWeight: taxDays,
+          title: 'Pengingat Pajak / KIR · Kendaraan',
+          message: veh.merkJenis + ' (' + veh.nopol + '): ' + taxTxt + ' (jatuh tempo ' + nextDue + ').',
+          shortSummary: 'Pajak/KIR ' + veh.nopol + ' (' + taxTxt + ')',
+          targetTab: 'peminjaman',
+          targetRecordId: String(veh.kendaraanId),
+          tag: 'exp-veh-tax-' + veh.kendaraanId
+        });
+      }
+    }
+  }
+
+  if (candidates.length === 0) {
+    return { items: [], logs: [] };
+  }
+
+  candidates.sort(function (a, b) {
+    if (a.urgencyRank !== b.urgencyRank) return a.urgencyRank - b.urgencyRank;
+    return a.sortWeight - b.sortWeight;
+  });
+
+  if (candidates.length <= 2) {
+    var singleItems = [];
+    for (var ci = 0; ci < candidates.length; ci++) {
+      var c = candidates[ci];
+      singleItems.push({
+        notifId: 'REM-' + c.remKey,
+        targetRoles: expiryTargetRoles.slice(),
+        unitScopedRoles: [],
+        scopedUnitIds: [],
+        title: c.title,
+        message: c.message,
+        targetTab: c.targetTab,
+        targetRecordId: c.targetRecordId,
+        tag: c.tag,
+        createdAt: nowIso
+      });
+    }
+    return { items: singleItems, logs: logs };
+  }
+
+  var preview = candidates[0].shortSummary + '; ' + candidates[1].shortSummary;
+  return {
+    items: [{
+      notifId: 'REM-EXP-BATCH-' + todayWib + '-' + candidates.length,
+      targetRoles: expiryTargetRoles.slice(),
+      unitScopedRoles: [],
+      scopedUnitIds: [],
+      title: candidates.length + ' Pengingat Masa Berlaku Dokumen & Kendaraan',
+      message: preview + ' (+' + (candidates.length - 2) + ' lainnya). Buka Dasbor untuk rincian.',
+      targetTab: 'dashboard',
+      targetRecordId: '',
+      tag: 'exp-radar-batch-' + todayWib,
+      createdAt: nowIso
+    }],
+    logs: logs
   };
 }
 

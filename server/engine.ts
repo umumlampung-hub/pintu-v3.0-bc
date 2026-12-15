@@ -113,6 +113,34 @@ function toMinutes(hhmm: string): number {
   return (h || 0) * 60 + (m || 0);
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function diffDaysIsoServer(fromIso: string, toIso: string): number | null {
+  const from = String(fromIso || '').trim().slice(0, 10);
+  const to = String(toIso || '').trim().slice(0, 10);
+  if (!ISO_DATE_RE.test(from) || !ISO_DATE_RE.test(to)) return null;
+  const [fy, fm, fd] = from.split('-').map(Number);
+  const [ty, tm, td] = to.split('-').map(Number);
+  const fromMs = Date.UTC(fy, fm - 1, fd);
+  const toMs = Date.UTC(ty, tm - 1, td);
+  if (Number.isNaN(fromMs) || Number.isNaN(toMs)) return null;
+  return Math.round((toMs - fromMs) / 86400000);
+}
+
+function addDaysIsoServer(isoDate: string, days: number): string {
+  const clean = String(isoDate || '').trim().slice(0, 10);
+  if (!ISO_DATE_RE.test(clean)) return clean;
+  const [y, m, d] = clean.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+function formatExpiryDaysText(daysLeft: number): string {
+  if (daysLeft < 0) return `lewat ${Math.abs(daysLeft)} hari`;
+  if (daysLeft === 0) return 'berakhir hari ini';
+  return `${daysLeft} hari lagi`;
+}
+
 function timeOverlaps(startA: string, endA: string, startB: string, endB: string): boolean {
   return toMinutes(startA) < toMinutes(endB) && toMinutes(startB) < toMinutes(endA);
 }
@@ -603,8 +631,11 @@ export class PintuEngine {
       }
     }
 
-    if (this.state.agendaReminderKeys.length > 500) {
-      this.state.agendaReminderKeys = this.state.agendaReminderKeys.slice(-500);
+    const expiryItems = this.collectPendingExpiryReminders(todayWib, sentSet, nowIso);
+    items.push(...expiryItems);
+
+    if (this.state.agendaReminderKeys.length > 1500) {
+      this.state.agendaReminderKeys = this.state.agendaReminderKeys.slice(-1500);
     }
     if (items.length > 0) {
       this.saveToDisk(this.state);
@@ -614,6 +645,205 @@ export class PintuEngine {
       items,
       subscriptions: items.length > 0 ? this.getActivePushSubscriptions() : [],
     };
+  }
+
+  private collectPendingExpiryReminders(
+    todayWib: string,
+    sentSet: Set<string>,
+    nowIso: string,
+  ): PushDispatchItem[] {
+    interface PendingExpiryCandidate {
+      remKey: string;
+      urgencyRank: number;
+      sortWeight: number;
+      title: string;
+      message: string;
+      shortSummary: string;
+      targetTab: MenuId;
+      targetRecordId: string;
+      tag: string;
+    }
+
+    const candidates: PendingExpiryCandidate[] = [];
+    const monthKey = todayWib.slice(0, 7);
+    const expiryTargetRoles: UserRole[] = ['Admin', 'Pelaksana TURT'];
+
+    const enqueueCandidate = (item: PendingExpiryCandidate) => {
+      if (sentSet.has(item.remKey)) return;
+      sentSet.add(item.remKey);
+      this.state.agendaReminderKeys?.push(item.remKey);
+      candidates.push(item);
+    };
+
+    // 1. SIP Laptop (Aktif <= 30 hari / lewat batas)
+    for (const sip of this.state.snapshot.sipLaptop || []) {
+      if (!sip || sip.status !== 'Aktif' || !sip.tanggalBerakhir) continue;
+      const daysLeft = diffDaysIsoServer(todayWib, sip.tanggalBerakhir);
+      if (daysLeft === null || daysLeft > 30) continue;
+      const tier = daysLeft < 0 ? `OVR_${monthKey}` : daysLeft === 0 ? 'D0' : daysLeft <= 7 ? 'S7' : 'M30';
+      const statusTxt = formatExpiryDaysText(daysLeft);
+      const label = `${sip.namaLaptop}${sip.nomorSip ? ` · ${sip.nomorSip}` : ''}`;
+      enqueueCandidate({
+        remKey: `EXP_SIP_${sip.sipId}_${tier}`,
+        urgencyRank: daysLeft < 0 ? 0 : daysLeft <= 7 ? 1 : 2,
+        sortWeight: daysLeft,
+        title: 'Pengingat Masa Berlaku · SIP Laptop',
+        message: `${label} (${sip.namaPeminjam}): ${statusTxt} (batas ${sip.tanggalBerakhir}).`,
+        shortSummary: `SIP Laptop ${sip.namaLaptop} (${statusTxt})`,
+        targetTab: 'peminjaman',
+        targetRecordId: sip.sipId,
+        tag: `exp-sip-${sip.sipId}`,
+      });
+    }
+
+    // 2. Rumah Dinas (Aktif <= 45 hari / lewat batas)
+    for (const h of this.state.snapshot.hunianRumdin || []) {
+      if (!h || h.status !== 'Aktif') continue;
+      const expiryDate = String(h.sipBerlakuSampai || h.tanggalKeluar || '').trim().slice(0, 10);
+      const daysLeft = diffDaysIsoServer(todayWib, expiryDate);
+      if (daysLeft === null || daysLeft > 45) continue;
+      const tier = daysLeft < 0 ? `OVR_${monthKey}` : daysLeft === 0 ? 'D0' : daysLeft <= 7 ? 'S7' : 'M45';
+      const statusTxt = formatExpiryDaysText(daysLeft);
+      const label = `${h.namaRumah}${h.nomorSip ? ` · ${h.nomorSip}` : ''}`;
+      enqueueCandidate({
+        remKey: `EXP_RUMDIN_${h.hunianId}_${tier}`,
+        urgencyRank: daysLeft < 0 ? 0 : daysLeft <= 7 ? 1 : 2,
+        sortWeight: daysLeft,
+        title: 'Pengingat Masa Berlaku · Rumah Dinas',
+        message: `${label} (${h.namaPenghuni}): ${statusTxt} (s.d. ${expiryDate}).`,
+        shortSummary: `Rumah Dinas ${h.namaRumah} (${statusTxt})`,
+        targetTab: 'rumah-dinas',
+        targetRecordId: h.hunianId,
+        tag: `exp-rumdin-${h.hunianId}`,
+      });
+    }
+
+    // 3. Penunjukan Plh/Plt aktif berakhir dalam 0..3 hari
+    for (const plh of this.state.snapshot.penunjukanPlh || []) {
+      if (!plh || !plh.tanggalMulai || !plh.tanggalSelesai) continue;
+      const tglMulai = String(plh.tanggalMulai).slice(0, 10);
+      const tglSelesai = String(plh.tanggalSelesai).slice(0, 10);
+      if (tglMulai > todayWib) continue;
+      const daysLeft = diffDaysIsoServer(todayWib, tglSelesai);
+      if (daysLeft === null || daysLeft < 0 || daysLeft > 3) continue;
+      const tier = daysLeft === 0 ? 'D0' : 'S3';
+      const statusTxt = formatExpiryDaysText(daysLeft);
+      enqueueCandidate({
+        remKey: `EXP_PLH_${plh.plhId}_${tier}`,
+        urgencyRank: 1,
+        sortWeight: daysLeft,
+        title: `Pengingat Masa Berlaku · ${plh.jenis || 'Plh/Plt'}`,
+        message: `${plh.jenis || 'Plh'} ${plh.jabatanDefinitif} (${plh.namaPejabatPlh}): ${statusTxt} (selesai ${tglSelesai}).`,
+        shortSummary: `${plh.jenis || 'Plh'} ${plh.jabatanDefinitif} (${statusTxt})`,
+        targetTab: 'dashboard',
+        targetRecordId: plh.plhId,
+        tag: `exp-plh-${plh.plhId}`,
+      });
+    }
+
+    // 4. Kendaraan Dinas: Servis Berkala (<= 1000 km) & Pajak/KIR (<= 30 hari)
+    const maintLogs = this.state.snapshot.pemeliharaanKendaraan || [];
+    const loans = this.state.snapshot.peminjaman || [];
+    for (const veh of this.state.snapshot.kendaraan || []) {
+      const vehLogs = maintLogs
+        .filter((m) => m.kendaraanId === veh.kendaraanId)
+        .sort((a, b) => `${b.tanggal}${b.createdAt}`.localeCompare(`${a.tanggal}${a.createdAt}`));
+      if (vehLogs.length === 0) continue;
+
+      const latestNextService = vehLogs.find((m) => Number(m.servisBerikutnyaKm) > 0);
+      if (latestNextService && Number(latestNextService.servisBerikutnyaKm) > 0) {
+        const targetKm = Number(latestNextService.servisBerikutnyaKm);
+        const maxLogKm = Math.max(0, ...vehLogs.map((m) => Number(m.odometerKm) || 0));
+        const maxLoanKm = Math.max(
+          0,
+          ...loans
+            .filter((p) => p.jenisAset === 'Kendaraan' && p.asetId === veh.kendaraanId)
+            .map((p) => Number(p.kmAkhir) || 0),
+        );
+        const currentKm = Math.max(maxLogKm, maxLoanKm);
+        if (currentKm > 0) {
+          const remainingKm = targetKm - currentKm;
+          if (remainingKm <= 1000) {
+            const tier = remainingKm <= 0 ? `KMOVR_${monthKey}` : remainingKm <= 300 ? 'KM300' : 'KM1000';
+            const statusTxt =
+              remainingKm <= 0
+                ? `lewat ${Math.abs(remainingKm).toLocaleString('id-ID')} km`
+                : `sisa ${remainingKm.toLocaleString('id-ID')} km`;
+            enqueueCandidate({
+              remKey: `EXP_VEH_SRV_${veh.kendaraanId}_${tier}`,
+              urgencyRank: remainingKm <= 0 ? 0 : remainingKm <= 300 ? 1 : 2,
+              sortWeight: remainingKm <= 0 ? -5 : remainingKm <= 300 ? 2 : 12,
+              title: 'Pengingat Servis Berkala · Kendaraan',
+              message: `${veh.merkJenis} (${veh.nopol}): ${statusTxt} menuju target ${targetKm.toLocaleString('id-ID')} km (odometer ${currentKm.toLocaleString('id-ID')} km).`,
+              shortSummary: `Servis ${veh.nopol} (${statusTxt})`,
+              targetTab: 'peminjaman',
+              targetRecordId: veh.kendaraanId,
+              tag: `exp-veh-srv-${veh.kendaraanId}`,
+            });
+          }
+        }
+      }
+
+      const latestTax = vehLogs.find(
+        (m) => m.jenisKegiatan === 'Pajak / KIR' && ISO_DATE_RE.test(String(m.tanggal || '').slice(0, 10)),
+      );
+      if (latestTax) {
+        const nextDue = addDaysIsoServer(String(latestTax.tanggal).slice(0, 10), 365);
+        const daysLeft = diffDaysIsoServer(todayWib, nextDue);
+        if (daysLeft !== null && daysLeft <= 30) {
+          const tier = daysLeft < 0 ? `OVR_${monthKey}` : daysLeft === 0 ? 'D0' : daysLeft <= 7 ? 'S7' : 'M30';
+          const statusTxt = formatExpiryDaysText(daysLeft);
+          enqueueCandidate({
+            remKey: `EXP_VEH_TAX_${veh.kendaraanId}_${tier}`,
+            urgencyRank: daysLeft < 0 ? 0 : daysLeft <= 7 ? 1 : 2,
+            sortWeight: daysLeft,
+            title: 'Pengingat Pajak / KIR · Kendaraan',
+            message: `${veh.merkJenis} (${veh.nopol}): ${statusTxt} (jatuh tempo ${nextDue}).`,
+            shortSummary: `Pajak/KIR ${veh.nopol} (${statusTxt})`,
+            targetTab: 'peminjaman',
+            targetRecordId: veh.kendaraanId,
+            tag: `exp-veh-tax-${veh.kendaraanId}`,
+          });
+        }
+      }
+    }
+
+    if (candidates.length === 0) return [];
+
+    candidates.sort((a, b) => a.urgencyRank - b.urgencyRank || a.sortWeight - b.sortWeight);
+
+    if (candidates.length <= 2) {
+      return candidates.map((c) => ({
+        notifId: `REM-${c.remKey}`,
+        targetRoles: [...expiryTargetRoles],
+        unitScopedRoles: [],
+        scopedUnitIds: [],
+        title: c.title,
+        message: c.message,
+        targetTab: c.targetTab,
+        targetRecordId: c.targetRecordId,
+        tag: c.tag,
+        createdAt: nowIso,
+      }));
+    }
+
+    const preview = candidates
+      .slice(0, 2)
+      .map((c) => c.shortSummary)
+      .join('; ');
+    return [
+      {
+        notifId: `REM-EXP-BATCH-${todayWib}-${candidates.length}`,
+        targetRoles: [...expiryTargetRoles],
+        unitScopedRoles: [],
+        scopedUnitIds: [],
+        title: `${candidates.length} Pengingat Masa Berlaku Dokumen & Kendaraan`,
+        message: `${preview} (+${candidates.length - 2} lainnya). Buka Dasbor untuk rincian.`,
+        targetTab: 'dashboard',
+        tag: `exp-radar-batch-${todayWib}`,
+        createdAt: nowIso,
+      },
+    ];
   }
 
   private requireRoles(actor: UserAccount | null, allowed: UserRole[]): UserAccount {
@@ -1675,6 +1905,17 @@ export class PintuEngine {
           veh.status = nextVehStatus;
         }
 
+        if (servisBerikutnyaKm && servisBerikutnyaKm > 0 && odometerKm > 0 && servisBerikutnyaKm - odometerKm <= 300) {
+          const remKm = servisBerikutnyaKm - odometerKm;
+          this.addNotification(
+            ['Admin', 'Pelaksana TURT'],
+            'Pengingat Servis Berkala · Kendaraan',
+            `${namaKendaraan}: ${remKm <= 0 ? `lewat ${Math.abs(remKm).toLocaleString('id-ID')} km` : `sisa ${remKm.toLocaleString('id-ID')} km`} menuju target ${servisBerikutnyaKm.toLocaleString('id-ID')} km.`,
+            'peminjaman',
+            veh.kendaraanId,
+          );
+        }
+
         this.persist();
         return saved;
       }
@@ -1856,6 +2097,21 @@ export class PintuEngine {
           this.syncEquipmentStatus(prevAlatId);
         }
         this.syncEquipmentStatus(alatId);
+
+        if (status === 'Aktif' && tanggalBerakhir) {
+          const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+          const daysLeft = diffDaysIsoServer(todayWib, tanggalBerakhir);
+          if (daysLeft !== null && daysLeft <= 7) {
+            this.addNotification(
+              ['Admin', 'Pelaksana TURT'],
+              'Pengingat Masa Berlaku · SIP Laptop',
+              `${namaLaptop}${saved.nomorSip ? ` · ${saved.nomorSip}` : ''} (${namaPeminjam}): ${formatExpiryDaysText(daysLeft)} (batas ${tanggalBerakhir}).`,
+              'peminjaman',
+              saved.sipId,
+            );
+          }
+        }
+
         this.persist();
         return saved;
       }
@@ -2157,6 +2413,21 @@ export class PintuEngine {
           hunian.hunianId,
           `Rekam riwayat hunian ${rumdin.namaRumah} (${namaPenghuni})`,
         );
+
+        if (status === 'Aktif') {
+          const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+          const daysLeft = diffDaysIsoServer(todayWib, sipBerlakuSampai);
+          if (daysLeft !== null && daysLeft <= 7) {
+            this.addNotification(
+              ['Admin', 'Pelaksana TURT'],
+              'Pengingat Masa Berlaku · Rumah Dinas',
+              `${rumdin.namaRumah}${nomorSip ? ` · ${nomorSip}` : ''} (${namaPenghuni}): ${formatExpiryDaysText(daysLeft)} (s.d. ${sipBerlakuSampai}).`,
+              'rumah-dinas',
+              hunian.hunianId,
+            );
+          }
+        }
+
         this.persist();
         return hunian;
       }

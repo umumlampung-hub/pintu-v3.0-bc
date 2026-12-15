@@ -704,8 +704,8 @@ async function startServer() {
     console.log(`PINTU Server running on http://0.0.0.0:${PORT}`);
   });
 
-  // Scheduler lokal tiap 15 menit untuk pengingat Agenda Pimpinan pada mode Sandbox
-  setInterval(() => {
+  // Scheduler lokal tiap 15 menit (plus sweep awal 15 detik pasca-boot) pada mode Sandbox
+  const runSandboxReminderSweep = () => {
     const cfg = engine.getConfig();
     if (cfg.modeKoneksi !== 'sandbox') return;
     const bundle = engine.collectPendingAgendaReminders();
@@ -714,7 +714,9 @@ async function startServer() {
         engine.deactivatePushEndpoints(expired);
       });
     }
-  }, 15 * 60 * 1000);
+  };
+  setTimeout(runSandboxReminderSweep, 15 * 1000);
+  setInterval(runSandboxReminderSweep, 15 * 60 * 1000);
 }
 
 startServer();

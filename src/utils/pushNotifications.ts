@@ -181,13 +181,13 @@ export async function syncActivePushSubscriptionSilently(token: string | null): 
 export function describePushScopeForRoles(roles: UserRole[]): string {
   const r = roles[0] || 'Pegawai';
   if (r === 'Admin') {
-    return 'Menerima notifikasi pendaftaran akun baru, pengajuan peminjaman/ATK/Rumdin, serta pengajuan lembur pegawai.';
+    return 'Menerima notifikasi pendaftaran akun baru, pengajuan peminjaman/ATK/Rumdin, lembur pegawai, serta pengingat otomatis masa berlaku dokumen & kendaraan.';
   }
   if (r === 'Approver') {
     return 'Menerima notifikasi real-time permohonan peminjaman armada/peralatan, ATK, dan Rumah Dinas yang menunggu persetujuan.';
   }
   if (r === 'Pelaksana TURT') {
-    return 'Menerima notifikasi pengajuan/persetujuan armada, peralatan, ATK, Rumdin, serta pengingat Agenda Pimpinan yang membutuhkan mobil dinas.';
+    return 'Menerima notifikasi pengajuan/persetujuan armada, peralatan, ATK, Rumdin, pengingat Agenda Pimpinan berarmada, serta pengingat otomatis masa berlaku dokumen & kendaraan.';
   }
   if (r === 'Pelaksana SDM') {
     return 'Menerima notifikasi real-time pengajuan lembur pegawai yang perlu dikonfirmasi.';

@@ -157,3 +157,17 @@ export function canViewRumdinDetails(user: UserAccount | null): boolean {
     'Sekretaris Pimpinan Tingkat 2',
   );
 }
+
+export const PENGUMUMAN_MANAGER_ROLES: UserRole[] = [
+  'Admin',
+  'Pelaksana TURT',
+  'Pelaksana Keuangan',
+  'Pelaksana SDM',
+];
+
+export const INTERNAL_NON_GUEST_ROLES: UserRole[] = ALL_ROLES.filter((r) => r !== 'Sekelik');
+
+export function canManagePengumuman(user: UserAccount | null): boolean {
+  return hasRole(user, ...PENGUMUMAN_MANAGER_ROLES);
+}
+

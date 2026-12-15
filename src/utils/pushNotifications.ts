@@ -181,22 +181,22 @@ export async function syncActivePushSubscriptionSilently(token: string | null): 
 export function describePushScopeForRoles(roles: UserRole[]): string {
   const r = roles[0] || 'Pegawai';
   if (r === 'Admin') {
-    return 'Menerima notifikasi pendaftaran akun baru, pengajuan peminjaman/ATK/Rumdin, lembur pegawai, laporan Helpdesk Sarpras baru, serta pengingat otomatis masa berlaku dokumen & kendaraan.';
+    return 'Menerima notifikasi pendaftaran akun baru, pengumuman & himbauan kantor, pengajuan peminjaman/ATK/Rumdin, lembur pegawai, laporan Helpdesk Sarpras baru, serta pengingat otomatis masa berlaku dokumen & kendaraan.';
   }
   if (r === 'Approver') {
-    return 'Menerima notifikasi real-time permohonan peminjaman armada/peralatan, ATK, dan Rumah Dinas yang menunggu persetujuan.';
+    return 'Menerima notifikasi real-time permohonan peminjaman armada/peralatan, ATK, Rumah Dinas yang menunggu persetujuan, serta pengumuman & himbauan kantor.';
   }
   if (r === 'Pelaksana TURT') {
-    return 'Menerima notifikasi pengajuan/persetujuan armada, peralatan, ATK, Rumdin, pengingat Agenda Pimpinan berarmada, pengingat otomatis masa berlaku dokumen & kendaraan, serta laporan & pengingat tiket Helpdesk Sarpras.';
+    return 'Menerima notifikasi pengumuman & himbauan, pengajuan/persetujuan armada, peralatan, ATK, Rumdin, pengingat Agenda Pimpinan, pengingat masa berlaku dokumen & kendaraan, serta laporan & pengingat tiket Helpdesk Sarpras.';
   }
   if (r === 'Pelaksana SDM') {
-    return 'Menerima notifikasi real-time pengajuan lembur pegawai yang perlu dikonfirmasi.';
+    return 'Menerima notifikasi real-time pengajuan lembur pegawai yang perlu dikonfirmasi serta pengumuman & himbauan kantor.';
   }
   if (r === 'Pimpinan Tingkat 1' || r === 'Sekretaris Pimpinan Tingkat 1') {
-    return 'Menerima pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan Tingkat 1 dimulai.';
+    return 'Menerima pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan Tingkat 1 dimulai, serta pengumuman & himbauan penting kantor.';
   }
   if (r === 'Pimpinan Tingkat 2' || r === 'Sekretaris Pimpinan Tingkat 2') {
-    return 'Menerima pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan unit Anda dimulai.';
+    return 'Menerima pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan unit Anda dimulai, serta pengumuman & himbauan penting kantor.';
   }
-  return 'Menerima notifikasi status persetujuan peminjaman armada/peralatan, ATK, Rumah Dinas, dan konfirmasi lembur Anda.';
+  return 'Menerima notifikasi pengumuman & himbauan kantor, status persetujuan peminjaman armada/peralatan, ATK, Rumah Dinas, dan konfirmasi lembur Anda.';
 }

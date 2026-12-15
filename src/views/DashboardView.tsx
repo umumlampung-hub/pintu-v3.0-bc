@@ -21,6 +21,7 @@ import { ModalShell, PaginationControls, StatusLabel } from '../components/Commo
 import { ExpiryRadarCard } from '../components/ExpiryRadarCard';
 import { MobileDashboardView } from '../components/MobileDashboardView';
 import { PegawaiInfographicCard } from '../components/PegawaiInfographicCard';
+import { PengumumanCard } from '../components/PengumumanCard';
 import { PortalAplikasiCard } from '../components/PortalAplikasiCard';
 import { usePintu } from '../context/PintuContext';
 import type { HunianRumdin } from '../types/pintu';
@@ -39,7 +40,7 @@ import {
   paginateList,
 } from '../utils/formatters';
 import { buildMorningBriefText, copyTextToClipboard } from '../utils/morningBrief';
-import { canAccessMenu, hasRole, isSekelikGuest } from '../utils/rbac';
+import { canAccessMenu, canManagePengumuman, hasRole, isSekelikGuest } from '../utils/rbac';
 
 export const DashboardView: React.FC = () => {
   const {
@@ -50,9 +51,12 @@ export const DashboardView: React.FC = () => {
     setSelectedAgendaDetail,
     setActiveMenu,
     setPengaturanSubmenu,
+    pendingFocusRecordId,
+    clearPendingFocusRecordId,
   } = usePintu();
   const isSekelik = isSekelikGuest(currentUser);
   const isAdmin = hasRole(currentUser, 'Admin');
+  const canManageInfo = canManagePengumuman(currentUser);
   const today = getTodayWib();
   const { monday, sunday } = getWeekBoundsWib(today);
   const currentMonthPrefix = today.slice(0, 7);
@@ -367,6 +371,32 @@ export const DashboardView: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Papan Pengumuman & Himbauan Internal (Non-Tamu) */}
+      <PengumumanCard
+        pengumumanList={snapshot.pengumuman || []}
+        isSekelik={isSekelik}
+        canManage={canManageInfo}
+        pendingFocusRecordId={pendingFocusRecordId}
+        onClearFocusRecordId={clearPendingFocusRecordId}
+        onCreate={async (formPayload) => {
+          await performAction('createPengumuman', formPayload as unknown as Record<string, unknown>);
+          notify(
+            'success',
+            formPayload.kirimNotifikasi
+              ? 'Pengumuman diterbitkan dan notifikasi dikirim ke seluruh pegawai.'
+              : 'Pengumuman berhasil diterbitkan.',
+          );
+        }}
+        onUpdate={async (formPayload) => {
+          await performAction('updatePengumuman', formPayload as unknown as Record<string, unknown>);
+          notify('success', 'Pengumuman berhasil diperbarui.');
+        }}
+        onDelete={async (pengumumanId) => {
+          await performAction('deletePengumuman', { pengumumanId });
+          notify('success', 'Pengumuman dihapus.');
+        }}
+      />
 
       {/* KPI Cards */}
       <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${isSekelik ? '' : 'xl:grid-cols-4'}`}>

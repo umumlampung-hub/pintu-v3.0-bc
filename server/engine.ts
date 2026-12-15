@@ -25,6 +25,8 @@ import type {
   PegawaiRecord,
   PeminjamanAset,
   PengajuanLembur,
+  PengumumanItem,
+  PengumumanKategori,
   PermintaanATK,
   PintuDatabaseSnapshot,
   RealisasiBelanja,
@@ -256,6 +258,9 @@ export class PintuEngine {
           }
           if (!Array.isArray(parsed.snapshot.helpdeskSarpras)) {
             parsed.snapshot.helpdeskSarpras = [];
+          }
+          if (!Array.isArray(parsed.snapshot.pengumuman)) {
+            parsed.snapshot.pengumuman = [];
           }
           if (!Array.isArray(parsed.pushSubscriptions)) {
             parsed.pushSubscriptions = [];
@@ -1013,6 +1018,7 @@ export class PintuEngine {
           unitKerja: structuredClone(this.state.snapshot.unitKerja),
           kategoriKegiatan: structuredClone(this.state.snapshot.kategoriKegiatan),
           agenda,
+          pengumuman: isPublic ? [] : structuredClone(this.state.snapshot.pengumuman || []),
           sessionValid: Boolean(actor && !isPublic),
           sessionUser: actor && !isPublic ? structuredClone(actor) : null,
           needsAdminSetup: this.hasInitialAdminSetupPending(),
@@ -1051,6 +1057,7 @@ export class PintuEngine {
             rumahDinas: [],
             hunianRumdin: [],
             helpdeskSarpras: [],
+            pengumuman: [],
             sessionValid: false,
             sessionUser: null,
             needsAdminSetup: this.hasInitialAdminSetupPending(),
@@ -1084,6 +1091,7 @@ export class PintuEngine {
           rumahDinas: structuredClone(snap.rumahDinas),
           hunianRumdin: structuredClone(snap.hunianRumdin),
           helpdeskSarpras: structuredClone(snap.helpdeskSarpras || []),
+          pengumuman: structuredClone(snap.pengumuman || []),
           auditLogs: isAdmin ? structuredClone(snap.auditLogs) : [],
           authLogs: isAdmin ? structuredClone(snap.authLogs) : [],
           notifications: structuredClone(snap.notifications),
@@ -1141,6 +1149,7 @@ export class PintuEngine {
           snap.rumahDinas = [];
           snap.hunianRumdin = [];
           snap.helpdeskSarpras = [];
+          snap.pengumuman = [];
         } else if (!actor.roles.includes('Admin')) {
           snap.auditLogs = [];
           snap.authLogs = [];
@@ -2702,6 +2711,260 @@ export class PintuEngine {
         }
         this.state.snapshot.helpdeskSarpras.splice(idx, 1);
         this.addAudit(actor, 'HelpdeskSarpras', 'DELETE', tiketId, `Hapus tiket ${target.nomorTiket}`);
+        this.persist();
+        return true;
+      }
+
+      case 'createPengumuman': {
+        const user = this.requireRoles(actor, [
+          'Admin',
+          'Pelaksana TURT',
+          'Pelaksana Keuangan',
+          'Pelaksana SDM',
+        ]);
+        if (!Array.isArray(this.state.snapshot.pengumuman)) {
+          this.state.snapshot.pengumuman = [];
+        }
+        const VALID_KAT: PengumumanKategori[] = [
+          'Pengumuman',
+          'Himbauan',
+          'Informasi Layanan',
+          'Urgent',
+        ];
+        const rawKat = String(payload.kategori || 'Pengumuman').trim() as PengumumanKategori;
+        const kategori: PengumumanKategori = VALID_KAT.includes(rawKat) ? rawKat : 'Pengumuman';
+        const judul = String(payload.judul || '').trim().slice(0, 140);
+        if (!judul) throw new Error('Judul pengumuman wajib diisi.');
+        const isi = String(payload.isi || '').trim().slice(0, 3000);
+        if (!isi) throw new Error('Isi pengumuman atau himbauan wajib diisi.');
+
+        const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const tanggalMulai = String(payload.tanggalMulai || todayWib).trim() || todayWib;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggalMulai)) {
+          throw new Error('Format tanggal mulai tayang tidak valid.');
+        }
+        const rawEnd = String(payload.tanggalSelesai || '').trim();
+        let tanggalSelesai: string | undefined;
+        if (rawEnd) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(rawEnd)) {
+            throw new Error('Format tanggal selesai tayang tidak valid.');
+          }
+          if (rawEnd < tanggalMulai) {
+            throw new Error('Tanggal berakhir tayang tidak boleh lebih awal dari tanggal mulai.');
+          }
+          tanggalSelesai = rawEnd;
+        }
+
+        const rawLink = String(payload.tautanLampiran || '').trim();
+        let tautanLampiran: string | undefined;
+        if (rawLink) {
+          try {
+            const parsedUrl = new URL(rawLink);
+            if (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') {
+              tautanLampiran = parsedUrl.toString();
+            }
+          } catch {
+            tautanLampiran = undefined;
+          }
+          if (!tautanLampiran) {
+            throw new Error('Tautan lampiran harus diawali https:// atau http:// yang valid.');
+          }
+        }
+        const labelLampiran = String(payload.labelLampiran || '').trim().slice(0, 60) || undefined;
+        const disematkan = Boolean(payload.disematkan);
+        const aktif = payload.aktif !== false;
+        const kirimNotifikasi = payload.kirimNotifikasi !== false;
+        const nowIso = new Date().toISOString();
+
+        const item: PengumumanItem = {
+          pengumumanId: `PNG-${Date.now()}`,
+          judul,
+          isi,
+          kategori,
+          tanggalMulai,
+          tanggalSelesai,
+          disematkan,
+          tautanLampiran,
+          labelLampiran,
+          aktif,
+          kirimNotifikasi,
+          dibuatOlehId: user.userId,
+          dibuatOlehNama: user.nama,
+          dibuatOlehRole: user.roles?.[0] || 'Admin',
+          unitId: user.unitId || 'UNIT-UMUM',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        this.state.snapshot.pengumuman.unshift(item);
+
+        const isLiveToday =
+          aktif && tanggalMulai <= todayWib && (!tanggalSelesai || tanggalSelesai >= todayWib);
+        if (kirimNotifikasi && isLiveToday) {
+          const internalTargetRoles: UserRole[] = [
+            'Admin',
+            'Pimpinan Tingkat 1',
+            'Pimpinan Tingkat 2',
+            'Sekretaris Pimpinan Tingkat 1',
+            'Sekretaris Pimpinan Tingkat 2',
+            'Pelaksana TURT',
+            'Pelaksana SDM',
+            'Pelaksana Keuangan',
+            'Approver',
+            'Pegawai',
+          ];
+          const excerpt = isi.replace(/\s+/g, ' ').slice(0, 140);
+          this.addNotification(
+            internalTargetRoles,
+            `${kategori}: ${judul}`,
+            `${excerpt}${isi.length > 140 ? '…' : ''} — oleh ${user.nama}.`,
+            'dashboard',
+            item.pengumumanId,
+          );
+        }
+
+        this.addAudit(user, 'Pengumuman', 'CREATE', item.pengumumanId, `[${kategori}] ${judul}`);
+        this.persist();
+        return item;
+      }
+
+      case 'updatePengumuman': {
+        const user = this.requireRoles(actor, [
+          'Admin',
+          'Pelaksana TURT',
+          'Pelaksana Keuangan',
+          'Pelaksana SDM',
+        ]);
+        if (!Array.isArray(this.state.snapshot.pengumuman)) {
+          this.state.snapshot.pengumuman = [];
+        }
+        const pengumumanId = String(payload.pengumumanId || '').trim();
+        const item = this.state.snapshot.pengumuman.find((p) => p.pengumumanId === pengumumanId);
+        if (!item) throw new Error('Pengumuman tidak ditemukan.');
+
+        const VALID_KAT: PengumumanKategori[] = [
+          'Pengumuman',
+          'Himbauan',
+          'Informasi Layanan',
+          'Urgent',
+        ];
+        if (payload.kategori !== undefined) {
+          const rawKat = String(payload.kategori || item.kategori).trim() as PengumumanKategori;
+          if (VALID_KAT.includes(rawKat)) item.kategori = rawKat;
+        }
+        if (payload.judul !== undefined) {
+          const judul = String(payload.judul || '').trim().slice(0, 140);
+          if (!judul) throw new Error('Judul pengumuman wajib diisi.');
+          item.judul = judul;
+        }
+        if (payload.isi !== undefined) {
+          const isi = String(payload.isi || '').trim().slice(0, 3000);
+          if (!isi) throw new Error('Isi pengumuman atau himbauan wajib diisi.');
+          item.isi = isi;
+        }
+        if (payload.tanggalMulai !== undefined) {
+          const mulai = String(payload.tanggalMulai || '').trim();
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(mulai)) {
+            throw new Error('Format tanggal mulai tayang tidak valid.');
+          }
+          item.tanggalMulai = mulai;
+        }
+        if (payload.tanggalSelesai !== undefined) {
+          const rawEnd = String(payload.tanggalSelesai || '').trim();
+          if (!rawEnd) {
+            item.tanggalSelesai = undefined;
+          } else {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(rawEnd)) {
+              throw new Error('Format tanggal selesai tayang tidak valid.');
+            }
+            item.tanggalSelesai = rawEnd;
+          }
+        }
+        if (item.tanggalSelesai && item.tanggalSelesai < item.tanggalMulai) {
+          throw new Error('Tanggal berakhir tayang tidak boleh lebih awal dari tanggal mulai.');
+        }
+        if (payload.tautanLampiran !== undefined) {
+          const rawLink = String(payload.tautanLampiran || '').trim();
+          if (!rawLink) {
+            item.tautanLampiran = undefined;
+          } else {
+            let safeUrl = '';
+            try {
+              const parsedUrl = new URL(rawLink);
+              if (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') {
+                safeUrl = parsedUrl.toString();
+              }
+            } catch {
+              safeUrl = '';
+            }
+            if (!safeUrl) {
+              throw new Error('Tautan lampiran harus diawali https:// atau http:// yang valid.');
+            }
+            item.tautanLampiran = safeUrl;
+          }
+        }
+        if (payload.labelLampiran !== undefined) {
+          item.labelLampiran = String(payload.labelLampiran || '').trim().slice(0, 60) || undefined;
+        }
+        if (payload.disematkan !== undefined) {
+          item.disematkan = Boolean(payload.disematkan);
+        }
+        if (payload.aktif !== undefined) {
+          item.aktif = Boolean(payload.aktif);
+        }
+        if (payload.kirimNotifikasi !== undefined) {
+          item.kirimNotifikasi = Boolean(payload.kirimNotifikasi);
+        }
+        item.updatedAt = new Date().toISOString();
+
+        const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const isLiveToday =
+          item.aktif &&
+          item.tanggalMulai <= todayWib &&
+          (!item.tanggalSelesai || item.tanggalSelesai >= todayWib);
+        if (payload.kirimNotifikasi === true && isLiveToday) {
+          const internalTargetRoles: UserRole[] = [
+            'Admin',
+            'Pimpinan Tingkat 1',
+            'Pimpinan Tingkat 2',
+            'Sekretaris Pimpinan Tingkat 1',
+            'Sekretaris Pimpinan Tingkat 2',
+            'Pelaksana TURT',
+            'Pelaksana SDM',
+            'Pelaksana Keuangan',
+            'Approver',
+            'Pegawai',
+          ];
+          const excerpt = item.isi.replace(/\s+/g, ' ').slice(0, 140);
+          this.addNotification(
+            internalTargetRoles,
+            `${item.kategori} (Diperbarui): ${item.judul}`,
+            `${excerpt}${item.isi.length > 140 ? '…' : ''} — oleh ${user.nama}.`,
+            'dashboard',
+            item.pengumumanId,
+          );
+        }
+
+        this.addAudit(user, 'Pengumuman', 'UPDATE', item.pengumumanId, `[${item.kategori}] ${item.judul}`);
+        this.persist();
+        return item;
+      }
+
+      case 'deletePengumuman': {
+        const user = this.requireRoles(actor, [
+          'Admin',
+          'Pelaksana TURT',
+          'Pelaksana Keuangan',
+          'Pelaksana SDM',
+        ]);
+        if (!Array.isArray(this.state.snapshot.pengumuman)) {
+          this.state.snapshot.pengumuman = [];
+        }
+        const pengumumanId = String(payload.pengumumanId || '').trim();
+        const idx = this.state.snapshot.pengumuman.findIndex((p) => p.pengumumanId === pengumumanId);
+        if (idx === -1) throw new Error('Pengumuman tidak ditemukan.');
+        const target = this.state.snapshot.pengumuman[idx];
+        this.state.snapshot.pengumuman.splice(idx, 1);
+        this.addAudit(user, 'Pengumuman', 'DELETE', pengumumanId, `Hapus ${target.kategori}: ${target.judul}`);
         this.persist();
         return true;
       }

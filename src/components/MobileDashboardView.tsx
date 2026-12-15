@@ -30,9 +30,10 @@ import {
   getTodayWib,
 } from '../utils/formatters';
 import { buildMorningBriefText, copyTextToClipboard } from '../utils/morningBrief';
-import { canAccessMenu, hasRole, isSekelikGuest } from '../utils/rbac';
+import { canAccessMenu, canManagePengumuman, hasRole, isSekelikGuest } from '../utils/rbac';
 import { ExpiryRadarCard } from './ExpiryRadarCard';
 import { PegawaiInfographicCard } from './PegawaiInfographicCard';
+import { PengumumanCard } from './PengumumanCard';
 import { PortalAplikasiCard } from './PortalAplikasiCard';
 import { UserAvatar } from './UserAvatar';
 
@@ -55,10 +56,13 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
     setPengaturanSubmenu,
     setSelectedAgendaDetail,
     setAuthModalMode,
+    pendingFocusRecordId,
+    clearPendingFocusRecordId,
   } = usePintu();
 
   const isSekelik = isSekelikGuest(currentUser);
   const isAdmin = hasRole(currentUser, 'Admin');
+  const canManageInfo = canManagePengumuman(currentUser);
   const canViewExpiryRadar = hasRole(currentUser, 'Admin', 'Pelaksana TURT');
   const canGenerateBrief = hasRole(
     currentUser,
@@ -599,6 +603,32 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
           );
         })}
       </div>
+
+      <PengumumanCard
+        compact
+        pengumumanList={snapshot.pengumuman || []}
+        isSekelik={isSekelik}
+        canManage={canManageInfo}
+        pendingFocusRecordId={pendingFocusRecordId}
+        onClearFocusRecordId={clearPendingFocusRecordId}
+        onCreate={async (formPayload) => {
+          await performAction('createPengumuman', formPayload as unknown as Record<string, unknown>);
+          notify(
+            'success',
+            formPayload.kirimNotifikasi
+              ? 'Pengumuman diterbitkan dan notifikasi dikirim ke seluruh pegawai.'
+              : 'Pengumuman berhasil diterbitkan.',
+          );
+        }}
+        onUpdate={async (formPayload) => {
+          await performAction('updatePengumuman', formPayload as unknown as Record<string, unknown>);
+          notify('success', 'Pengumuman berhasil diperbarui.');
+        }}
+        onDelete={async (pengumumanId) => {
+          await performAction('deletePengumuman', { pengumumanId });
+          notify('success', 'Pengumuman dihapus.');
+        }}
+      />
 
       {/* 5. Horizontal Featured Carousel: Agenda Hari Ini */}
       <section id="mobile-featured-agenda" className="space-y-3">

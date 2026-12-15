@@ -522,6 +522,28 @@ export interface HelpdeskSarprasTicket {
   updatedAt: string;
 }
 
+export type PengumumanKategori = 'Pengumuman' | 'Himbauan' | 'Informasi Layanan' | 'Urgent';
+
+export interface PengumumanItem {
+  pengumumanId: string;
+  judul: string;
+  isi: string;
+  kategori: PengumumanKategori;
+  tanggalMulai: string; // YYYY-MM-DD
+  tanggalSelesai?: string; // YYYY-MM-DD (kosong = tanpa batas akhir)
+  disematkan: boolean;
+  tautanLampiran?: string;
+  labelLampiran?: string;
+  aktif: boolean;
+  kirimNotifikasi?: boolean;
+  dibuatOlehId: string;
+  dibuatOlehNama: string;
+  dibuatOlehRole?: string;
+  unitId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AuditLogEntry {
   logId: string;
   timestamp: string;
@@ -655,6 +677,7 @@ export interface PintuDatabaseSnapshot {
   rumahDinas: RumahDinas[];
   hunianRumdin: HunianRumdin[];
   helpdeskSarpras?: HelpdeskSarprasTicket[];
+  pengumuman?: PengumumanItem[];
   auditLogs: AuditLogEntry[];
   authLogs: AuthLogEntry[];
   notifications: AppNotification[];

@@ -147,6 +147,7 @@ function buildBootstrapRestTables_(roles, isPublicOnly) {
     rumahDinas: isPublicOnly ? [] : readTable_('DB_RUMDIN', 'RumahDinas'),
     hunianRumdin: isPublicOnly ? [] : readTable_('DB_RUMDIN', 'HunianRumdin'),
     helpdeskSarpras: isPublicOnly ? [] : readTable_('DB_OPERATIONAL', 'HelpdeskSarpras').slice().reverse(),
+    pengumuman: isPublicOnly ? [] : readPengumumanList_(),
     users: roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM') !== -1 ? readTable_('DB_CORE', 'Users').map(sanitizeUser_) : [],
     auditLogs: roles.indexOf('Admin') !== -1 ? readTable_('DB_AUDIT', 'AuditLog').slice(-200).reverse() : [],
     authLogs: roles.indexOf('Admin') !== -1 ? readTable_('DB_AUDIT', 'AuthLog').slice(-100).reverse() : [],
@@ -166,6 +167,25 @@ function buildBootstrapRestTables_(roles, isPublicOnly) {
   };
 }
 
+function parseSheetBool_(val, defaultVal) {
+  if (val === undefined || val === null || val === '') return Boolean(defaultVal);
+  if (typeof val === 'boolean') return val;
+  var s = String(val).trim().toUpperCase();
+  if (s === 'TRUE' || s === '1' || s === 'YA') return true;
+  if (s === 'FALSE' || s === '0' || s === 'TIDAK') return false;
+  return Boolean(defaultVal);
+}
+
+function readPengumumanList_() {
+  return readTable_('DB_OPERATIONAL', 'Pengumuman').slice().reverse().map(function (p) {
+    return Object.assign({}, p, {
+      disematkan: parseSheetBool_(p.disematkan, false),
+      aktif: parseSheetBool_(p.aktif, true),
+      kirimNotifikasi: parseSheetBool_(p.kirimNotifikasi, true)
+    });
+  });
+}
+
 function getBootstrapCoreSnapshot_(actor) {
   var roles = actor && actor.roles ? actor.roles : ['Sekelik'];
   var isPublicOnly = roles.length === 0 || (roles.length === 1 && roles[0] === 'Sekelik');
@@ -174,6 +194,7 @@ function getBootstrapCoreSnapshot_(actor) {
     unitKerja: readTable_('DB_CORE', 'UnitKerja'),
     kategoriKegiatan: readTable_('DB_CORE', 'KategoriKegiatan'),
     agenda: buildBootstrapAgenda_(isPublicOnly),
+    pengumuman: isPublicOnly ? [] : readPengumumanList_(),
     sessionValid: Boolean(actor && !isPublicOnly),
     sessionUser: actor && !isPublicOnly ? actor : null,
     needsAdminSetup: typeof hasInitialAdminSetupPending_ === 'function' ? hasInitialAdminSetupPending_() : false,

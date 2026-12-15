@@ -6,6 +6,8 @@ import type {
   HelpdeskSarprasTicket,
   MenuId,
   PengaturanSubmenuId,
+  PengumumanItem,
+  PengumumanKategori,
   PintuDatabaseSnapshot,
   PortalAppColorKey,
   PortalAppIconKey,
@@ -289,6 +291,65 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     return result;
   };
 
+  const sanitizePengumumanList = (list: unknown): PengumumanItem[] => {
+    if (!Array.isArray(list)) return [];
+    const validKats: PengumumanKategori[] = [
+      'Pengumuman',
+      'Himbauan',
+      'Informasi Layanan',
+      'Urgent',
+    ];
+    const toBool = (v: unknown, def: boolean): boolean => {
+      if (v === undefined || v === null || v === '') return def;
+      if (typeof v === 'boolean') return v;
+      const s = String(v).trim().toUpperCase();
+      if (s === 'TRUE' || s === '1' || s === 'YA') return true;
+      if (s === 'FALSE' || s === '0' || s === 'TIDAK') return false;
+      return def;
+    };
+    const res: PengumumanItem[] = [];
+    for (const rawItem of list) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const p = rawItem as Partial<PengumumanItem>;
+      const judul = String(p.judul || '').trim();
+      const isi = String(p.isi || '').trim();
+      if (!judul || !isi) continue;
+      const katRaw = String(p.kategori || 'Pengumuman').trim() as PengumumanKategori;
+      let safeLink: string | undefined;
+      const rawLink = String(p.tautanLampiran || '').trim();
+      if (rawLink) {
+        try {
+          const parsed = new URL(rawLink);
+          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            safeLink = parsed.toString();
+          }
+        } catch {
+          safeLink = undefined;
+        }
+      }
+      res.push({
+        pengumumanId: String(p.pengumumanId || `PNG-${res.length + 1}`).trim(),
+        judul,
+        isi,
+        kategori: validKats.includes(katRaw) ? katRaw : 'Pengumuman',
+        tanggalMulai: String(p.tanggalMulai || '').trim().slice(0, 10) || getTodayWib(),
+        tanggalSelesai: String(p.tanggalSelesai || '').trim().slice(0, 10) || undefined,
+        disematkan: toBool(p.disematkan, false),
+        tautanLampiran: safeLink,
+        labelLampiran: String(p.labelLampiran || '').trim() || undefined,
+        aktif: toBool(p.aktif, true),
+        kirimNotifikasi: toBool(p.kirimNotifikasi, true),
+        dibuatOlehId: String(p.dibuatOlehId || '').trim(),
+        dibuatOlehNama: String(p.dibuatOlehNama || 'Pengelola').trim(),
+        dibuatOlehRole: String(p.dibuatOlehRole || '').trim() || undefined,
+        unitId: String(p.unitId || '').trim() || undefined,
+        createdAt: String(p.createdAt || '').trim(),
+        updatedAt: String(p.updatedAt || '').trim(),
+      });
+    }
+    return res;
+  };
+
   return {
     ...seed,
     ...data,
@@ -338,6 +399,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     rumahDinas: arr(data.rumahDinas),
     hunianRumdin: arr(data.hunianRumdin),
     helpdeskSarpras: arr<HelpdeskSarprasTicket>(data.helpdeskSarpras),
+    pengumuman: sanitizePengumumanList(data.pengumuman),
     users: arr(data.users),
     auditLogs: arr(data.auditLogs),
     authLogs: arr(data.authLogs),
@@ -390,6 +452,7 @@ function sanitizeSnapshotForSekelik(snap: PintuDatabaseSnapshot): PintuDatabaseS
     rumahDinas: [],
     hunianRumdin: [],
     helpdeskSarpras: [],
+    pengumuman: [],
     users: [],
     auditLogs: [],
     authLogs: [],
@@ -1244,6 +1307,34 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             lastSyncedAt: nowIso,
           };
         }
+        case 'createPengumuman': {
+          if (!result || typeof result !== 'object') return prev;
+          const item = result as PengumumanItem;
+          return {
+            ...prev,
+            pengumuman: [item, ...(prev.pengumuman || [])],
+            lastSyncedAt: nowIso,
+          };
+        }
+        case 'updatePengumuman': {
+          if (!result || typeof result !== 'object') return prev;
+          const updated = result as PengumumanItem;
+          return {
+            ...prev,
+            pengumuman: (prev.pengumuman || []).map((p) =>
+              p.pengumumanId === updated.pengumumanId ? updated : p,
+            ),
+            lastSyncedAt: nowIso,
+          };
+        }
+        case 'deletePengumuman': {
+          const pengumumanId = String(payload.pengumumanId || '');
+          return {
+            ...prev,
+            pengumuman: (prev.pengumuman || []).filter((p) => p.pengumumanId !== pengumumanId),
+            lastSyncedAt: nowIso,
+          };
+        }
         case 'createKetidakhadiran': {
           if (!result || typeof result !== 'object') return prev;
           const item = result as PintuDatabaseSnapshot['ketidakhadiran'][number];
@@ -1405,6 +1496,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const rawHasPaguField = Boolean('paguBelanja' in rawObj);
           const rawHasSipLaptopField = Boolean('sipLaptop' in rawObj);
           const rawHasHelpdeskField = Boolean('helpdeskSarpras' in rawObj);
+          const rawHasPengumumanField = Boolean('pengumuman' in rawObj);
           const isCoreOnly = rawObj.bootstrapStage === 'core' || !('rencanaBelanja' in rawObj);
           const isLegacySessionValid = rawObj.legacySessionValid === true;
           const isOutdatedGas = rawObj.outdatedGasDeployment === true;
@@ -1460,6 +1552,10 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   !rawHasHelpdeskField && hasValidSession && (prev.helpdeskSarpras || []).length > 0
                     ? prev.helpdeskSarpras
                     : data.helpdeskSarpras,
+                pengumuman:
+                  !rawHasPengumumanField && hasValidSession && (prev.pengumuman || []).length > 0
+                    ? prev.pengumuman
+                    : data.pengumuman,
               };
             }
             return {
@@ -1468,6 +1564,10 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               unitKerja: data.unitKerja,
               kategoriKegiatan: data.kategoriKegiatan,
               agenda: data.agenda,
+              pengumuman:
+                !rawHasPengumumanField && hasValidSession && (prev.pengumuman || []).length > 0
+                  ? prev.pengumuman
+                  : data.pengumuman,
               sessionValid: data.sessionValid,
               sessionUser: data.sessionUser,
               needsAdminSetup: data.needsAdminSetup,
@@ -1517,6 +1617,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 const restHasPagu = Boolean('paguBelanja' in restRawObj);
                 const restHasSipLaptop = Boolean('sipLaptop' in restRawObj);
                 const restHasHelpdesk = Boolean('helpdeskSarpras' in restRawObj);
+                const restHasPengumuman = Boolean('pengumuman' in restRawObj);
                 const normalizedRest = normalizeSnapshot(rawRest);
                 setSnapshot((prev) => ({
                   ...prev,
@@ -1550,6 +1651,10 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                     !restHasHelpdesk && (prev.helpdeskSarpras || []).length > 0
                       ? prev.helpdeskSarpras
                       : normalizedRest.helpdeskSarpras,
+                  pengumuman:
+                    !restHasPengumuman && (prev.pengumuman || []).length > 0
+                      ? prev.pengumuman
+                      : normalizedRest.pengumuman,
                   users: normalizedRest.users,
                   auditLogs: normalizedRest.auditLogs,
                   authLogs: normalizedRest.authLogs,

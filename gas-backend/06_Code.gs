@@ -920,6 +920,171 @@ function doPost(e) {
         recordAudit_(actor.userId, actor.nama, 'HelpdeskSarpras', 'DELETE', delHlpId, 'Hapus tiket ' + delHlpTarget.nomorTiket);
         return jsonResponse_(true, true);
 
+      case 'createPengumuman':
+        requireRoles(['Admin', 'Pelaksana TURT', 'Pelaksana Keuangan', 'Pelaksana SDM']);
+        var pngValidKat = ['Pengumuman', 'Himbauan', 'Informasi Layanan', 'Urgent'];
+        var pngKat = String(payload.kategori || 'Pengumuman').trim();
+        if (pngValidKat.indexOf(pngKat) === -1) pngKat = 'Pengumuman';
+        var pngJudul = String(payload.judul || '').trim().slice(0, 140);
+        if (!pngJudul) throw new Error('Judul pengumuman wajib diisi.');
+        var pngIsi = String(payload.isi || '').trim().slice(0, 3000);
+        if (!pngIsi) throw new Error('Isi pengumuman atau himbauan wajib diisi.');
+        var pngToday = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        var pngMulai = String(payload.tanggalMulai || pngToday).trim() || pngToday;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(pngMulai)) {
+          throw new Error('Format tanggal mulai tayang tidak valid.');
+        }
+        var pngSelesai = String(payload.tanggalSelesai || '').trim();
+        if (pngSelesai) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(pngSelesai)) {
+            throw new Error('Format tanggal selesai tayang tidak valid.');
+          }
+          if (pngSelesai < pngMulai) {
+            throw new Error('Tanggal berakhir tayang tidak boleh lebih awal dari tanggal mulai.');
+          }
+        }
+        var pngLink = String(payload.tautanLampiran || '').trim();
+        if (pngLink && !/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(pngLink)) {
+          throw new Error('Tautan lampiran harus diawali https:// atau http:// yang valid.');
+        }
+        var pngLabel = String(payload.labelLampiran || '').trim().slice(0, 60);
+        var pngPin = Boolean(payload.disematkan);
+        var pngAktif = payload.aktif !== false;
+        var pngNotif = payload.kirimNotifikasi !== false;
+        var pngNowIso = new Date().toISOString();
+        var pngSaved = appendRecord_('DB_OPERATIONAL', 'Pengumuman', {
+          pengumumanId: 'PNG-' + Date.now(),
+          judul: pngJudul,
+          isi: pngIsi,
+          kategori: pngKat,
+          tanggalMulai: pngMulai,
+          tanggalSelesai: pngSelesai,
+          disematkan: pngPin,
+          tautanLampiran: pngLink,
+          labelLampiran: pngLabel,
+          aktif: pngAktif,
+          kirimNotifikasi: pngNotif,
+          dibuatOlehId: actor.userId,
+          dibuatOlehNama: actor.nama,
+          dibuatOlehRole: (actor.roles && actor.roles[0]) || 'Admin',
+          unitId: actor.unitId || 'UNIT-UMUM',
+          createdAt: pngNowIso,
+          updatedAt: pngNowIso
+        });
+        var pngIsLive = pngAktif && pngMulai <= pngToday && (!pngSelesai || pngSelesai >= pngToday);
+        if (pngNotif && pngIsLive) {
+          var pngExcerpt = pngIsi.replace(/\s+/g, ' ').slice(0, 140);
+          createNotification_(
+            ['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT', 'Pelaksana SDM', 'Pelaksana Keuangan', 'Approver', 'Pegawai'],
+            '',
+            pngKat + ': ' + pngJudul,
+            pngExcerpt + (pngIsi.length > 140 ? '…' : '') + ' — oleh ' + actor.nama + '.',
+            'dashboard',
+            pngSaved.pengumumanId
+          );
+        }
+        recordAudit_(actor.userId, actor.nama, 'Pengumuman', 'CREATE', pngSaved.pengumumanId, '[' + pngKat + '] ' + pngJudul);
+        return jsonResponse_(true, Object.assign({}, pngSaved, {
+          disematkan: pngPin,
+          aktif: pngAktif,
+          kirimNotifikasi: pngNotif
+        }));
+
+      case 'updatePengumuman':
+        requireRoles(['Admin', 'Pelaksana TURT', 'Pelaksana Keuangan', 'Pelaksana SDM']);
+        var updPngId = String(payload.pengumumanId || '').trim();
+        var updPngList = readTable_('DB_OPERATIONAL', 'Pengumuman');
+        var updPngTarget = null;
+        for (var upi = 0; upi < updPngList.length; upi++) {
+          if (String(updPngList[upi].pengumumanId) === updPngId) { updPngTarget = updPngList[upi]; break; }
+        }
+        if (!updPngTarget) throw new Error('Pengumuman tidak ditemukan.');
+        var updPngFields = { updatedAt: new Date().toISOString() };
+        var validUpdKat = ['Pengumuman', 'Himbauan', 'Informasi Layanan', 'Urgent'];
+        if (payload.kategori !== undefined) {
+          var nextKat = String(payload.kategori || updPngTarget.kategori).trim();
+          if (validUpdKat.indexOf(nextKat) !== -1) updPngFields.kategori = nextKat;
+        }
+        if (payload.judul !== undefined) {
+          var nextJudul = String(payload.judul || '').trim().slice(0, 140);
+          if (!nextJudul) throw new Error('Judul pengumuman wajib diisi.');
+          updPngFields.judul = nextJudul;
+        }
+        if (payload.isi !== undefined) {
+          var nextIsi = String(payload.isi || '').trim().slice(0, 3000);
+          if (!nextIsi) throw new Error('Isi pengumuman atau himbauan wajib diisi.');
+          updPngFields.isi = nextIsi;
+        }
+        if (payload.tanggalMulai !== undefined) {
+          var nextMulai = String(payload.tanggalMulai || '').trim();
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(nextMulai)) throw new Error('Format tanggal mulai tayang tidak valid.');
+          updPngFields.tanggalMulai = nextMulai;
+        }
+        if (payload.tanggalSelesai !== undefined) {
+          var nextSelesai = String(payload.tanggalSelesai || '').trim();
+          if (nextSelesai && !/^\d{4}-\d{2}-\d{2}$/.test(nextSelesai)) {
+            throw new Error('Format tanggal selesai tayang tidak valid.');
+          }
+          updPngFields.tanggalSelesai = nextSelesai;
+        }
+        var effMulai = updPngFields.tanggalMulai !== undefined ? updPngFields.tanggalMulai : String(updPngTarget.tanggalMulai || '');
+        var effSelesai = updPngFields.tanggalSelesai !== undefined ? updPngFields.tanggalSelesai : String(updPngTarget.tanggalSelesai || '');
+        if (effSelesai && effSelesai < effMulai) {
+          throw new Error('Tanggal berakhir tayang tidak boleh lebih awal dari tanggal mulai.');
+        }
+        if (payload.tautanLampiran !== undefined) {
+          var nextLink = String(payload.tautanLampiran || '').trim();
+          if (nextLink && !/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(nextLink)) {
+            throw new Error('Tautan lampiran harus diawali https:// atau http:// yang valid.');
+          }
+          updPngFields.tautanLampiran = nextLink;
+        }
+        if (payload.labelLampiran !== undefined) {
+          updPngFields.labelLampiran = String(payload.labelLampiran || '').trim().slice(0, 60);
+        }
+        if (payload.disematkan !== undefined) updPngFields.disematkan = Boolean(payload.disematkan);
+        if (payload.aktif !== undefined) updPngFields.aktif = Boolean(payload.aktif);
+        if (payload.kirimNotifikasi !== undefined) updPngFields.kirimNotifikasi = Boolean(payload.kirimNotifikasi);
+        var updPngSaved = updateRecordById_('DB_OPERATIONAL', 'Pengumuman', 'pengumumanId', updPngId, updPngFields);
+        var finalPngPin = updPngFields.disematkan !== undefined ? updPngFields.disematkan : parseSheetBool_(updPngTarget.disematkan, false);
+        var finalPngAktif = updPngFields.aktif !== undefined ? updPngFields.aktif : parseSheetBool_(updPngTarget.aktif, true);
+        var finalPngNotif = updPngFields.kirimNotifikasi !== undefined ? updPngFields.kirimNotifikasi : parseSheetBool_(updPngTarget.kirimNotifikasi, true);
+        var finalPngKat = updPngFields.kategori || updPngTarget.kategori || 'Pengumuman';
+        var finalPngJudul = updPngFields.judul || updPngTarget.judul || '';
+        var finalPngIsi = updPngFields.isi || updPngTarget.isi || '';
+        var updPngToday = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        var updPngLive = finalPngAktif && effMulai <= updPngToday && (!effSelesai || effSelesai >= updPngToday);
+        if (payload.kirimNotifikasi === true && updPngLive) {
+          var updPngExcerpt = String(finalPngIsi).replace(/\s+/g, ' ').slice(0, 140);
+          createNotification_(
+            ['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT', 'Pelaksana SDM', 'Pelaksana Keuangan', 'Approver', 'Pegawai'],
+            '',
+            finalPngKat + ' (Diperbarui): ' + finalPngJudul,
+            updPngExcerpt + (String(finalPngIsi).length > 140 ? '…' : '') + ' — oleh ' + actor.nama + '.',
+            'dashboard',
+            updPngId
+          );
+        }
+        recordAudit_(actor.userId, actor.nama, 'Pengumuman', 'UPDATE', updPngId, '[' + finalPngKat + '] ' + finalPngJudul);
+        return jsonResponse_(true, Object.assign({}, updPngSaved, {
+          disematkan: finalPngPin,
+          aktif: finalPngAktif,
+          kirimNotifikasi: finalPngNotif
+        }));
+
+      case 'deletePengumuman':
+        requireRoles(['Admin', 'Pelaksana TURT', 'Pelaksana Keuangan', 'Pelaksana SDM']);
+        var delPngId = String(payload.pengumumanId || '').trim();
+        var delPngRows = readTable_('DB_OPERATIONAL', 'Pengumuman');
+        var delPngTarget = null;
+        for (var dpi = 0; dpi < delPngRows.length; dpi++) {
+          if (String(delPngRows[dpi].pengumumanId) === delPngId) { delPngTarget = delPngRows[dpi]; break; }
+        }
+        if (!delPngTarget) throw new Error('Pengumuman tidak ditemukan.');
+        deleteRecordById_('DB_OPERATIONAL', 'Pengumuman', 'pengumumanId', delPngId);
+        recordAudit_(actor.userId, actor.nama, 'Pengumuman', 'DELETE', delPngId, 'Hapus ' + delPngTarget.kategori + ': ' + delPngTarget.judul);
+        return jsonResponse_(true, true);
+
       case 'createKetidakhadiran':
         requireRoles(['Admin', 'Pelaksana SDM']);
         var rawAbsDoc = payload.docBase64 || payload.docDataUrl || '';

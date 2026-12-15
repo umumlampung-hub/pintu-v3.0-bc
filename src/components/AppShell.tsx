@@ -78,6 +78,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     searchQuery,
     setSearchQuery,
     setSelectedAgendaDetail,
+    setPendingFocusRecordId,
     setAuthModalMode,
     refreshData,
     isSyncing,
@@ -690,6 +691,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                                     setActiveMenu(n.targetTab);
                                   }
                                   if (n.targetRecordId) {
+                                    setPendingFocusRecordId(n.targetRecordId);
                                     const linkedAgenda = snapshot.agenda.find((a) => a.agendaId === n.targetRecordId);
                                     if (linkedAgenda) {
                                       setSelectedAgendaDetail(linkedAgenda);

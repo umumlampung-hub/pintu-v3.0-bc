@@ -479,6 +479,14 @@ function collectPendingAgendaReminders_() {
     newLogs.push(expiryResult.logs[eli]);
   }
 
+  var helpdeskResult = collectPendingHelpdeskReminders_(todayWib, sentMap, nowIso);
+  for (var hi = 0; hi < helpdeskResult.items.length; hi++) {
+    items.push(helpdeskResult.items[hi]);
+  }
+  for (var hli = 0; hli < helpdeskResult.logs.length; hli++) {
+    newLogs.push(helpdeskResult.logs[hli]);
+  }
+
   if (newLogs.length > 0) {
     appendRecordsBatch_('DB_AUDIT', 'AgendaReminderLog', newLogs);
   }
@@ -740,6 +748,110 @@ function collectPendingExpiryReminders_(todayWib, sentMap, nowIso) {
       targetTab: 'dashboard',
       targetRecordId: '',
       tag: 'exp-radar-batch-' + todayWib,
+      createdAt: nowIso
+    }],
+    logs: logs
+  };
+}
+
+function collectPendingHelpdeskReminders_(todayWib, sentMap, nowIso) {
+  var candidates = [];
+  var logs = [];
+  var targetRoles = ['Pelaksana TURT'];
+
+  function enqueueHlpCandidate(cand) {
+    if (sentMap[cand.remKey]) return;
+    sentMap[cand.remKey] = true;
+    candidates.push(cand);
+    logs.push({
+      remKey: cand.remKey,
+      agendaId: cand.targetRecordId,
+      reminderType: cand.reminderType,
+      sentAt: nowIso
+    });
+  }
+
+  var hlpList = readTable_('DB_OPERATIONAL', 'HelpdeskSarpras');
+  for (var i = 0; i < hlpList.length; i++) {
+    var tiket = hlpList[i];
+    if (!tiket || !tiket.tiketId) continue;
+
+    if (tiket.status === 'Baru') {
+      var isUrgent = tiket.prioritas === 'Darurat' || tiket.prioritas === 'Mendesak';
+      var remKey = isUrgent
+        ? ('HLP_NEW_URG_' + tiket.tiketId + '_' + todayWib)
+        : ('HLP_NEW_' + tiket.tiketId + '_' + todayWib);
+      enqueueHlpCandidate({
+        remKey: remKey,
+        reminderType: 'HLP_NEW',
+        urgencyRank: tiket.prioritas === 'Darurat' ? 0 : (tiket.prioritas === 'Mendesak' ? 1 : 2),
+        title: 'Pengingat Helpdesk Sarpras (' + tiket.prioritas + ')',
+        message: tiket.nomorTiket + ' · ' + tiket.kategori + ' (' + tiket.lokasi + '): ' + tiket.judul + ' — menunggu respon Pelaksana TURT.',
+        shortSummary: tiket.nomorTiket + ' (' + tiket.prioritas + ' · ' + tiket.kategori + ')',
+        targetRecordId: String(tiket.tiketId),
+        tag: 'hlp-rem-' + tiket.tiketId
+      });
+      continue;
+    }
+
+    if ((tiket.status === 'Diproses' || tiket.status === 'Menunggu Suku Cadang') && tiket.estimasiSelesai) {
+      var daysLeft = diffDaysIsoGas_(todayWib, tiket.estimasiSelesai);
+      if (daysLeft !== null && daysLeft <= 0) {
+        var dueTxt = daysLeft < 0 ? ('lewat ' + Math.abs(daysLeft) + ' hari') : 'jatuh tempo hari ini';
+        enqueueHlpCandidate({
+          remKey: 'HLP_DUE_' + tiket.tiketId + '_' + todayWib,
+          reminderType: 'HLP_DUE',
+          urgencyRank: daysLeft < 0 ? 0 : 1,
+          title: 'Jatuh Tempo Tindak Lanjut Helpdesk',
+          message: tiket.nomorTiket + ' · ' + tiket.judul + ' (' + tiket.lokasi + '): estimasi selesai ' + dueTxt + '.',
+          shortSummary: tiket.nomorTiket + ' (' + dueTxt + ')',
+          targetRecordId: String(tiket.tiketId),
+          tag: 'hlp-due-' + tiket.tiketId
+        });
+      }
+    }
+  }
+
+  if (candidates.length === 0) {
+    return { items: [], logs: [] };
+  }
+
+  candidates.sort(function (a, b) {
+    return a.urgencyRank - b.urgencyRank;
+  });
+
+  if (candidates.length <= 2) {
+    var singleItems = [];
+    for (var ci = 0; ci < candidates.length; ci++) {
+      var c = candidates[ci];
+      singleItems.push({
+        notifId: 'REM-' + c.remKey,
+        targetRoles: targetRoles.slice(),
+        unitScopedRoles: [],
+        scopedUnitIds: [],
+        title: c.title,
+        message: c.message,
+        targetTab: 'helpdesk-sarpras',
+        targetRecordId: c.targetRecordId,
+        tag: c.tag,
+        createdAt: nowIso
+      });
+    }
+    return { items: singleItems, logs: logs };
+  }
+
+  var preview = candidates[0].shortSummary + '; ' + candidates[1].shortSummary;
+  return {
+    items: [{
+      notifId: 'REM-HLP-BATCH-' + todayWib + '-' + candidates.length,
+      targetRoles: targetRoles.slice(),
+      unitScopedRoles: [],
+      scopedUnitIds: [],
+      title: candidates.length + ' Tiket Helpdesk Sarpras Perlu Tindak Lanjut',
+      message: preview + ' (+' + (candidates.length - 2) + ' lainnya). Buka Helpdesk Sarpras.',
+      targetTab: 'helpdesk-sarpras',
+      targetRecordId: '',
+      tag: 'hlp-batch-' + todayWib,
       createdAt: nowIso
     }],
     logs: logs

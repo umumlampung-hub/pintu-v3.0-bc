@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
+  BellRing,
   Camera,
   CheckCircle2,
   ClipboardList,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { usePintu } from '../context/PintuContext';
+import { useWebPush } from '../hooks/useWebPush';
 import { callPintuApi } from '../services/pintuApi';
 import type {
   HelpdeskKategori,
@@ -68,8 +70,18 @@ function formatWaLink(raw: string): string {
 }
 
 export const HelpdeskSarprasView: React.FC = () => {
-  const { snapshot, currentUser, token, performAction, notify } = usePintu();
+  const {
+    snapshot,
+    currentUser,
+    token,
+    performAction,
+    notify,
+    pendingFocusRecordId,
+    clearPendingFocusRecordId,
+  } = usePintu();
   const isManager = hasRole(currentUser, 'Admin', 'Pelaksana TURT');
+  const isPelaksanaTurt = hasRole(currentUser, 'Pelaksana TURT');
+  const webPush = useWebPush();
 
   const tickets = useMemo(
     () =>
@@ -120,6 +132,15 @@ export const HelpdeskSarprasView: React.FC = () => {
   useEffect(() => {
     setNoWaPelapor((prev) => prev || currentUser?.noWa || '');
   }, [currentUser?.noWa]);
+
+  useEffect(() => {
+    if (!pendingFocusRecordId) return;
+    const matched = tickets.find((t) => t.tiketId === pendingFocusRecordId);
+    if (matched) {
+      setSelectedTicket(matched);
+      clearPendingFocusRecordId();
+    }
+  }, [pendingFocusRecordId, tickets, clearPendingFocusRecordId]);
 
   useEffect(() => {
     if (!selectedTicket) {
@@ -462,6 +483,64 @@ export const HelpdeskSarprasView: React.FC = () => {
           Lapor Kerusakan
         </button>
       </div>
+
+      {/* Pelaksana TURT Push Notification Status & Quick Activation */}
+      {isPelaksanaTurt && webPush.supported && (
+        <div className="flex flex-col gap-3 rounded-xl border border-[#E5EAF1] bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+          <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
+            <BellRing
+              className={`mt-0.5 h-4 w-4 shrink-0 sm:mt-0 ${
+                webPush.isSubscribed
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-amber-600 dark:text-amber-400'
+              }`}
+            />
+            <div className="min-w-0 text-xs">
+              {webPush.isSubscribed ? (
+                <p className="font-medium text-slate-800 dark:text-slate-100">
+                  Push Notifikasi Helpdesk Sarpras aktif untuk Pelaksana TURT — laporan kerusakan baru &amp; pengingat tiket dikirim otomatis ke perangkat ini.
+                </p>
+              ) : webPush.iosNeedsInstall ? (
+                <p className="font-medium text-slate-700 dark:text-slate-200">
+                  Di iPhone/iPad, pasang PINTU ke Layar Utama (Share → Add to Home Screen) untuk mengaktifkan Push Notifikasi Helpdesk Sarpras bagi Pelaksana TURT.
+                </p>
+              ) : webPush.permission === 'denied' ? (
+                <p className="font-medium text-rose-700 dark:text-rose-300">
+                  Izin notifikasi browser diblokir. Izinkan notifikasi di pengaturan situs agar Pelaksana TURT dapat menerima Push Notifikasi Helpdesk Sarpras.
+                </p>
+              ) : (
+                <p className="font-medium text-slate-700 dark:text-slate-200">
+                  Aktifkan Push Notifikasi perangkat agar Pelaksana TURT langsung mendapat peringatan saat ada laporan kerusakan atau tiket mendesak.
+                </p>
+              )}
+            </div>
+          </div>
+
+          {!webPush.iosNeedsInstall && webPush.permission !== 'denied' && (
+            <div className="flex shrink-0 items-center gap-2">
+              {webPush.isSubscribed ? (
+                <button
+                  type="button"
+                  disabled={webPush.busy}
+                  onClick={() => void webPush.sendTestPush()}
+                  className="min-h-[34px] rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#102648]"
+                >
+                  {webPush.busy ? 'Mengirim...' : 'Kirim Uji Push'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={webPush.busy}
+                  onClick={() => void webPush.enablePush()}
+                  className="min-h-[36px] rounded-lg bg-pintu-primary px-3.5 py-1.5 text-[11px] font-semibold whitespace-nowrap text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-0"
+                >
+                  {webPush.busy ? 'Mengaktifkan...' : 'Aktifkan Notifikasi Push'}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

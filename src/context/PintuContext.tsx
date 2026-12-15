@@ -80,6 +80,9 @@ interface PintuContextValue {
   setEditingAgenda: (agenda: AgendaItem | null) => void;
   peminjamanPrefill: PeminjamanFormPrefill | null;
   setPeminjamanPrefill: (prefill: PeminjamanFormPrefill | null) => void;
+  pendingFocusRecordId: string;
+  setPendingFocusRecordId: (recordId: string) => void;
+  clearPendingFocusRecordId: () => void;
   authModalMode: 'login' | 'register' | 'forgot' | 'profile' | null;
   setAuthModalMode: (mode: 'login' | 'register' | 'forgot' | 'profile' | null) => void;
   refreshData: (silent?: boolean) => Promise<void>;
@@ -340,6 +343,8 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [selectedAgendaDetail, setSelectedAgendaDetail] = useState<AgendaItem | null>(null);
   const [editingAgenda, setEditingAgenda] = useState<AgendaItem | null>(null);
   const [peminjamanPrefill, setPeminjamanPrefill] = useState<PeminjamanFormPrefill | null>(null);
+  const [pendingFocusRecordId, setPendingFocusRecordId] = useState<string>('');
+  const clearPendingFocusRecordId = useCallback(() => setPendingFocusRecordId(''), []);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | 'forgot' | 'profile' | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -455,6 +460,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       if (recParam) {
         pendingNotifRecordRef.current = recParam;
+        setPendingFocusRecordId(recParam);
       }
       if (tabParam || recParam) {
         window.history.replaceState({}, '', window.location.pathname);
@@ -472,6 +478,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       if (data.targetRecordId) {
         pendingNotifRecordRef.current = data.targetRecordId;
+        setPendingFocusRecordId(data.targetRecordId);
       }
     };
     navigator.serviceWorker.addEventListener('message', handleSwMessage);
@@ -1741,6 +1748,9 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setEditingAgenda,
         peminjamanPrefill,
         setPeminjamanPrefill,
+        pendingFocusRecordId,
+        setPendingFocusRecordId,
+        clearPendingFocusRecordId,
         authModalMode,
         setAuthModalMode,
         refreshData,

@@ -479,28 +479,6 @@ export const DashboardView: React.FC = () => {
         />
       )}
 
-      {/* Portal Aplikasi Terkait (Pintasan Web App Kanwil seperti AKSARA, SAKTI, OM-SPAN) */}
-      <PortalAplikasiCard
-        apps={snapshot.config.portalAplikasi || []}
-        isAdmin={isAdmin}
-        isSekelik={isSekelik}
-        onManageLinks={() => {
-          setPengaturanSubmenu('portal-aplikasi');
-          setActiveMenu('pengaturan');
-        }}
-        onReorderApps={
-          isAdmin
-            ? (nextApps) => {
-                performAction('updateConfig', { portalAplikasi: nextApps })
-                  .then(() => notify('success', 'Urutan kartu Portal Aplikasi Terkait diperbarui.'))
-                  .catch((err) =>
-                    notify('error', err instanceof Error ? err.message : 'Gagal memperbarui urutan aplikasi.'),
-                  );
-              }
-            : undefined
-        }
-      />
-
       {/* Main Grid: Agenda Hari Ini + Ketersediaan Pegawai & Plh */}
       <div className={`grid grid-cols-1 gap-6 ${isSekelik ? '' : 'xl:grid-cols-3'}`}>
         <div className={`${isSekelik ? '' : 'xl:col-span-2 '}rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]`}>
@@ -795,6 +773,28 @@ export const DashboardView: React.FC = () => {
           onPageChange={setUpcomingPage}
         />
       </div>
+
+      {/* Portal Aplikasi Terkait (Pintasan Web App Kanwil seperti AKSARA, SAKTI, OM-SPAN) */}
+      <PortalAplikasiCard
+        apps={snapshot.config.portalAplikasi || []}
+        isAdmin={isAdmin}
+        isSekelik={isSekelik}
+        onManageLinks={() => {
+          setPengaturanSubmenu('portal-aplikasi');
+          setActiveMenu('pengaturan');
+        }}
+        onReorderApps={
+          isAdmin
+            ? (nextApps) => {
+                performAction('updateConfig', { portalAplikasi: nextApps })
+                  .then(() => notify('success', 'Urutan kartu Portal Aplikasi Terkait diperbarui.'))
+                  .catch((err) =>
+                    notify('error', err instanceof Error ? err.message : 'Gagal memperbarui urutan aplikasi.'),
+                  );
+              }
+            : undefined
+        }
+      />
 
       {/* Pengingat Masa Berlaku & Showcase Belanja + Rumah Dinas */}
       {!isSekelik && (

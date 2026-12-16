@@ -2726,13 +2726,20 @@ export class PintuEngine {
           this.state.snapshot.pengumuman = [];
         }
         const VALID_KAT: PengumumanKategori[] = [
-          'Pengumuman',
+          'Pengumuman Resmi',
           'Himbauan',
+          'Agenda Penting',
+          'Info Kepegawaian',
           'Informasi Layanan',
           'Urgent',
         ];
-        const rawKat = String(payload.kategori || 'Pengumuman').trim() as PengumumanKategori;
-        const kategori: PengumumanKategori = VALID_KAT.includes(rawKat) ? rawKat : 'Pengumuman';
+        const rawKatInput = String(payload.kategori || 'Pengumuman Resmi').trim();
+        const mappedKat = (
+          rawKatInput === 'Pengumuman' ? 'Pengumuman Resmi' : rawKatInput
+        ) as PengumumanKategori;
+        const kategori: PengumumanKategori = VALID_KAT.includes(mappedKat)
+          ? mappedKat
+          : 'Pengumuman Resmi';
         const judul = String(payload.judul || '').trim().slice(0, 140);
         if (!judul) throw new Error('Judul pengumuman wajib diisi.');
         const isi = String(payload.isi || '').trim().slice(0, 3000);
@@ -2842,14 +2849,19 @@ export class PintuEngine {
         if (!item) throw new Error('Pengumuman tidak ditemukan.');
 
         const VALID_KAT: PengumumanKategori[] = [
-          'Pengumuman',
+          'Pengumuman Resmi',
           'Himbauan',
+          'Agenda Penting',
+          'Info Kepegawaian',
           'Informasi Layanan',
           'Urgent',
         ];
         if (payload.kategori !== undefined) {
-          const rawKat = String(payload.kategori || item.kategori).trim() as PengumumanKategori;
-          if (VALID_KAT.includes(rawKat)) item.kategori = rawKat;
+          const rawKatInput = String(payload.kategori || item.kategori).trim();
+          const mappedKat = (
+            rawKatInput === 'Pengumuman' ? 'Pengumuman Resmi' : rawKatInput
+          ) as PengumumanKategori;
+          if (VALID_KAT.includes(mappedKat)) item.kategori = mappedKat;
         }
         if (payload.judul !== undefined) {
           const judul = String(payload.judul || '').trim().slice(0, 140);

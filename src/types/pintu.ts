@@ -522,7 +522,14 @@ export interface HelpdeskSarprasTicket {
   updatedAt: string;
 }
 
-export type PengumumanKategori = 'Pengumuman' | 'Himbauan' | 'Informasi Layanan' | 'Urgent';
+export type PengumumanKategori =
+  | 'Pengumuman Resmi'
+  | 'Himbauan'
+  | 'Agenda Penting'
+  | 'Info Kepegawaian'
+  | 'Informasi Layanan'
+  | 'Urgent'
+  | 'Pengumuman';
 
 export interface PengumumanItem {
   pengumumanId: string;

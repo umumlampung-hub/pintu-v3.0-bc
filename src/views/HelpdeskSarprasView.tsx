@@ -14,6 +14,8 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  Volume2,
+  VolumeX,
   Wrench,
   X,
 } from 'lucide-react';
@@ -517,7 +519,25 @@ export const HelpdeskSarprasView: React.FC = () => {
           </div>
 
           {!webPush.iosNeedsInstall && webPush.permission !== 'denied' && (
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => webPush.toggleSound()}
+                title={webPush.soundEnabled ? 'Senyapkan suara notifikasi' : 'Aktifkan suara notifikasi'}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap text-slate-700 transition hover:bg-slate-100 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#102648]"
+              >
+                {webPush.soundEnabled ? (
+                  <>
+                    <Volume2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    Suara Aktif
+                  </>
+                ) : (
+                  <>
+                    <VolumeX className="h-3.5 w-3.5 text-slate-400" />
+                    Suara Senyap
+                  </>
+                )}
+              </button>
               {webPush.isSubscribed ? (
                 <button
                   type="button"

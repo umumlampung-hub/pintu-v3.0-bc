@@ -2,6 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { usePintu } from '../context/PintuContext';
 import { callPintuApi } from '../services/pintuApi';
 import {
+  isPushSoundEnabled,
+  playNotificationChime,
+  setPushSoundEnabled,
+  syncSwSoundPreference,
+  unlockNotificationAudio,
+} from '../utils/notificationSound';
+import {
   describePushScopeForRoles,
   getCurrentPushEndpoint,
   getCurrentPushSubscription,
@@ -21,6 +28,7 @@ export function useWebPush() {
   const [isSubscribed, setIsSubscribed] = useState<boolean>(false);
   const [vapidEnabled, setVapidEnabled] = useState<boolean>(true);
   const [busy, setBusy] = useState<boolean>(false);
+  const [soundEnabled, setSoundEnabledState] = useState<boolean>(() => isPushSoundEnabled());
 
   const refreshStatus = useCallback(async () => {
     const sup = isPushApiSupported();
@@ -40,6 +48,32 @@ export function useWebPush() {
     void refreshStatus();
   }, [refreshStatus, currentUser?.userId]);
 
+  const toggleSound = useCallback(() => {
+    const next = !isPushSoundEnabled();
+    setPushSoundEnabled(next);
+    setSoundEnabledState(next);
+    if (next) {
+      void unlockNotificationAudio().then((ok) => {
+        if (ok) void playNotificationChime({ force: true });
+      });
+      notify('success', 'Suara notifikasi push diaktifkan.');
+    } else {
+      notify('info', 'Suara notifikasi push disenyapkan.');
+    }
+    return next;
+  }, [notify]);
+
+  const testSound = useCallback(async () => {
+    await unlockNotificationAudio();
+    const played = await playNotificationChime({ force: true });
+    if (played) {
+      notify('info', 'Memutar nada dering notifikasi PINTU.');
+    } else {
+      notify('error', 'Browser memblokir pemutaran audio. Coba klik tombol sekali lagi.');
+    }
+    return played;
+  }, [notify]);
+
   const enablePush = useCallback(async () => {
     if (!currentUser || !token) {
       notify('error', 'Silakan login terlebih dahulu untuk mengaktifkan notifikasi perangkat.');
@@ -47,6 +81,7 @@ export function useWebPush() {
     }
     setBusy(true);
     try {
+      void unlockNotificationAudio();
       const keyRes = await callPintuApi<{ enabled: boolean; publicKey: string }>(
         'getVapidPublicKey',
         {},
@@ -63,6 +98,7 @@ export function useWebPush() {
         subPayload as unknown as Record<string, unknown>,
         token,
       );
+      await syncSwSoundPreference(isPushSoundEnabled());
       await refreshStatus();
       notify('success', 'Notifikasi Push berhasil diaktifkan di perangkat ini.');
       return true;
@@ -97,6 +133,7 @@ export function useWebPush() {
     if (!currentUser || !token) return false;
     setBusy(true);
     try {
+      void unlockNotificationAudio();
       const endpoint = await getCurrentPushEndpoint();
       if (!endpoint) {
         throw new Error('Perangkat belum terdaftar. Aktifkan Notifikasi Push terlebih dahulu.');
@@ -107,6 +144,9 @@ export function useWebPush() {
         token,
       );
       if (Number(res?.sent || 0) > 0) {
+        if (isPushSoundEnabled()) {
+          void playNotificationChime({ force: true });
+        }
         notify('success', 'Notifikasi uji terkirim ke perangkat ini.');
         return true;
       }
@@ -127,10 +167,13 @@ export function useWebPush() {
     isSubscribed,
     vapidEnabled,
     busy,
+    soundEnabled,
     roleScopeDescription: describePushScopeForRoles(currentUser?.roles || ['Pegawai']),
     refreshStatus,
     enablePush,
     disablePush,
     sendTestPush,
+    toggleSound,
+    testSound,
   };
 }

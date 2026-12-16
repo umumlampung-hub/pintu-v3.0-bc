@@ -17,6 +17,8 @@ import {
   Smartphone,
   Trash2,
   UserPlus,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
@@ -1235,6 +1237,43 @@ export const AuthModals: React.FC = () => {
                             </button>
                           </>
                         )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
+                        <div className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                          {webPush.soundEnabled ? (
+                            <Volume2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <VolumeX className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          )}
+                          <span>
+                            Suara Notifikasi:{' '}
+                            <strong className="font-semibold text-slate-800 dark:text-white">
+                              {webPush.soundEnabled ? 'Aktif' : 'Senyap'}
+                            </strong>
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void webPush.testSound()}
+                            className="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-[#DFE4EC] bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-pintu-primary hover:text-pintu-ink dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:border-pintu-accent"
+                          >
+                            <Volume2 className="h-3 w-3" />
+                            Tes Suara
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => webPush.toggleSound()}
+                            className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                              webPush.soundEnabled
+                                ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                : 'border border-[#DFE4EC] bg-slate-100 text-slate-600 hover:bg-slate-200 dark:border-[#1E3557] dark:bg-slate-800 dark:text-slate-300'
+                            }`}
+                          >
+                            {webPush.soundEnabled ? 'Senyapkan' : 'Aktifkan Suara'}
+                          </button>
+                        </div>
                       </div>
                     </>
                   )}

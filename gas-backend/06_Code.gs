@@ -922,9 +922,10 @@ function doPost(e) {
 
       case 'createPengumuman':
         requireRoles(['Admin', 'Pelaksana TURT', 'Pelaksana Keuangan', 'Pelaksana SDM']);
-        var pngValidKat = ['Pengumuman', 'Himbauan', 'Informasi Layanan', 'Urgent'];
-        var pngKat = String(payload.kategori || 'Pengumuman').trim();
-        if (pngValidKat.indexOf(pngKat) === -1) pngKat = 'Pengumuman';
+        var pngValidKat = ['Pengumuman Resmi', 'Himbauan', 'Agenda Penting', 'Info Kepegawaian', 'Informasi Layanan', 'Urgent'];
+        var pngKat = String(payload.kategori || 'Pengumuman Resmi').trim();
+        if (pngKat === 'Pengumuman') pngKat = 'Pengumuman Resmi';
+        if (pngValidKat.indexOf(pngKat) === -1) pngKat = 'Pengumuman Resmi';
         var pngJudul = String(payload.judul || '').trim().slice(0, 140);
         if (!pngJudul) throw new Error('Judul pengumuman wajib diisi.');
         var pngIsi = String(payload.isi || '').trim().slice(0, 3000);
@@ -1000,9 +1001,10 @@ function doPost(e) {
         }
         if (!updPngTarget) throw new Error('Pengumuman tidak ditemukan.');
         var updPngFields = { updatedAt: new Date().toISOString() };
-        var validUpdKat = ['Pengumuman', 'Himbauan', 'Informasi Layanan', 'Urgent'];
+        var validUpdKat = ['Pengumuman Resmi', 'Himbauan', 'Agenda Penting', 'Info Kepegawaian', 'Informasi Layanan', 'Urgent'];
         if (payload.kategori !== undefined) {
           var nextKat = String(payload.kategori || updPngTarget.kategori).trim();
+          if (nextKat === 'Pengumuman') nextKat = 'Pengumuman Resmi';
           if (validUpdKat.indexOf(nextKat) !== -1) updPngFields.kategori = nextKat;
         }
         if (payload.judul !== undefined) {

@@ -1,17 +1,31 @@
 import type { PengumumanItem, PengumumanKategori } from '../types/pintu';
 
 export const PENGUMUMAN_KATEGORI_LIST: PengumumanKategori[] = [
-  'Pengumuman',
+  'Pengumuman Resmi',
   'Himbauan',
+  'Agenda Penting',
+  'Info Kepegawaian',
   'Informasi Layanan',
   'Urgent',
 ];
 
+export function normalizePengumumanKategori(raw?: string): PengumumanKategori {
+  const clean = String(raw || '').trim();
+  if (!clean || clean === 'Pengumuman') return 'Pengumuman Resmi';
+  if (PENGUMUMAN_KATEGORI_LIST.includes(clean as PengumumanKategori)) {
+    return clean as PengumumanKategori;
+  }
+  return 'Pengumuman Resmi';
+}
+
 const KATEGORI_PRIORITY: Record<PengumumanKategori, number> = {
   Urgent: 0,
-  Himbauan: 1,
+  'Agenda Penting': 1,
+  'Pengumuman Resmi': 2,
+  Himbauan: 3,
+  'Info Kepegawaian': 4,
+  'Informasi Layanan': 5,
   Pengumuman: 2,
-  'Informasi Layanan': 3,
 };
 
 export function sanitizePengumumanUrl(rawUrl?: string): string {
@@ -53,8 +67,8 @@ export function sortPengumumanList(list: PengumumanItem[]): PengumumanItem[] {
   return [...(list || [])].sort((a, b) => {
     const pinDiff = Number(Boolean(b.disematkan)) - Number(Boolean(a.disematkan));
     if (pinDiff !== 0) return pinDiff;
-    const prioA = KATEGORI_PRIORITY[a.kategori] ?? 9;
-    const prioB = KATEGORI_PRIORITY[b.kategori] ?? 9;
+    const prioA = KATEGORI_PRIORITY[normalizePengumumanKategori(a.kategori)] ?? 9;
+    const prioB = KATEGORI_PRIORITY[normalizePengumumanKategori(b.kategori)] ?? 9;
     if (prioA !== prioB) return prioA - prioB;
     const startCmp = String(b.tanggalMulai || '').localeCompare(String(a.tanggalMulai || ''));
     if (startCmp !== 0) return startCmp;
@@ -70,7 +84,8 @@ export interface PengumumanVisualStyle {
 }
 
 export function getPengumumanKategoriStyle(kategori: PengumumanKategori): PengumumanVisualStyle {
-  switch (kategori) {
+  const normalized = normalizePengumumanKategori(kategori);
+  switch (normalized) {
     case 'Urgent':
       return {
         containerClass:
@@ -89,10 +104,28 @@ export function getPengumumanKategoriStyle(kategori: PengumumanKategori): Pengum
         labelClass: 'text-amber-800 dark:text-amber-300',
         dotActiveClass: 'bg-amber-600 dark:bg-amber-400',
       };
+    case 'Agenda Penting':
+      return {
+        containerClass:
+          'border-indigo-200/90 bg-gradient-to-br from-indigo-50/95 via-white to-violet-50/40 dark:border-indigo-800/60 dark:from-indigo-950/55 dark:via-[#131F44] dark:to-[#0C1E3A]',
+        iconBoxClass:
+          'bg-indigo-600 text-white shadow-sm dark:bg-indigo-500/25 dark:text-indigo-300 dark:ring-1 dark:ring-indigo-400/35',
+        labelClass: 'text-indigo-800 dark:text-indigo-300',
+        dotActiveClass: 'bg-indigo-600 dark:bg-indigo-400',
+      };
+    case 'Info Kepegawaian':
+      return {
+        containerClass:
+          'border-teal-200/90 bg-gradient-to-br from-teal-50/90 via-white to-cyan-50/35 dark:border-teal-800/60 dark:from-teal-950/50 dark:via-[#0E243C] dark:to-[#0C1E3A]',
+        iconBoxClass:
+          'bg-teal-600 text-white shadow-sm dark:bg-teal-500/25 dark:text-teal-300 dark:ring-1 dark:ring-teal-400/35',
+        labelClass: 'text-teal-800 dark:text-teal-300',
+        dotActiveClass: 'bg-teal-600 dark:bg-teal-400',
+      };
     case 'Informasi Layanan':
       return {
         containerClass:
-          'border-emerald-200/90 bg-gradient-to-br from-emerald-50/90 via-white to-teal-50/35 dark:border-emerald-800/60 dark:from-emerald-950/50 dark:via-[#0E243C] dark:to-[#0C1E3A]',
+          'border-emerald-200/90 bg-gradient-to-br from-emerald-50/90 via-white to-emerald-50/35 dark:border-emerald-800/60 dark:from-emerald-950/50 dark:via-[#0E243C] dark:to-[#0C1E3A]',
         iconBoxClass:
           'bg-emerald-600 text-white shadow-sm dark:bg-emerald-500/25 dark:text-emerald-300 dark:ring-1 dark:ring-emerald-400/35',
         labelClass: 'text-emerald-800 dark:text-emerald-300',

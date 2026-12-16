@@ -7,7 +7,6 @@ import type {
   MenuId,
   PengaturanSubmenuId,
   PengumumanItem,
-  PengumumanKategori,
   PintuDatabaseSnapshot,
   PortalAppColorKey,
   PortalAppIconKey,
@@ -20,8 +19,15 @@ import type {
   UserRole,
 } from '../types/pintu';
 import { addDaysIso, formatJamWib, getTodayWib } from '../utils/formatters';
+import {
+  isPushSoundEnabled,
+  playNotificationChime,
+  syncSwSoundPreference,
+  unlockNotificationAudio,
+} from '../utils/notificationSound';
+import { normalizePengumumanKategori } from '../utils/pengumuman';
 import { getCurrentPushEndpoint, syncActivePushSubscriptionSilently } from '../utils/pushNotifications';
-import { canAccessMenu, isSekelikGuest } from '../utils/rbac';
+import { canAccessMenu, getEffectiveRoles, isSekelikGuest } from '../utils/rbac';
 import { applyThemeColorsToDocument } from '../utils/theme';
 
 interface ToastMessage {
@@ -293,12 +299,6 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
 
   const sanitizePengumumanList = (list: unknown): PengumumanItem[] => {
     if (!Array.isArray(list)) return [];
-    const validKats: PengumumanKategori[] = [
-      'Pengumuman',
-      'Himbauan',
-      'Informasi Layanan',
-      'Urgent',
-    ];
     const toBool = (v: unknown, def: boolean): boolean => {
       if (v === undefined || v === null || v === '') return def;
       if (typeof v === 'boolean') return v;
@@ -314,7 +314,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
       const judul = String(p.judul || '').trim();
       const isi = String(p.isi || '').trim();
       if (!judul || !isi) continue;
-      const katRaw = String(p.kategori || 'Pengumuman').trim() as PengumumanKategori;
+      const katNormalized = normalizePengumumanKategori(p.kategori);
       let safeLink: string | undefined;
       const rawLink = String(p.tautanLampiran || '').trim();
       if (rawLink) {
@@ -331,7 +331,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
         pengumumanId: String(p.pengumumanId || `PNG-${res.length + 1}`).trim(),
         judul,
         isi,
-        kategori: validKats.includes(katRaw) ? katRaw : 'Pengumuman',
+        kategori: katNormalized,
         tanggalMulai: String(p.tanggalMulai || '').trim().slice(0, 10) || getTodayWib(),
         tanggalSelesai: String(p.tanggalSelesai || '').trim().slice(0, 10) || undefined,
         disematkan: toBool(p.disematkan, false),
@@ -612,9 +612,26 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     if (!('serviceWorker' in navigator)) return;
+    void navigator.serviceWorker.ready
+      .then(() => syncSwSoundPreference(isPushSoundEnabled()))
+      .catch(() => {});
+
     const handleSwMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; targetTab?: MenuId; targetRecordId?: string } | null;
-      if (!data || data.type !== 'PINTU_NOTIFICATION_CLICK') return;
+      const data = event.data as {
+        type?: string;
+        title?: string;
+        targetTab?: MenuId;
+        targetRecordId?: string;
+      } | null;
+      if (!data) return;
+      if (data.type === 'PINTU_PUSH_RECEIVED') {
+        if (isPushSoundEnabled()) {
+          const isUrgent = /urgent|darurat|mendesak/i.test(String(data.title || ''));
+          void playNotificationChime({ urgent: isUrgent });
+        }
+        return;
+      }
+      if (data.type !== 'PINTU_NOTIFICATION_CLICK') return;
       if (data.targetTab && canAccessMenu(currentUserRef.current, data.targetTab)) {
         setActiveMenuState(data.targetTab);
       }
@@ -628,6 +645,61 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       navigator.serviceWorker.removeEventListener('message', handleSwMessage);
     };
   }, []);
+
+  // Buka AudioContext secara pasif pada interaksi pengguna pertama agar chime push berjalan mulus
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleUnlock = () => {
+      if (isPushSoundEnabled()) {
+        void unlockNotificationAudio();
+      }
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
+    };
+    window.addEventListener('pointerdown', handleUnlock, { passive: true });
+    window.addEventListener('keydown', handleUnlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
+    };
+  }, []);
+
+  const seenNotifIdsRef = React.useRef<Set<string>>(new Set());
+  const notifBaselineReadyRef = React.useRef<boolean>(false);
+
+  useEffect(() => {
+    notifBaselineReadyRef.current = false;
+    seenNotifIdsRef.current.clear();
+  }, [currentUser?.userId]);
+
+  useEffect(() => {
+    if (isLoading || !currentUser || isSekelikGuest(currentUser)) return;
+    const allNotifs = snapshot.notifications || [];
+    if (!notifBaselineReadyRef.current) {
+      allNotifs.forEach((n) => seenNotifIdsRef.current.add(n.notifId));
+      notifBaselineReadyRef.current = true;
+      return;
+    }
+
+    const userRoles = getEffectiveRoles(currentUser);
+    const newlyArrived = allNotifs.filter((n) => {
+      if (seenNotifIdsRef.current.has(n.notifId)) return false;
+      const isTarget =
+        n.targetUserId === currentUser.userId ||
+        (Array.isArray(n.targetRoles) && n.targetRoles.some((r) => userRoles.includes(r)));
+      const isUnread = !Array.isArray(n.isReadBy) || !n.isReadBy.includes(currentUser.userId);
+      return isTarget && isUnread;
+    });
+
+    allNotifs.forEach((n) => seenNotifIdsRef.current.add(n.notifId));
+
+    if (newlyArrived.length > 0 && isPushSoundEnabled()) {
+      const hasUrgent = newlyArrived.some((n) =>
+        /urgent|darurat|mendesak/i.test(`${n.title} ${n.message}`),
+      );
+      void playNotificationChime({ urgent: hasUrgent });
+    }
+  }, [isLoading, currentUser, snapshot.notifications]);
 
   useEffect(() => {
     const recId = pendingNotifRecordRef.current;

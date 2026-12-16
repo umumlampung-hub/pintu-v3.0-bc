@@ -19,6 +19,7 @@ import {
   Search,
   Settings2,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { ModalShell } from './CommonUI';
@@ -28,6 +29,7 @@ import {
   getPengumumanKategoriStyle,
   getPengumumanStatusTayang,
   isPengumumanAktifSekarang,
+  normalizePengumumanKategori,
   PENGUMUMAN_KATEGORI_LIST,
   sanitizePengumumanUrl,
   sortPengumumanList,
@@ -60,11 +62,15 @@ interface PengumumanCardProps {
 }
 
 function getKategoriIcon(kategori: PengumumanKategori): React.FC<{ className?: string }> {
-  switch (kategori) {
+  switch (normalizePengumumanKategori(kategori)) {
     case 'Urgent':
       return AlertTriangle;
     case 'Himbauan':
       return BellRing;
+    case 'Agenda Penting':
+      return Calendar;
+    case 'Info Kepegawaian':
+      return Users;
     case 'Informasi Layanan':
       return Info;
     default:
@@ -85,10 +91,12 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
 }) => {
   const today = getTodayWib();
   const [viewMode, setViewMode] = useState<'carousel' | 'ringkas'>('carousel');
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<'Semua' | PengumumanKategori>('Semua');
   const [slideIndex, setSlideIndex] = useState(0);
   const [detailItem, setDetailItem] = useState<PengumumanItem | null>(null);
   const [archiveModalOpen, setArchiveModalOpen] = useState(false);
   const [archiveFilter, setArchiveFilter] = useState<'tayang' | 'semua' | 'sematkan'>('tayang');
+  const [archiveCategoryFilter, setArchiveCategoryFilter] = useState<'Semua' | PengumumanKategori>('Semua');
   const [archiveSearch, setArchiveSearch] = useState('');
 
   // Form Buat / Edit
@@ -96,7 +104,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
   const [editingItem, setEditingItem] = useState<PengumumanItem | null>(null);
   const [formJudul, setFormJudul] = useState('');
   const [formIsi, setFormIsi] = useState('');
-  const [formKategori, setFormKategori] = useState<PengumumanKategori>('Pengumuman');
+  const [formKategori, setFormKategori] = useState<PengumumanKategori>('Pengumuman Resmi');
   const [formMulai, setFormMulai] = useState(today);
   const [formSelesai, setFormSelesai] = useState('');
   const [formPin, setFormPin] = useState(false);
@@ -114,13 +122,41 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
     [allSorted, today],
   );
 
+  const activeCategoryCounts = useMemo(() => {
+    const counts: Record<PengumumanKategori, number> = {
+      'Pengumuman Resmi': 0,
+      Himbauan: 0,
+      'Agenda Penting': 0,
+      'Info Kepegawaian': 0,
+      'Informasi Layanan': 0,
+      Urgent: 0,
+      Pengumuman: 0,
+    };
+    for (const item of activeItems) {
+      const norm = normalizePengumumanKategori(item.kategori);
+      counts[norm] = (counts[norm] || 0) + 1;
+    }
+    return counts;
+  }, [activeItems]);
+
+  const filteredActiveItems = useMemo(() => {
+    if (selectedCategoryFilter === 'Semua') return activeItems;
+    return activeItems.filter(
+      (item) => normalizePengumumanKategori(item.kategori) === selectedCategoryFilter,
+    );
+  }, [activeItems, selectedCategoryFilter]);
+
   useEffect(() => {
-    if (activeItems.length === 0) {
+    setSlideIndex(0);
+  }, [selectedCategoryFilter]);
+
+  useEffect(() => {
+    if (filteredActiveItems.length === 0) {
       setSlideIndex(0);
-    } else if (slideIndex >= activeItems.length) {
+    } else if (slideIndex >= filteredActiveItems.length) {
       setSlideIndex(0);
     }
-  }, [activeItems.length, slideIndex]);
+  }, [filteredActiveItems.length, slideIndex]);
 
   // Deep-link otomatis saat notifikasi in-app atau web push diklik (hanya pada instance yang tampil di viewport)
   useEffect(() => {
@@ -143,15 +179,17 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
     return allSorted.filter((item) => {
       if (archiveFilter === 'tayang' && !isPengumumanAktifSekarang(item, today)) return false;
       if (archiveFilter === 'sematkan' && !item.disematkan) return false;
+      const normKat = normalizePengumumanKategori(item.kategori);
+      if (archiveCategoryFilter !== 'Semua' && normKat !== archiveCategoryFilter) return false;
       if (!q) return true;
       return (
         item.judul.toLowerCase().includes(q) ||
         item.isi.toLowerCase().includes(q) ||
-        item.kategori.toLowerCase().includes(q) ||
+        normKat.toLowerCase().includes(q) ||
         item.dibuatOlehNama.toLowerCase().includes(q)
       );
     });
-  }, [allSorted, archiveFilter, archiveSearch, today]);
+  }, [allSorted, archiveFilter, archiveCategoryFilter, archiveSearch, today]);
 
   if (isSekelik) {
     return null;
@@ -165,7 +203,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
     setEditingItem(null);
     setFormJudul('');
     setFormIsi('');
-    setFormKategori('Pengumuman');
+    setFormKategori('Pengumuman Resmi');
     setFormMulai(getTodayWib());
     setFormSelesai('');
     setFormPin(false);
@@ -181,7 +219,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
     setEditingItem(item);
     setFormJudul(item.judul);
     setFormIsi(item.isi);
-    setFormKategori(item.kategori);
+    setFormKategori(normalizePengumumanKategori(item.kategori));
     setFormMulai(item.tanggalMulai || getTodayWib());
     setFormSelesai(item.tanggalSelesai || '');
     setFormPin(Boolean(item.disematkan));
@@ -276,16 +314,16 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
   };
 
   const currentSlide =
-    activeItems.length > 0 ? activeItems[slideIndex % activeItems.length] : null;
+    filteredActiveItems.length > 0 ? filteredActiveItems[slideIndex % filteredActiveItems.length] : null;
   const currentStyle = currentSlide
     ? getPengumumanKategoriStyle(currentSlide.kategori)
-    : getPengumumanKategoriStyle('Pengumuman');
+    : getPengumumanKategoriStyle('Pengumuman Resmi');
   const CurrentIcon = currentSlide ? getKategoriIcon(currentSlide.kategori) : Megaphone;
   const currentSafeAttachment = currentSlide ? sanitizePengumumanUrl(currentSlide.tautanLampiran) : '';
 
   const detailSafeUrl = detailItem ? sanitizePengumumanUrl(detailItem.tautanLampiran) : '';
   const detailActiveIdx = detailItem
-    ? activeItems.findIndex((p) => p.pengumumanId === detailItem.pengumumanId)
+    ? filteredActiveItems.findIndex((p) => p.pengumumanId === detailItem.pengumumanId)
     : -1;
 
   return (
@@ -300,13 +338,15 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               {activeItems.length > 0
-                ? `${activeItems.length} informasi aktif sedang tayang untuk seluruh pegawai`
+                ? selectedCategoryFilter === 'Semua'
+                  ? `${activeItems.length} informasi aktif sedang tayang untuk seluruh pegawai`
+                  : `${filteredActiveItems.length} dari ${activeItems.length} informasi aktif pada kategori ${selectedCategoryFilter}`
                 : 'Belum ada pengumuman atau himbauan yang sedang tayang'}
             </p>
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {activeItems.length > 1 && (
+            {filteredActiveItems.length > 1 && (
               <div className="inline-flex items-center rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-0.5 dark:border-[#1E3557] dark:bg-[#091830]">
                 <button
                   type="button"
@@ -339,6 +379,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                 type="button"
                 onClick={() => {
                   setArchiveFilter(activeItems.length > 0 ? 'tayang' : 'semua');
+                  setArchiveCategoryFilter(selectedCategoryFilter);
                   setArchiveModalOpen(true);
                 }}
                 className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 transition hover:bg-slate-100 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#102648]"
@@ -361,7 +402,49 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
           </div>
         </div>
 
-        {/* Empty State (Manager Only) */}
+        {/* Filter Kategori Pengumuman */}
+        {activeItems.length > 0 && (
+          <div
+            className="mt-3 flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="Filter kategori pengumuman"
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedCategoryFilter('Semua')}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition ${
+                selectedCategoryFilter === 'Semua'
+                  ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
+                  : 'border-[#E5EAF1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#102648]'
+              }`}
+            >
+              Semua ({activeItems.length})
+            </button>
+            {PENGUMUMAN_KATEGORI_LIST.map((kat) => {
+              const count = activeCategoryCounts[kat] || 0;
+              const isSelected = selectedCategoryFilter === kat;
+              return (
+                <button
+                  key={kat}
+                  type="button"
+                  onClick={() => setSelectedCategoryFilter(isSelected ? 'Semua' : kat)}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition ${
+                    isSelected
+                      ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
+                      : count > 0
+                        ? 'border-[#E5EAF1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#102648]'
+                        : 'border-[#E5EAF1]/70 bg-transparent text-slate-400 hover:border-[#E5EAF1] hover:text-slate-600 dark:border-[#1E3557]/70 dark:text-slate-500 dark:hover:text-slate-300'
+                  }`}
+                >
+                  <span>{kat}</span>
+                  {count > 0 && <span className="font-mono-tabular opacity-85">({count})</span>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Empty State / Filter Empty */}
         {activeItems.length === 0 ? (
           <div className="mt-4 flex flex-col items-start justify-between gap-3 rounded-xl border border-dashed border-[#E5EAF1] bg-[#F8FAFC] p-4 sm:flex-row sm:items-center dark:border-[#1E3557] dark:bg-[#091830]">
             <div className="space-y-0.5 text-xs">
@@ -369,7 +452,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                 Papan Pengumuman &amp; Himbauan Siap Digunakan
               </p>
               <p className="text-slate-500 dark:text-slate-400">
-                Terbitkan pengumuman kedinasan, himbauan administrasi, atau info layanan untuk seluruh pegawai (tidak tampil di Mode Tamu Sekelik) lengkap dengan notifikasi In-App &amp; Web Push.
+                Terbitkan pengumuman resmi, himbauan, agenda penting, atau info kepegawaian untuk seluruh pegawai (tidak tampil di Mode Tamu Sekelik) lengkap dengan notifikasi In-App &amp; Web Push.
               </p>
             </div>
             {allSorted.length > 0 && (
@@ -377,6 +460,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                 type="button"
                 onClick={() => {
                   setArchiveFilter('semua');
+                  setArchiveCategoryFilter('Semua');
                   setArchiveModalOpen(true);
                 }}
                 className="shrink-0 text-xs font-semibold whitespace-nowrap text-pintu-ink hover:underline dark:text-pintu-accent-dark"
@@ -384,6 +468,19 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                 Lihat Arsip ({allSorted.length})
               </button>
             )}
+          </div>
+        ) : filteredActiveItems.length === 0 ? (
+          <div className="mt-4 flex flex-col items-start justify-between gap-3 rounded-xl border border-dashed border-[#E5EAF1] bg-[#F8FAFC] p-4 text-xs sm:flex-row sm:items-center dark:border-[#1E3557] dark:bg-[#091830]">
+            <p className="text-slate-600 dark:text-slate-300">
+              Belum ada pengumuman aktif untuk kategori <strong className="text-slate-900 dark:text-white">{selectedCategoryFilter}</strong>.
+            </p>
+            <button
+              type="button"
+              onClick={() => setSelectedCategoryFilter('Semua')}
+              className="shrink-0 font-semibold whitespace-nowrap text-pintu-ink hover:underline dark:text-pintu-accent-dark"
+            >
+              Tampilkan Semua Kategori
+            </button>
           </div>
         ) : viewMode === 'carousel' && currentSlide ? (
           <div className="mt-4 space-y-3">
@@ -404,7 +501,9 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold">
-                      <span className={currentStyle.labelClass}>{currentSlide.kategori}</span>
+                      <span className={currentStyle.labelClass}>
+                        {normalizePengumumanKategori(currentSlide.kategori)}
+                      </span>
                       {currentSlide.disematkan && (
                         <>
                           <span className="text-slate-400" aria-hidden="true">·</span>
@@ -436,12 +535,14 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                   </div>
                 </button>
 
-                {activeItems.length > 1 && (
+                {filteredActiveItems.length > 1 && (
                   <div className="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
                       onClick={() =>
-                        setSlideIndex((prev) => (prev - 1 + activeItems.length) % activeItems.length)
+                        setSlideIndex(
+                          (prev) => (prev - 1 + filteredActiveItems.length) % filteredActiveItems.length,
+                        )
                       }
                       aria-label="Pengumuman sebelumnya"
                       className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200/80 bg-white/80 text-slate-600 transition hover:bg-white hover:text-slate-900 dark:border-slate-700/80 dark:bg-[#091830]/80 dark:text-slate-300 dark:hover:text-white"
@@ -450,7 +551,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setSlideIndex((prev) => (prev + 1) % activeItems.length)}
+                      onClick={() => setSlideIndex((prev) => (prev + 1) % filteredActiveItems.length)}
                       aria-label="Pengumuman berikutnya"
                       className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200/80 bg-white/80 text-slate-600 transition hover:bg-white hover:text-slate-900 dark:border-slate-700/80 dark:bg-[#091830]/80 dark:text-slate-300 dark:hover:text-white"
                     >
@@ -492,12 +593,12 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
             </div>
 
             {/* Carousel Pagination Dots + Quick Daftar Ringkas Strip */}
-            {activeItems.length > 1 && (
+            {filteredActiveItems.length > 1 && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                   <div className="flex items-center gap-1.5" role="tablist" aria-label="Navigasi pengumuman">
-                    {activeItems.map((item, idx) => {
-                      const isActive = idx === slideIndex % activeItems.length;
+                    {filteredActiveItems.map((item, idx) => {
+                      const isActive = idx === slideIndex % filteredActiveItems.length;
                       const dotStyle = getPengumumanKategoriStyle(item.kategori);
                       return (
                         <button
@@ -515,7 +616,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                     })}
                   </div>
                   <span className="font-mono-tabular">
-                    {(slideIndex % activeItems.length) + 1} / {activeItems.length}
+                    {(slideIndex % filteredActiveItems.length) + 1} / {filteredActiveItems.length}
                   </span>
                 </div>
 
@@ -524,8 +625,8 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                     compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-3'
                   }`}
                 >
-                  {activeItems.slice(0, compact ? 2 : 3).map((item, idx) => {
-                    const isFocused = idx === slideIndex % activeItems.length;
+                  {filteredActiveItems.slice(0, compact ? 2 : 3).map((item, idx) => {
+                    const isFocused = idx === slideIndex % filteredActiveItems.length;
                     const itemStyle = getPengumumanKategoriStyle(item.kategori);
                     return (
                       <button
@@ -543,7 +644,9 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 text-[10px] font-semibold">
-                            <span className={itemStyle.labelClass}>{item.kategori}</span>
+                            <span className={itemStyle.labelClass}>
+                              {normalizePengumumanKategori(item.kategori)}
+                            </span>
                             {item.disematkan && (
                               <Pin className="h-2.5 w-2.5 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
                             )}
@@ -563,7 +666,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
         ) : (
           /* Daftar Ringkas View */
           <div className="mt-4 space-y-2">
-            {activeItems.map((item) => {
+            {filteredActiveItems.map((item) => {
               const Icon = getKategoriIcon(item.kategori);
               const itemStyle = getPengumumanKategoriStyle(item.kategori);
               const safeUrl = sanitizePengumumanUrl(item.tautanLampiran);
@@ -582,7 +685,9 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-2 text-[11px] font-semibold">
-                        <span className={itemStyle.labelClass}>{item.kategori}</span>
+                        <span className={itemStyle.labelClass}>
+                          {normalizePengumumanKategori(item.kategori)}
+                        </span>
                         {item.disematkan && (
                           <>
                             <span className="text-slate-400" aria-hidden="true">·</span>
@@ -629,7 +734,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
         title={detailItem?.judul || 'Detail Pengumuman'}
         subtitle={
           detailItem
-            ? `${detailItem.kategori}${detailItem.disematkan ? ' · Disematkan' : ''} · Oleh ${detailItem.dibuatOlehNama}${detailItem.dibuatOlehRole ? ` (${detailItem.dibuatOlehRole})` : ''}`
+            ? `${normalizePengumumanKategori(detailItem.kategori)}${detailItem.disematkan ? ' · Disematkan' : ''} · Oleh ${detailItem.dibuatOlehNama}${detailItem.dibuatOlehRole ? ` (${detailItem.dibuatOlehRole})` : ''}`
             : undefined
         }
         maxWidthClass="max-w-2xl"
@@ -639,7 +744,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
             <div className={`rounded-xl border p-4 ${getPengumumanKategoriStyle(detailItem.kategori).containerClass}`}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                 <span className={`font-bold ${getPengumumanKategoriStyle(detailItem.kategori).labelClass}`}>
-                  {detailItem.kategori}
+                  {normalizePengumumanKategori(detailItem.kategori)}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1">
@@ -691,14 +796,14 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
               <div className="flex items-center gap-1.5">
-                {detailActiveIdx !== -1 && activeItems.length > 1 && (
+                {detailActiveIdx !== -1 && filteredActiveItems.length > 1 && (
                   <>
                     <button
                       type="button"
                       onClick={() => {
                         const prevIdx =
-                          (detailActiveIdx - 1 + activeItems.length) % activeItems.length;
-                        setDetailItem(activeItems[prevIdx]);
+                          (detailActiveIdx - 1 + filteredActiveItems.length) % filteredActiveItems.length;
+                        setDetailItem(filteredActiveItems[prevIdx]);
                       }}
                       className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#E5EAF1] px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
                     >
@@ -708,8 +813,8 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const nextIdx = (detailActiveIdx + 1) % activeItems.length;
-                        setDetailItem(activeItems[nextIdx]);
+                        const nextIdx = (detailActiveIdx + 1) % filteredActiveItems.length;
+                        setDetailItem(filteredActiveItems[nextIdx]);
                       }}
                       className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#E5EAF1] px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
                     >
@@ -803,8 +908,24 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
               ))}
             </div>
 
-            <div className="flex items-center gap-2">
-              <div className="relative min-w-[180px] flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter kategori pengumuman"
+                value={archiveCategoryFilter}
+                onChange={(e) =>
+                  setArchiveCategoryFilter(e.target.value as 'Semua' | PengumumanKategori)
+                }
+                className="min-h-[34px] rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-xs font-medium text-slate-800 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              >
+                <option value="Semua">Semua Kategori</option>
+                {PENGUMUMAN_KATEGORI_LIST.map((kat) => (
+                  <option key={kat} value={kat}>
+                    {kat}
+                  </option>
+                ))}
+              </select>
+
+              <div className="relative min-w-[160px] flex-1">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
@@ -842,8 +963,21 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
           </div>
 
           {filteredArchive.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#E5EAF1] py-8 text-center text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
-              Tidak ada pengumuman yang cocok dengan filter ini.
+            <div className="space-y-2 rounded-xl border border-dashed border-[#E5EAF1] py-8 text-center text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+              <p>Tidak ada pengumuman yang cocok dengan filter ini.</p>
+              {(archiveCategoryFilter !== 'Semua' || archiveSearch || archiveFilter !== 'semua') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setArchiveFilter('semua');
+                    setArchiveCategoryFilter('Semua');
+                    setArchiveSearch('');
+                  }}
+                  className="font-semibold text-pintu-ink hover:underline dark:text-pintu-accent-dark"
+                >
+                  Reset Filter
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -857,7 +991,9 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                   >
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold">
-                        <span className={style.labelClass}>{item.kategori}</span>
+                        <span className={style.labelClass}>
+                          {normalizePengumumanKategori(item.kategori)}
+                        </span>
                         <span className="text-slate-400" aria-hidden="true">·</span>
                         <span
                           className={

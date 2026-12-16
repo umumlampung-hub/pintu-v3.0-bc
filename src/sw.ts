@@ -74,9 +74,53 @@ interface PintuPushPayload {
   createdAt?: string;
 }
 
+const SW_PREFS_CACHE = 'pintu-sw-prefs-v1';
+const SW_SOUND_PREF_KEY = '/__pintu_sw_push_sound__';
+let swPushSoundCache: boolean | null = null;
+
+async function getSwPushSoundEnabled(): Promise<boolean> {
+  if (swPushSoundCache !== null) return swPushSoundCache;
+  try {
+    const cache = await caches.open(SW_PREFS_CACHE);
+    const res = await cache.match(SW_SOUND_PREF_KEY);
+    if (res) {
+      const txt = (await res.text()).trim();
+      swPushSoundCache = txt !== 'false';
+      return swPushSoundCache;
+    }
+  } catch {
+    // ignore cache read failures
+  }
+  swPushSoundCache = true;
+  return true;
+}
+
+async function setSwPushSoundEnabled(enabled: boolean): Promise<void> {
+  swPushSoundCache = Boolean(enabled);
+  try {
+    const cache = await caches.open(SW_PREFS_CACHE);
+    await cache.put(
+      SW_SOUND_PREF_KEY,
+      new Response(swPushSoundCache ? 'true' : 'false', {
+        headers: { 'content-type': 'text/plain' },
+      }),
+    );
+  } catch {
+    // ignore cache write failures
+  }
+}
+
+interface ExtendedNotificationOptions extends NotificationOptions {
+  renotify?: boolean;
+  vibrate?: number[];
+}
+
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+  if (!event.data || typeof event.data !== 'object') return;
+  if (event.data.type === 'SKIP_WAITING') {
     void self.skipWaiting();
+  } else if (event.data.type === 'SET_PUSH_SOUND') {
+    event.waitUntil(setSwPushSoundEnabled(Boolean(event.data.enabled)));
   }
 });
 
@@ -100,20 +144,46 @@ self.addEventListener('push', (event) => {
       targetRecordId ? `&recordId=${encodeURIComponent(targetRecordId)}` : ''
     }`;
 
-  const options: NotificationOptions = {
-    body,
-    icon: payload.icon || '/pwa-192x192.png',
-    badge: payload.badge || '/pwa-192x192.png',
-    tag: payload.tag || `pintu-${targetTab}-${targetRecordId || Date.now()}`,
-    data: {
-      url: targetUrl,
-      targetTab,
-      targetRecordId,
-      createdAt: payload.createdAt || new Date().toISOString(),
-    },
-  };
+  event.waitUntil(
+    (async () => {
+      const soundEnabled = await getSwPushSoundEnabled();
+      const options: ExtendedNotificationOptions = {
+        body,
+        icon: payload.icon || '/pwa-192x192.png',
+        badge: payload.badge || '/pwa-192x192.png',
+        tag: payload.tag || `pintu-${targetTab}-${targetRecordId || Date.now()}`,
+        silent: !soundEnabled,
+        renotify: true,
+        ...(soundEnabled ? { vibrate: [180, 90, 180] } : {}),
+        data: {
+          url: targetUrl,
+          targetTab,
+          targetRecordId,
+          createdAt: payload.createdAt || new Date().toISOString(),
+        },
+      };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+      await self.registration.showNotification(title, options);
+
+      if (soundEnabled) {
+        const windowClients = await self.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+        for (const client of windowClients) {
+          if (client.url.startsWith(self.location.origin)) {
+            client.postMessage({
+              type: 'PINTU_PUSH_RECEIVED',
+              title,
+              body,
+              targetTab,
+              targetRecordId,
+            });
+          }
+        }
+      }
+    })(),
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {

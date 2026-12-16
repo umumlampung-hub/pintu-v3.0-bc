@@ -81,6 +81,8 @@ export interface PengumumanVisualStyle {
   iconBoxClass: string;
   labelClass: string;
   dotActiveClass: string;
+  coverBgClass: string;
+  overlayClass: string;
 }
 
 export function getPengumumanKategoriStyle(kategori: PengumumanKategori): PengumumanVisualStyle {
@@ -94,6 +96,8 @@ export function getPengumumanKategoriStyle(kategori: PengumumanKategori): Pengum
           'bg-rose-600 text-white shadow-sm dark:bg-rose-500/25 dark:text-rose-300 dark:ring-1 dark:ring-rose-400/35',
         labelClass: 'text-rose-700 dark:text-rose-300',
         dotActiveClass: 'bg-rose-600 dark:bg-rose-400',
+        coverBgClass: 'bg-rose-900',
+        overlayClass: 'from-rose-950/90 via-rose-900/55 to-rose-800/35',
       };
     case 'Himbauan':
       return {
@@ -103,6 +107,8 @@ export function getPengumumanKategoriStyle(kategori: PengumumanKategori): Pengum
           'bg-amber-600 text-white shadow-sm dark:bg-amber-500/25 dark:text-amber-300 dark:ring-1 dark:ring-amber-400/35',
         labelClass: 'text-amber-800 dark:text-amber-300',
         dotActiveClass: 'bg-amber-600 dark:bg-amber-400',
+        coverBgClass: 'bg-[#4B3404]',
+        overlayClass: 'from-[#422D03]/90 via-[#6E4D08]/50 to-[#8A5A00]/30',
       };
     case 'Agenda Penting':
       return {
@@ -112,6 +118,8 @@ export function getPengumumanKategoriStyle(kategori: PengumumanKategori): Pengum
           'bg-indigo-600 text-white shadow-sm dark:bg-indigo-500/25 dark:text-indigo-300 dark:ring-1 dark:ring-indigo-400/35',
         labelClass: 'text-indigo-800 dark:text-indigo-300',
         dotActiveClass: 'bg-indigo-600 dark:bg-indigo-400',
+        coverBgClass: 'bg-indigo-950',
+        overlayClass: 'from-indigo-950/90 via-indigo-900/55 to-violet-900/35',
       };
     case 'Info Kepegawaian':
       return {
@@ -121,6 +129,8 @@ export function getPengumumanKategoriStyle(kategori: PengumumanKategori): Pengum
           'bg-teal-600 text-white shadow-sm dark:bg-teal-500/25 dark:text-teal-300 dark:ring-1 dark:ring-teal-400/35',
         labelClass: 'text-teal-800 dark:text-teal-300',
         dotActiveClass: 'bg-teal-600 dark:bg-teal-400',
+        coverBgClass: 'bg-[#073B42]',
+        overlayClass: 'from-[#05353C]/90 via-[#0B5661]/55 to-teal-800/35',
       };
     case 'Informasi Layanan':
       return {
@@ -130,6 +140,8 @@ export function getPengumumanKategoriStyle(kategori: PengumumanKategori): Pengum
           'bg-emerald-600 text-white shadow-sm dark:bg-emerald-500/25 dark:text-emerald-300 dark:ring-1 dark:ring-emerald-400/35',
         labelClass: 'text-emerald-800 dark:text-emerald-300',
         dotActiveClass: 'bg-emerald-600 dark:bg-emerald-400',
+        coverBgClass: 'bg-emerald-950',
+        overlayClass: 'from-emerald-950/90 via-emerald-900/55 to-emerald-800/35',
       };
     default:
       return {
@@ -139,6 +151,8 @@ export function getPengumumanKategoriStyle(kategori: PengumumanKategori): Pengum
           'bg-sky-600 text-white shadow-sm dark:bg-sky-500/25 dark:text-sky-300 dark:ring-1 dark:ring-sky-400/35',
         labelClass: 'text-sky-800 dark:text-sky-300',
         dotActiveClass: 'bg-sky-600 dark:bg-sky-400',
+        coverBgClass: 'bg-pintu-primary',
+        overlayClass: 'from-[#092653]/90 via-[#0C3570]/55 to-[#164A8E]/35',
       };
   }
 }

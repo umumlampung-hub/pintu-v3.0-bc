@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ExternalLink,
   Info,
+  LayoutGrid,
   Link2,
   List,
   Megaphone,
@@ -332,7 +333,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
         <section className="space-y-2.5">
           {/* PWA Header Row (Agenda Hari Ini Style) */}
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+            <h3 className="font-display text-base font-bold whitespace-nowrap text-slate-900 dark:text-white">
               Pengumuman ({activeItems.length})
             </h3>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -340,10 +341,15 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewMode((v) => (v === 'carousel' ? 'ringkas' : 'carousel'))}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-[11px] font-semibold whitespace-nowrap text-slate-700 transition active:scale-[0.98] dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200"
+                  aria-label={viewMode === 'carousel' ? 'Tampilan daftar ringkas' : 'Tampilan kartu carousel'}
+                  title={viewMode === 'carousel' ? 'Ubah ke daftar ringkas' : 'Ubah ke kartu carousel'}
+                  className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg border border-[#E5EAF1] bg-white text-slate-700 transition active:scale-[0.98] dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200"
                 >
-                  <List className="h-3.5 w-3.5 shrink-0" />
-                  {viewMode === 'carousel' ? 'Ringkas' : 'Kartu'}
+                  {viewMode === 'carousel' ? (
+                    <List className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <LayoutGrid className="h-4 w-4 shrink-0" />
+                  )}
                 </button>
               )}
               {allSorted.length > 0 && (
@@ -354,7 +360,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                     setArchiveCategoryFilter(selectedCategoryFilter);
                     setArchiveModalOpen(true);
                   }}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-[11px] font-semibold whitespace-nowrap text-pintu-ink transition active:scale-[0.98] dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-pintu-accent-dark"
+                  className="inline-flex h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-[11px] font-semibold whitespace-nowrap text-pintu-ink transition active:scale-[0.98] dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-pintu-accent-dark"
                 >
                   {canManage && <Settings2 className="h-3.5 w-3.5 shrink-0" />}
                   {canManage ? 'Kelola' : `Semua (${allSorted.length})`}
@@ -364,7 +370,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                 <button
                   type="button"
                   onClick={openCreateForm}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-pintu-primary px-2.5 text-[11px] font-semibold whitespace-nowrap text-pintu-on-primary transition active:scale-[0.98]"
+                  className="inline-flex h-[34px] shrink-0 items-center gap-1 rounded-lg bg-pintu-primary px-2.5 text-[11px] font-semibold whitespace-nowrap text-pintu-on-primary transition active:scale-[0.98]"
                 >
                   <Plus className="h-3.5 w-3.5 shrink-0 text-pintu-accent" />
                   Buat

@@ -164,30 +164,28 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
                   href={app.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={`group flex aspect-square flex-col justify-between overflow-hidden rounded-2xl border p-3.5 text-left shadow-xs transition active:scale-[0.98] ${theme.cardClass}`}
+                  title={app.deskripsi ? `${app.nama} — ${app.deskripsi}` : `${app.nama} (${hostLabel})`}
+                  className={`group flex aspect-[16/9] flex-col justify-between overflow-hidden rounded-2xl border p-2.5 text-left shadow-xs transition active:scale-[0.98] sm:p-3 ${theme.cardClass}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div
-                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-transform duration-150 ${theme.iconBoxClass}`}
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-transform duration-150 ${theme.iconBoxClass}`}
                     >
-                      <Icon className="h-5 w-5" />
+                      <Icon className="h-4 w-4" />
                     </div>
                     <ExternalLink
-                      className={`mt-0.5 h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${theme.externalIconClass}`}
+                      className={`mt-0.5 h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${theme.externalIconClass}`}
                     />
                   </div>
 
-                  <div className="min-w-0 space-y-0.5">
+                  <div className="min-w-0">
                     <p
-                      className={`line-clamp-2 font-display text-sm font-bold leading-snug text-slate-900 dark:text-white ${theme.titleHoverClass}`}
+                      className={`truncate font-display text-[13px] font-bold leading-tight text-slate-900 dark:text-white ${theme.titleHoverClass}`}
                     >
                       {app.nama}
                     </p>
-                    <p className={`truncate text-[11px] font-medium ${theme.metaTextClass}`}>
-                      {app.kategori}
-                    </p>
-                    <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">
-                      {app.deskripsi || hostLabel}
+                    <p className={`mt-0.5 truncate text-[10px] font-medium ${theme.metaTextClass}`}>
+                      {app.kategori || hostLabel}
                     </p>
                   </div>
                 </a>

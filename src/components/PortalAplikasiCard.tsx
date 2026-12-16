@@ -84,6 +84,121 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
     return null;
   }
 
+  if (compact) {
+    return (
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-display text-base font-bold whitespace-nowrap text-slate-900 dark:text-white">
+            Portal Aplikasi Terkait
+          </h3>
+          {isAdmin && onManageLinks && (
+            <button
+              type="button"
+              onClick={onManageLinks}
+              className="inline-flex h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-[11px] font-semibold whitespace-nowrap text-pintu-ink transition active:scale-[0.98] dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-pintu-accent-dark"
+            >
+              <Settings2 className="h-3.5 w-3.5 shrink-0" />
+              Kelola
+            </button>
+          )}
+        </div>
+
+        {visibleApps.length > 4 && (
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              aria-label="Cari aplikasi terkait"
+              placeholder="Cari aplikasi..."
+              className="min-h-[38px] w-full rounded-xl border border-[#E5EAF1] bg-white py-1.5 pr-8 pl-8.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+            />
+            {searchText && (
+              <button
+                type="button"
+                onClick={() => setSearchText('')}
+                aria-label="Hapus pencarian aplikasi"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {visibleApps.length === 0 ? (
+          <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-dashed border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+            <div className="space-y-0.5 text-xs">
+              <p className="font-semibold text-slate-800 dark:text-slate-100">
+                Belum ada aplikasi eksternal yang ditautkan
+              </p>
+              <p className="text-slate-500 dark:text-slate-400">
+                Tambahkan pintasan seperti Web App AKSARA, SAKTI, atau OM-SPAN agar muncul di Beranda.
+              </p>
+            </div>
+            {onManageLinks && (
+              <button
+                type="button"
+                onClick={onManageLinks}
+                className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg bg-pintu-primary px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-pintu-on-primary transition active:scale-[0.98]"
+              >
+                <Plus className="h-3.5 w-3.5 text-pintu-accent" />
+                Tambah Aplikasi
+              </button>
+            )}
+          </div>
+        ) : filteredApps.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-[#E5EAF1] bg-white py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-400">
+            Tidak ada tautan aplikasi yang sesuai dengan pencarian "{searchText}".
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-3">
+            {filteredApps.map((app) => {
+              const Icon = resolvePortalAppIcon(app.ikon, app.kategori);
+              const theme = resolvePortalAppTheme(app.warna, app.kategori);
+              const hostLabel = getHostnameLabel(app.url);
+              return (
+                <a
+                  key={app.id}
+                  href={app.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`group flex aspect-square flex-col justify-between overflow-hidden rounded-2xl border p-3.5 text-left shadow-xs transition active:scale-[0.98] ${theme.cardClass}`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-transform duration-150 ${theme.iconBoxClass}`}
+                    >
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <ExternalLink
+                      className={`mt-0.5 h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${theme.externalIconClass}`}
+                    />
+                  </div>
+
+                  <div className="min-w-0 space-y-0.5">
+                    <p
+                      className={`line-clamp-2 font-display text-sm font-bold leading-snug text-slate-900 dark:text-white ${theme.titleHoverClass}`}
+                    >
+                      {app.nama}
+                    </p>
+                    <p className={`truncate text-[11px] font-medium ${theme.metaTextClass}`}>
+                      {app.kategori}
+                    </p>
+                    <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                      {app.deskripsi || hostLabel}
+                    </p>
+                  </div>
+                </a>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    );
+  }
+
   return (
     <section className="rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
       <div className="flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557]">
@@ -162,11 +277,7 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
           Tidak ada tautan aplikasi yang sesuai dengan pencarian "{searchText}".
         </div>
       ) : (
-        <div
-          className={`mt-4 grid gap-3 ${
-            compact ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3'
-          }`}
-        >
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {filteredApps.map((app) => {
             const Icon = resolvePortalAppIcon(app.ikon, app.kategori);
             const theme = resolvePortalAppTheme(app.warna, app.kategori);

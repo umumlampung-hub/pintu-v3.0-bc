@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -93,7 +93,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
   const today = getTodayWib();
   const [viewMode, setViewMode] = useState<'carousel' | 'ringkas'>('carousel');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<'Semua' | PengumumanKategori>('Semua');
-  const [slideIndex, setSlideIndex] = useState(0);
+  const webCarouselRef = useRef<HTMLDivElement | null>(null);
   const [detailItem, setDetailItem] = useState<PengumumanItem | null>(null);
   const [archiveModalOpen, setArchiveModalOpen] = useState(false);
   const [archiveFilter, setArchiveFilter] = useState<'tayang' | 'semua' | 'sematkan'>('tayang');
@@ -148,16 +148,10 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
   }, [activeItems, selectedCategoryFilter]);
 
   useEffect(() => {
-    setSlideIndex(0);
-  }, [selectedCategoryFilter]);
-
-  useEffect(() => {
-    if (filteredActiveItems.length === 0) {
-      setSlideIndex(0);
-    } else if (slideIndex >= filteredActiveItems.length) {
-      setSlideIndex(0);
+    if (webCarouselRef.current) {
+      webCarouselRef.current.scrollTo({ left: 0, behavior: 'smooth' });
     }
-  }, [filteredActiveItems.length, slideIndex]);
+  }, [selectedCategoryFilter]);
 
   // Deep-link otomatis saat notifikasi in-app atau web push diklik (hanya pada instance yang tampil di viewport)
   useEffect(() => {
@@ -314,13 +308,12 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
     }
   };
 
-  const currentSlide =
-    filteredActiveItems.length > 0 ? filteredActiveItems[slideIndex % filteredActiveItems.length] : null;
-  const currentStyle = currentSlide
-    ? getPengumumanKategoriStyle(currentSlide.kategori)
-    : getPengumumanKategoriStyle('Pengumuman Resmi');
-  const CurrentIcon = currentSlide ? getKategoriIcon(currentSlide.kategori) : Megaphone;
-  const currentSafeAttachment = currentSlide ? sanitizePengumumanUrl(currentSlide.tautanLampiran) : '';
+  const scrollWebCarousel = (direction: -1 | 1) => {
+    const el = webCarouselRef.current;
+    if (!el) return;
+    const step = Math.max(256, Math.floor(el.clientWidth * 0.72));
+    el.scrollBy({ left: direction * step, behavior: 'smooth' });
+  };
 
   const detailSafeUrl = detailItem ? sanitizePengumumanUrl(detailItem.tautanLampiran) : '';
   const detailActiveIdx = detailItem
@@ -622,43 +615,68 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
 
           {/* Filter Kategori Pengumuman */}
           {activeItems.length > 0 && (
-            <div
-              className="mt-3 flex flex-wrap items-center gap-1.5"
-              role="group"
-              aria-label="Filter kategori pengumuman"
-            >
-              <button
-                type="button"
-                onClick={() => setSelectedCategoryFilter('Semua')}
-                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition ${
-                  selectedCategoryFilter === 'Semua'
-                    ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
-                    : 'border-[#E5EAF1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#102648]'
-                }`}
+            <div className="mt-3 flex items-center justify-between gap-2">
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="group"
+                aria-label="Filter kategori pengumuman"
               >
-                Semua ({activeItems.length})
-              </button>
-              {PENGUMUMAN_KATEGORI_LIST.map((kat) => {
-                const count = activeCategoryCounts[kat] || 0;
-                const isSelected = selectedCategoryFilter === kat;
-                return (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategoryFilter('Semua')}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition ${
+                    selectedCategoryFilter === 'Semua'
+                      ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
+                      : 'border-[#E5EAF1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#102648]'
+                  }`}
+                >
+                  Semua ({activeItems.length})
+                </button>
+                {PENGUMUMAN_KATEGORI_LIST.map((kat) => {
+                  const count = activeCategoryCounts[kat] || 0;
+                  const isSelected = selectedCategoryFilter === kat;
+                  return (
+                    <button
+                      key={kat}
+                      type="button"
+                      onClick={() => setSelectedCategoryFilter(isSelected ? 'Semua' : kat)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition ${
+                        isSelected
+                          ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
+                          : count > 0
+                            ? 'border-[#E5EAF1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#102648]'
+                            : 'border-[#E5EAF1]/70 bg-transparent text-slate-400 hover:border-[#E5EAF1] hover:text-slate-600 dark:border-[#1E3557]/70 dark:text-slate-500 dark:hover:text-slate-300'
+                      }`}
+                    >
+                      <span>{kat}</span>
+                      {count > 0 && <span className="font-mono-tabular opacity-85">({count})</span>}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {viewMode === 'carousel' && filteredActiveItems.length > 1 && (
+                <div className="hidden shrink-0 items-center gap-1 sm:flex">
                   <button
-                    key={kat}
                     type="button"
-                    onClick={() => setSelectedCategoryFilter(isSelected ? 'Semua' : kat)}
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition ${
-                      isSelected
-                        ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
-                        : count > 0
-                          ? 'border-[#E5EAF1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#102648]'
-                          : 'border-[#E5EAF1]/70 bg-transparent text-slate-400 hover:border-[#E5EAF1] hover:text-slate-600 dark:border-[#1E3557]/70 dark:text-slate-500 dark:hover:text-slate-300'
-                    }`}
+                    onClick={() => scrollWebCarousel(-1)}
+                    aria-label="Geser carousel ke kiri"
+                    title="Geser ke kiri"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-300 dark:hover:bg-[#102648] dark:hover:text-white"
                   >
-                    <span>{kat}</span>
-                    {count > 0 && <span className="font-mono-tabular opacity-85">({count})</span>}
+                    <ChevronLeft className="h-3.5 w-3.5" />
                   </button>
-                );
-              })}
+                  <button
+                    type="button"
+                    onClick={() => scrollWebCarousel(1)}
+                    aria-label="Geser carousel ke kanan"
+                    title="Geser ke kanan"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-300 dark:hover:bg-[#102648] dark:hover:text-white"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -700,178 +718,67 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                 Tampilkan Semua Kategori
               </button>
             </div>
-          ) : viewMode === 'carousel' && currentSlide ? (
-            <div className="mt-4 space-y-3">
-              {/* Featured Carousel Slide */}
-              <div
-                className={`group rounded-xl border p-4 transition duration-150 ${currentStyle.containerClass}`}
-              >
-                <div className="flex items-start justify-between gap-3">
+          ) : viewMode === 'carousel' ? (
+            /* Carousel Card 16:9 Horizontal (Seragam dengan Gaya Carousel PWA) */
+            <div
+              ref={webCarouselRef}
+              className="mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1 scroll-smooth"
+            >
+              {filteredActiveItems.map((item) => {
+                const Icon = getKategoriIcon(item.kategori);
+                const itemStyle = getPengumumanKategoriStyle(item.kategori);
+                const safeUrl = sanitizePengumumanUrl(item.tautanLampiran);
+                const normKat = normalizePengumumanKategori(item.kategori);
+                return (
                   <button
+                    key={item.pengumumanId}
                     type="button"
-                    onClick={() => setDetailItem(currentSlide)}
-                    className="flex min-w-0 flex-1 items-start gap-3 text-left"
+                    onClick={() => setDetailItem(item)}
+                    className={`group flex aspect-[16/9] w-[236px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border text-left shadow-xs transition duration-150 hover:-translate-y-0.5 active:scale-[0.98] sm:w-[248px] ${itemStyle.containerClass}`}
                   >
-                    <div
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${currentStyle.iconBoxClass}`}
-                    >
-                      <CurrentIcon className="h-5 w-5" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold">
-                        <span className={currentStyle.labelClass}>
-                          {normalizePengumumanKategori(currentSlide.kategori)}
+                    {/* Visual Cover Band */}
+                    <div className={`relative h-[46px] w-full shrink-0 overflow-hidden ${itemStyle.coverBgClass}`}>
+                      <img
+                        src="/assets/kanwil-lampung.webp"
+                        alt={item.judul}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover opacity-55 transition duration-200 group-hover:scale-105"
+                      />
+                      <div className={`absolute inset-0 bg-gradient-to-r ${itemStyle.overlayClass}`} />
+                      <div className="relative z-10 flex h-full items-center justify-between gap-2 px-3">
+                        <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-white">
+                          <Icon className="h-3.5 w-3.5 shrink-0 text-white/95" />
+                          <span className="truncate">{normKat}</span>
                         </span>
-                        {currentSlide.disematkan && (
-                          <>
-                            <span className="text-slate-400" aria-hidden="true">·</span>
-                            <span className="inline-flex items-center gap-1 text-pintu-ink dark:text-pintu-accent-dark">
-                              <Pin className="h-3 w-3" />
-                              Disematkan
-                            </span>
-                          </>
-                        )}
-                        <span className="text-slate-400" aria-hidden="true">·</span>
-                        <span className="font-normal text-slate-500 dark:text-slate-400">
-                          {formatTanggalIndo(currentSlide.tanggalMulai)}
-                          {currentSlide.tanggalSelesai
-                            ? ` s.d. ${formatTanggalIndo(currentSlide.tanggalSelesai)}`
-                            : ''}
+                        <span className="flex shrink-0 items-center gap-1.5 text-white/90">
+                          {safeUrl && <Paperclip className="h-3 w-3 shrink-0" />}
+                          {item.disematkan && (
+                            <Pin className="h-3.5 w-3.5 shrink-0 text-pintu-accent" />
+                          )}
                         </span>
                       </div>
+                    </div>
 
-                      <h3 className="mt-1 font-display text-sm font-bold text-slate-900 group-hover:underline sm:text-base dark:text-white">
-                        {currentSlide.judul}
-                      </h3>
-                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-700 sm:line-clamp-3 dark:text-slate-200">
-                        {currentSlide.isi}
-                      </p>
+                    {/* Compact Card Body */}
+                    <div className="flex min-h-0 flex-1 flex-col justify-between px-3 py-2">
+                      <h4 className="line-clamp-2 text-[12.5px] font-bold leading-snug text-slate-900 group-hover:underline dark:text-white">
+                        {item.judul}
+                      </h4>
+                      <div className="flex items-center justify-between gap-2 text-[10px]">
+                        <span className="truncate font-medium text-slate-500 dark:text-slate-400">
+                          {formatTanggalIndo(item.tanggalMulai)}
+                        </span>
+                        <span className={`inline-flex shrink-0 items-center gap-0.5 font-semibold ${itemStyle.labelClass}`}>
+                          Detail
+                          <ChevronRight className="h-3 w-3" />
+                        </span>
+                      </div>
                     </div>
                   </button>
-
-                  {filteredActiveItems.length > 1 && (
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSlideIndex(
-                            (prev) => (prev - 1 + filteredActiveItems.length) % filteredActiveItems.length,
-                          )
-                        }
-                        aria-label="Pengumuman sebelumnya"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200/80 bg-white/80 text-slate-600 transition hover:bg-white hover:text-slate-900 dark:border-slate-700/80 dark:bg-[#091830]/80 dark:text-slate-300 dark:hover:text-white"
-                      >
-                        <ChevronLeft className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSlideIndex((prev) => (prev + 1) % filteredActiveItems.length)}
-                        aria-label="Pengumuman berikutnya"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200/80 bg-white/80 text-slate-600 transition hover:bg-white hover:text-slate-900 dark:border-slate-700/80 dark:bg-[#091830]/80 dark:text-slate-300 dark:hover:text-white"
-                      >
-                        <ChevronRight className="h-4 w-4" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/60 pt-2.5 text-[11px] dark:border-slate-700/50">
-                  <span className="truncate text-slate-500 dark:text-slate-400">
-                    Oleh <strong className="font-medium text-slate-700 dark:text-slate-200">{currentSlide.dibuatOlehNama}</strong>
-                    {currentSlide.dibuatOlehRole ? ` (${currentSlide.dibuatOlehRole})` : ''}
-                  </span>
-
-                  <div className="flex flex-wrap items-center gap-3">
-                    {currentSafeAttachment && (
-                      <a
-                        href={currentSafeAttachment}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-semibold whitespace-nowrap text-pintu-ink hover:underline dark:text-pintu-accent-dark"
-                      >
-                        <Paperclip className="h-3 w-3 shrink-0" />
-                        {currentSlide.labelLampiran || 'Lampiran'}
-                        <ExternalLink className="h-3 w-3 shrink-0" />
-                      </a>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setDetailItem(currentSlide)}
-                      className="inline-flex items-center gap-1 font-semibold whitespace-nowrap text-pintu-ink hover:underline dark:text-pintu-accent-dark"
-                    >
-                      Baca Detail
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Carousel Pagination Dots + Quick Daftar Ringkas Strip */}
-              {filteredActiveItems.length > 1 && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    <div className="flex items-center gap-1.5" role="tablist" aria-label="Navigasi pengumuman">
-                      {filteredActiveItems.map((item, idx) => {
-                        const isActive = idx === slideIndex % filteredActiveItems.length;
-                        const dotStyle = getPengumumanKategoriStyle(item.kategori);
-                        return (
-                          <button
-                            key={item.pengumumanId}
-                            type="button"
-                            onClick={() => setSlideIndex(idx)}
-                            aria-label={`Tampilkan ${item.judul}`}
-                            className={`h-2 rounded-full transition-all ${
-                              isActive
-                                ? `w-5 ${dotStyle.dotActiveClass}`
-                                : 'w-2 bg-slate-300 hover:bg-slate-400 dark:bg-slate-600 dark:hover:bg-slate-500'
-                            }`}
-                          />
-                        );
-                      })}
-                    </div>
-                    <span className="font-mono-tabular">
-                      {(slideIndex % filteredActiveItems.length) + 1} / {filteredActiveItems.length}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
-                    {filteredActiveItems.slice(0, 3).map((item, idx) => {
-                      const isFocused = idx === slideIndex % filteredActiveItems.length;
-                      const itemStyle = getPengumumanKategoriStyle(item.kategori);
-                      return (
-                        <button
-                          key={item.pengumumanId}
-                          type="button"
-                          onClick={() => {
-                            setSlideIndex(idx);
-                            setDetailItem(item);
-                          }}
-                          className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition ${
-                            isFocused
-                              ? 'border-pintu-primary/40 bg-[#F4F8FC] dark:border-pintu-accent/40 dark:bg-[#102648]'
-                              : 'border-[#E5EAF1] bg-[#F8FAFC] hover:bg-white dark:border-[#1E3557] dark:bg-[#091830] dark:hover:bg-[#102648]/60'
-                          }`}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 text-[10px] font-semibold">
-                              <span className={itemStyle.labelClass}>
-                                {normalizePengumumanKategori(item.kategori)}
-                              </span>
-                              {item.disematkan && (
-                                <Pin className="h-2.5 w-2.5 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
-                              )}
-                            </div>
-                            <p className="truncate font-semibold text-slate-800 dark:text-slate-100">
-                              {item.judul}
-                            </p>
-                          </div>
-                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+                );
+              })}
             </div>
           ) : (
             /* Daftar Ringkas View */

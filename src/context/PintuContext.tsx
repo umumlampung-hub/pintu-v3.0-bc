@@ -20,10 +20,11 @@ import type {
 } from '../types/pintu';
 import { addDaysIso, formatJamWib, getTodayWib } from '../utils/formatters';
 import {
+  isNotificationAudioReady,
   isPushSoundEnabled,
   playNotificationChime,
+  primeNotificationAudioSync,
   syncSwSoundPreference,
-  unlockNotificationAudio,
 } from '../utils/notificationSound';
 import { normalizePengumumanKategori } from '../utils/pengumuman';
 import { getCurrentPushEndpoint, syncActivePushSubscriptionSilently } from '../utils/pushNotifications';
@@ -675,20 +676,25 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  // Buka AudioContext secara pasif pada interaksi pengguna pertama agar chime push berjalan mulus
+  // Buka AudioContext dan elemen <audio> secara sinkron pada interaksi pengguna agar chime push berjalan mulus
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleUnlock = () => {
       if (isPushSoundEnabled()) {
-        void unlockNotificationAudio();
+        primeNotificationAudioSync();
       }
-      window.removeEventListener('pointerdown', handleUnlock);
-      window.removeEventListener('keydown', handleUnlock);
+      if (isNotificationAudioReady()) {
+        window.removeEventListener('pointerdown', handleUnlock);
+        window.removeEventListener('touchend', handleUnlock);
+        window.removeEventListener('keydown', handleUnlock);
+      }
     };
     window.addEventListener('pointerdown', handleUnlock, { passive: true });
+    window.addEventListener('touchend', handleUnlock, { passive: true });
     window.addEventListener('keydown', handleUnlock, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('touchend', handleUnlock);
       window.removeEventListener('keydown', handleUnlock);
     };
   }, []);

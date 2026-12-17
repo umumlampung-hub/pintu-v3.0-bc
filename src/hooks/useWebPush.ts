@@ -4,9 +4,9 @@ import { callPintuApi } from '../services/pintuApi';
 import {
   isPushSoundEnabled,
   playNotificationChime,
+  primeNotificationAudioSync,
   setPushSoundEnabled,
   syncSwSoundPreference,
-  unlockNotificationAudio,
 } from '../utils/notificationSound';
 import {
   describePushScopeForRoles,
@@ -53,9 +53,7 @@ export function useWebPush() {
     setPushSoundEnabled(next);
     setSoundEnabledState(next);
     if (next) {
-      void unlockNotificationAudio().then((ok) => {
-        if (ok) void playNotificationChime({ force: true });
-      });
+      void playNotificationChime({ force: true });
       notify('success', 'Suara notifikasi push diaktifkan.');
     } else {
       notify('info', 'Suara notifikasi push disenyapkan.');
@@ -64,7 +62,6 @@ export function useWebPush() {
   }, [notify]);
 
   const testSound = useCallback(async () => {
-    await unlockNotificationAudio();
     const played = await playNotificationChime({ force: true });
     if (played) {
       notify('info', 'Memutar nada dering notifikasi PINTU.');
@@ -81,7 +78,7 @@ export function useWebPush() {
     }
     setBusy(true);
     try {
-      void unlockNotificationAudio();
+      primeNotificationAudioSync();
       const keyRes = await callPintuApi<{ enabled: boolean; publicKey: string }>(
         'getVapidPublicKey',
         {},
@@ -133,7 +130,7 @@ export function useWebPush() {
     if (!currentUser || !token) return false;
     setBusy(true);
     try {
-      void unlockNotificationAudio();
+      primeNotificationAudioSync();
       const endpoint = await getCurrentPushEndpoint();
       if (!endpoint) {
         throw new Error('Perangkat belum terdaftar. Aktifkan Notifikasi Push terlebih dahulu.');

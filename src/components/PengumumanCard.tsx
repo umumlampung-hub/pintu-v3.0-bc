@@ -326,7 +326,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
         <section className="space-y-2.5">
           {/* PWA Header Row (Agenda Hari Ini Style) */}
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display text-base font-bold whitespace-nowrap text-slate-900 dark:text-white">
+            <h3 className="font-display text-base font-bold whitespace-nowrap text-slate-900 dark:text-slate-100">
               Pengumuman ({activeItems.length})
             </h3>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -336,7 +336,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                   onClick={() => setViewMode((v) => (v === 'carousel' ? 'ringkas' : 'carousel'))}
                   aria-label={viewMode === 'carousel' ? 'Tampilan daftar ringkas' : 'Tampilan kartu carousel'}
                   title={viewMode === 'carousel' ? 'Ubah ke daftar ringkas' : 'Ubah ke kartu carousel'}
-                  className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg border border-[#E5EAF1] bg-white text-slate-700 transition active:scale-[0.98] dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200"
+                  className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg border border-[#E5EAF1] bg-white text-slate-700 transition active:scale-[0.98] dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200 dark:hover:bg-[#152A4A]"
                 >
                   {viewMode === 'carousel' ? (
                     <List className="h-4 w-4 shrink-0" />
@@ -353,7 +353,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                     setArchiveCategoryFilter(selectedCategoryFilter);
                     setArchiveModalOpen(true);
                   }}
-                  className="inline-flex h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-[11px] font-semibold whitespace-nowrap text-pintu-ink transition active:scale-[0.98] dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-pintu-accent-dark"
+                  className="inline-flex h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-[11px] font-semibold whitespace-nowrap text-pintu-ink transition active:scale-[0.98] dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-pintu-accent-dark dark:hover:bg-[#152A4A]"
                 >
                   {canManage && <Settings2 className="h-3.5 w-3.5 shrink-0" />}
                   {canManage ? 'Kelola' : `Semua (${allSorted.length})`}
@@ -385,7 +385,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                 className={`inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap transition ${
                   selectedCategoryFilter === 'Semua'
                     ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
-                    : 'border-[#E5EAF1] bg-white text-slate-700 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200'
+                    : 'border-[#E5EAF1] bg-white text-slate-700 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200'
                 }`}
               >
                 Semua ({activeItems.length})
@@ -402,8 +402,8 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                       isSelected
                         ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
                         : count > 0
-                          ? 'border-[#E5EAF1] bg-white text-slate-700 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200'
-                          : 'border-[#E5EAF1]/70 bg-white/60 text-slate-400 dark:border-[#1E3557]/70 dark:bg-[#0C1E3A]/60 dark:text-slate-500'
+                          ? 'border-[#E5EAF1] bg-white text-slate-700 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200'
+                          : 'border-[#E5EAF1]/70 bg-white/60 text-slate-400 dark:border-[#243B61]/70 dark:bg-[#0F1F38]/60 dark:text-slate-400'
                     }`}
                   >
                     <span>{kat}</span>
@@ -416,18 +416,18 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
 
           {/* PWA Empty / Carousel / Ringkas Content */}
           {activeItems.length === 0 ? (
-            <div className="rounded-2xl border border-[#E5EAF1] bg-white px-4 py-5 text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+            <div className="rounded-2xl border border-[#E5EAF1] bg-white px-4 py-5 text-xs transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]">
               <p className="font-semibold text-slate-800 dark:text-slate-100">
                 Belum ada pengumuman aktif saat ini
               </p>
-              <p className="mt-1 text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-slate-500 dark:text-slate-300">
                 Terbitkan pengumuman resmi, himbauan, agenda penting, atau info kepegawaian untuk seluruh pegawai.
               </p>
             </div>
           ) : filteredActiveItems.length === 0 ? (
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5EAF1] bg-white px-4 py-4 text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5EAF1] bg-white px-4 py-4 text-xs transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]">
               <span className="text-slate-600 dark:text-slate-300">
-                Belum ada info pada kategori <strong className="text-slate-900 dark:text-white">{selectedCategoryFilter}</strong>.
+                Belum ada info pada kategori <strong className="text-slate-900 dark:text-slate-100">{selectedCategoryFilter}</strong>.
               </span>
               <button
                 type="button"
@@ -478,11 +478,11 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
 
                     {/* Compact Card Body */}
                     <div className="flex min-h-0 flex-1 flex-col justify-between px-3 py-2">
-                      <h4 className="line-clamp-2 text-[12.5px] font-bold leading-snug text-slate-900 dark:text-white">
+                      <h4 className="line-clamp-2 text-[12.5px] font-bold leading-snug text-slate-900 dark:text-slate-100">
                         {item.judul}
                       </h4>
                       <div className="flex items-center justify-between gap-2 text-[10px]">
-                        <span className="truncate font-medium text-slate-500 dark:text-slate-400">
+                        <span className="truncate font-medium text-slate-500 dark:text-slate-300">
                           {formatTanggalIndo(item.tanggalMulai)}
                         </span>
                         <span className={`inline-flex shrink-0 items-center gap-0.5 font-semibold ${itemStyle.labelClass}`}>
@@ -522,12 +522,12 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                           <Pin className="h-2.5 w-2.5 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
                         )}
                         <span className="text-slate-400" aria-hidden="true">·</span>
-                        <span className="font-normal text-slate-500 dark:text-slate-400">
+                        <span className="font-normal text-slate-500 dark:text-slate-300">
                           {formatTanggalIndo(item.tanggalMulai)}
                         </span>
-                        {safeUrl && <Paperclip className="h-2.5 w-2.5 shrink-0 text-slate-500" />}
+                        {safeUrl && <Paperclip className="h-2.5 w-2.5 shrink-0 text-slate-500 dark:text-slate-300" />}
                       </div>
-                      <p className="mt-0.5 truncate text-xs font-bold text-slate-900 dark:text-white">
+                      <p className="mt-0.5 truncate text-xs font-bold text-slate-900 dark:text-slate-100">
                         {item.judul}
                       </p>
                     </div>
@@ -539,11 +539,11 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
           )}
         </section>
       ) : (
-        <section className="rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+        <section className="rounded-xl border border-[#E5EAF1] bg-white p-4 transition-colors duration-200 sm:p-5 dark:border-[#243B61] dark:bg-[#0F1F38]">
           {/* Header Bar */}
-          <div className="flex flex-col gap-2.5 border-b border-[#E5EAF1] pb-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557]">
+          <div className="flex flex-col gap-2.5 border-b border-[#E5EAF1] pb-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
             <div className="min-w-0 flex-1">
-              <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-white">
+              <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                 <Megaphone className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
                 Pengumuman &amp; Himbauan
               </h2>
@@ -558,14 +558,14 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               {filteredActiveItems.length > 1 && (
-                <div className="inline-flex items-center rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-0.5 dark:border-[#1E3557] dark:bg-[#091830]">
+                <div className="inline-flex items-center rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-0.5 dark:border-[#243B61] dark:bg-[#0A162B]">
                   <button
                     type="button"
                     onClick={() => setViewMode('carousel')}
                     className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition ${
                       viewMode === 'carousel'
-                        ? 'bg-white text-pintu-ink shadow-xs dark:bg-[#0C1E3A] dark:text-pintu-accent-dark'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                        ? 'bg-white text-pintu-ink shadow-xs dark:bg-[#152A4A] dark:text-pintu-accent-dark'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
                     }`}
                   >
                     Carousel
@@ -575,8 +575,8 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                     onClick={() => setViewMode('ringkas')}
                     className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition ${
                       viewMode === 'ringkas'
-                        ? 'bg-white text-pintu-ink shadow-xs dark:bg-[#0C1E3A] dark:text-pintu-accent-dark'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                        ? 'bg-white text-pintu-ink shadow-xs dark:bg-[#152A4A] dark:text-pintu-accent-dark'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
                     }`}
                   >
                     <List className="h-3 w-3 shrink-0" />
@@ -593,7 +593,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                     setArchiveCategoryFilter(selectedCategoryFilter);
                     setArchiveModalOpen(true);
                   }}
-                  className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 transition hover:bg-slate-100 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#102648]"
+                  className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 transition hover:bg-slate-100 sm:min-h-0 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-100 dark:hover:bg-[#1B355C]"
                 >
                   {canManage ? <Settings2 className="h-3.5 w-3.5 shrink-0" /> : <List className="h-3.5 w-3.5 shrink-0" />}
                   {canManage ? `Kelola (${allSorted.length})` : `Semua (${allSorted.length})`}
@@ -627,7 +627,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                   className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition ${
                     selectedCategoryFilter === 'Semua'
                       ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
-                      : 'border-[#E5EAF1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#102648]'
+                      : 'border-[#E5EAF1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-200 dark:hover:bg-[#1B355C]'
                   }`}
                 >
                   Semua ({activeItems.length})
@@ -644,8 +644,8 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                         isSelected
                           ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
                           : count > 0
-                            ? 'border-[#E5EAF1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#102648]'
-                            : 'border-[#E5EAF1]/70 bg-transparent text-slate-400 hover:border-[#E5EAF1] hover:text-slate-600 dark:border-[#1E3557]/70 dark:text-slate-500 dark:hover:text-slate-300'
+                            ? 'border-[#E5EAF1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-200 dark:hover:bg-[#1B355C]'
+                            : 'border-[#E5EAF1]/70 bg-transparent text-slate-400 hover:border-[#E5EAF1] hover:text-slate-600 dark:border-[#243B61]/80 dark:text-slate-400 dark:hover:text-slate-200'
                       }`}
                     >
                       <span>{kat}</span>
@@ -662,7 +662,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                     onClick={() => scrollWebCarousel(-1)}
                     aria-label="Geser carousel ke kiri"
                     title="Geser ke kiri"
-                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-300 dark:hover:bg-[#102648] dark:hover:text-white"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-200 dark:hover:bg-[#1B355C] dark:hover:text-slate-100"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
                   </button>
@@ -671,7 +671,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                     onClick={() => scrollWebCarousel(1)}
                     aria-label="Geser carousel ke kanan"
                     title="Geser ke kanan"
-                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-300 dark:hover:bg-[#102648] dark:hover:text-white"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-200 dark:hover:bg-[#1B355C] dark:hover:text-slate-100"
                   >
                     <ChevronRight className="h-3.5 w-3.5" />
                   </button>
@@ -682,12 +682,12 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
 
           {/* Empty State / Filter Empty */}
           {activeItems.length === 0 ? (
-            <div className="mt-4 flex flex-col items-start justify-between gap-3 rounded-xl border border-dashed border-[#E5EAF1] bg-[#F8FAFC] p-4 sm:flex-row sm:items-center dark:border-[#1E3557] dark:bg-[#091830]">
+            <div className="mt-4 flex flex-col items-start justify-between gap-3 rounded-xl border border-dashed border-[#E5EAF1] bg-[#F8FAFC] p-4 sm:flex-row sm:items-center dark:border-[#243B61] dark:bg-[#0A162B]">
               <div className="space-y-0.5 text-xs">
                 <p className="font-semibold text-slate-800 dark:text-slate-100">
                   Papan Pengumuman &amp; Himbauan Siap Digunakan
                 </p>
-                <p className="text-slate-500 dark:text-slate-400">
+                <p className="text-slate-500 dark:text-slate-300">
                   Terbitkan pengumuman resmi, himbauan, agenda penting, atau info kepegawaian untuk seluruh pegawai (tidak tampil di Mode Tamu Sekelik) lengkap dengan notifikasi In-App &amp; Web Push.
                 </p>
               </div>
@@ -706,9 +706,9 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
               )}
             </div>
           ) : filteredActiveItems.length === 0 ? (
-            <div className="mt-4 flex flex-col items-start justify-between gap-3 rounded-xl border border-dashed border-[#E5EAF1] bg-[#F8FAFC] p-4 text-xs sm:flex-row sm:items-center dark:border-[#1E3557] dark:bg-[#091830]">
+            <div className="mt-4 flex flex-col items-start justify-between gap-3 rounded-xl border border-dashed border-[#E5EAF1] bg-[#F8FAFC] p-4 text-xs sm:flex-row sm:items-center dark:border-[#243B61] dark:bg-[#0A162B]">
               <p className="text-slate-600 dark:text-slate-300">
-                Belum ada pengumuman aktif untuk kategori <strong className="text-slate-900 dark:text-white">{selectedCategoryFilter}</strong>.
+                Belum ada pengumuman aktif untuk kategori <strong className="text-slate-900 dark:text-slate-100">{selectedCategoryFilter}</strong>.
               </p>
               <button
                 type="button"
@@ -763,11 +763,11 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
 
                     {/* Compact Card Body */}
                     <div className="flex min-h-0 flex-1 flex-col justify-between px-3 py-2">
-                      <h4 className="line-clamp-2 text-[12.5px] font-bold leading-snug text-slate-900 group-hover:underline dark:text-white">
+                      <h4 className="line-clamp-2 text-[12.5px] font-bold leading-snug text-slate-900 group-hover:underline dark:text-slate-100">
                         {item.judul}
                       </h4>
                       <div className="flex items-center justify-between gap-2 text-[10px]">
-                        <span className="truncate font-medium text-slate-500 dark:text-slate-400">
+                        <span className="truncate font-medium text-slate-500 dark:text-slate-300">
                           {formatTanggalIndo(item.tanggalMulai)}
                         </span>
                         <span className={`inline-flex shrink-0 items-center gap-0.5 font-semibold ${itemStyle.labelClass}`}>
@@ -815,20 +815,20 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                             </>
                           )}
                           <span className="text-slate-400" aria-hidden="true">·</span>
-                          <span className="font-normal text-slate-500 dark:text-slate-400">
+                          <span className="font-normal text-slate-500 dark:text-slate-300">
                             {formatTanggalIndo(item.tanggalMulai)}
                           </span>
                           {safeUrl && (
                             <>
                               <span className="text-slate-400" aria-hidden="true">·</span>
-                              <span className="inline-flex items-center gap-0.5 font-normal text-slate-600 dark:text-slate-300">
+                              <span className="inline-flex items-center gap-0.5 font-normal text-slate-600 dark:text-slate-200">
                                 <Paperclip className="h-3 w-3" />
                                 Lampiran
                               </span>
                             </>
                           )}
                         </div>
-                        <p className="mt-0.5 truncate text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
+                        <p className="mt-0.5 truncate text-xs font-bold text-slate-900 sm:text-sm dark:text-slate-100">
                           {item.judul}
                         </p>
                         <p className="mt-0.5 line-clamp-1 text-xs text-slate-600 dark:text-slate-300">
@@ -884,7 +884,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
             </div>
 
             {detailSafeUrl && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#29436E] dark:bg-[#152A4A]">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <Link2 className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
                   <div className="min-w-0">
@@ -912,7 +912,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
               Target tampilan: Seluruh peran internal PINTU (tidak ditampilkan pada Mode Tamu Sekelik).
             </p>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#243B61]">
               <div className="flex items-center gap-1.5">
                 {detailActiveIdx !== -1 && filteredActiveItems.length > 1 && (
                   <>
@@ -923,7 +923,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                           (detailActiveIdx - 1 + filteredActiveItems.length) % filteredActiveItems.length;
                         setDetailItem(filteredActiveItems[prevIdx]);
                       }}
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#E5EAF1] px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#E5EAF1] px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#29436E] dark:text-slate-200 dark:hover:bg-[#152A4A]"
                     >
                       <ChevronLeft className="h-3.5 w-3.5" />
                       Sebelumnya
@@ -934,7 +934,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                         const nextIdx = (detailActiveIdx + 1) % filteredActiveItems.length;
                         setDetailItem(filteredActiveItems[nextIdx]);
                       }}
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#E5EAF1] px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#E5EAF1] px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#29436E] dark:text-slate-200 dark:hover:bg-[#152A4A]"
                     >
                       Berikutnya
                       <ChevronRight className="h-3.5 w-3.5" />
@@ -949,7 +949,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                     <button
                       type="button"
                       onClick={() => handleTogglePin(detailItem)}
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#E5EAF1] px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#E5EAF1] px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#29436E] dark:text-slate-200 dark:hover:bg-[#152A4A]"
                     >
                       {detailItem.disematkan ? (
                         <>
@@ -1000,7 +1000,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
       >
         <div className="space-y-4 text-xs">
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-1 dark:border-[#1E3557] dark:bg-[#091830]">
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-1 dark:border-[#243B61] dark:bg-[#0A162B]">
               {(
                 [
                   { id: 'tayang', label: `Sedang Tayang (${activeItems.length})` },
@@ -1017,8 +1017,8 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                   onClick={() => setArchiveFilter(tab.id)}
                   className={`rounded-md px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition ${
                     archiveFilter === tab.id
-                      ? 'bg-white text-pintu-ink shadow-xs dark:bg-[#0C1E3A] dark:text-pintu-accent-dark'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                      ? 'bg-white text-pintu-ink shadow-xs dark:bg-[#152A4A] dark:text-pintu-accent-dark'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
                   }`}
                 >
                   {tab.label}
@@ -1033,7 +1033,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                 onChange={(e) =>
                   setArchiveCategoryFilter(e.target.value as 'Semua' | PengumumanKategori)
                 }
-                className="min-h-[34px] rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-xs font-medium text-slate-800 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="min-h-[34px] rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-xs font-medium text-slate-800 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
               >
                 <option value="Semua">Semua Kategori</option>
                 {PENGUMUMAN_KATEGORI_LIST.map((kat) => (
@@ -1050,14 +1050,14 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                   value={archiveSearch}
                   onChange={(e) => setArchiveSearch(e.target.value)}
                   placeholder="Cari judul / isi..."
-                  className="min-h-[34px] w-full rounded-lg border border-[#E5EAF1] bg-white py-1 pr-7 pl-8 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  className="min-h-[34px] w-full rounded-lg border border-[#E5EAF1] bg-white py-1 pr-7 pl-8 text-xs text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
                 />
                 {archiveSearch && (
                   <button
                     type="button"
                     onClick={() => setArchiveSearch('')}
                     aria-label="Hapus pencarian"
-                    className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                    className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -1081,7 +1081,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
           </div>
 
           {filteredArchive.length === 0 ? (
-            <div className="space-y-2 rounded-xl border border-dashed border-[#E5EAF1] py-8 text-center text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+            <div className="space-y-2 rounded-xl border border-dashed border-[#E5EAF1] py-8 text-center text-slate-500 dark:border-[#243B61] dark:text-slate-300">
               <p>Tidak ada pengumuman yang cocok dengan filter ini.</p>
               {(archiveCategoryFilter !== 'Semua' || archiveSearch || archiveFilter !== 'semua') && (
                 <button
@@ -1105,7 +1105,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                 return (
                   <div
                     key={item.pengumumanId}
-                    className="flex flex-col justify-between gap-3 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 sm:flex-row sm:items-center dark:border-[#1E3557] dark:bg-[#091830]"
+                    className="flex flex-col justify-between gap-3 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 sm:flex-row sm:items-center dark:border-[#29436E] dark:bg-[#152A4A]"
                   >
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold">
@@ -1119,7 +1119,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                               ? 'text-emerald-700 dark:text-emerald-300'
                               : statusTayang === 'Terjadwal'
                                 ? 'text-sky-700 dark:text-sky-300'
-                                : 'text-slate-500 dark:text-slate-400'
+                                : 'text-slate-500 dark:text-slate-300'
                           }
                         >
                           {statusTayang}
@@ -1134,7 +1134,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                           </>
                         )}
                         <span className="text-slate-400" aria-hidden="true">·</span>
-                        <span className="font-normal text-slate-500 dark:text-slate-400">
+                        <span className="font-normal text-slate-500 dark:text-slate-300">
                           {formatTanggalIndo(item.tanggalMulai)}
                           {item.tanggalSelesai ? ` – ${formatTanggalIndo(item.tanggalSelesai)}` : ''}
                         </span>
@@ -1145,7 +1145,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                           setArchiveModalOpen(false);
                           setDetailItem(item);
                         }}
-                        className="block truncate text-left text-sm font-semibold text-slate-900 hover:underline dark:text-white"
+                        className="block truncate text-left text-sm font-semibold text-slate-900 hover:underline dark:text-slate-100"
                       >
                         {item.judul}
                       </button>
@@ -1159,7 +1159,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                           setArchiveModalOpen(false);
                           setDetailItem(item);
                         }}
-                        className="min-h-[32px] rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200"
+                        className="min-h-[32px] rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200 dark:hover:bg-[#1B355C]"
                       >
                         Detail
                       </button>
@@ -1169,7 +1169,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                             type="button"
                             onClick={() => handleTogglePin(item)}
                             title={item.disematkan ? 'Lepas sematan' : 'Sematkan'}
-                            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200"
+                            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200 dark:hover:bg-[#1B355C]"
                           >
                             {item.disematkan ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
                           </button>
@@ -1181,7 +1181,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                                 aktif: item.aktif === false,
                               })
                             }
-                            className="min-h-[32px] rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200"
+                            className="min-h-[32px] rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200 dark:hover:bg-[#1B355C]"
                           >
                             {item.aktif !== false ? 'Nonaktifkan' : 'Aktifkan'}
                           </button>
@@ -1191,7 +1191,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                               setArchiveModalOpen(false);
                               openEditForm(item);
                             }}
-                            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-ink hover:bg-slate-100 dark:border-pintu-accent dark:text-pintu-accent-dark"
+                            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-ink hover:bg-slate-100 dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-[#1B355C]"
                           >
                             <Pencil className="h-3 w-3" />
                             Edit
@@ -1225,7 +1225,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
       >
         <form onSubmit={handleSubmitForm} className="space-y-3.5 text-xs">
           {formError && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200">
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700 dark:border-rose-500/40 dark:bg-rose-950/50 dark:text-rose-200">
               {formError}
             </div>
           )}
@@ -1241,7 +1241,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
               value={formJudul}
               onChange={(e) => setFormJudul(e.target.value)}
               placeholder="Contoh: Himbauan Batas Waktu Penyampaian LPJ Bendahara"
-              className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
             />
           </div>
 
@@ -1253,7 +1253,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
               <select
                 value={formKategori}
                 onChange={(e) => setFormKategori(e.target.value as PengumumanKategori)}
-                className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
               >
                 {PENGUMUMAN_KATEGORI_LIST.map((kat) => (
                   <option key={kat} value={kat}>
@@ -1271,7 +1271,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                 required
                 value={formMulai}
                 onChange={(e) => setFormMulai(e.target.value)}
-                className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
               />
             </div>
             <div>
@@ -1283,7 +1283,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                 value={formSelesai}
                 min={formMulai}
                 onChange={(e) => setFormSelesai(e.target.value)}
-                className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
               />
             </div>
           </div>
@@ -1299,7 +1299,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
               value={formIsi}
               onChange={(e) => setFormIsi(e.target.value)}
               placeholder="Tuliskan isi lengkap pengumuman, instruksi, atau himbauan kedinasan..."
-              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
             />
           </div>
 
@@ -1313,7 +1313,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                 value={formLampiranUrl}
                 onChange={(e) => setFormLampiranUrl(e.target.value)}
                 placeholder="https://drive.google.com/..."
-                className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
               />
             </div>
             <div>
@@ -1326,12 +1326,12 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                 value={formLampiranLabel}
                 onChange={(e) => setFormLampiranLabel(e.target.value)}
                 placeholder="Mis: Unduh Surat Edaran"
-                className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
               />
             </div>
           </div>
 
-          <div className="space-y-2 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3 dark:border-[#1E3557] dark:bg-[#091830]">
+          <div className="space-y-2 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3 dark:border-[#243B61] dark:bg-[#0A162B]">
             <label className="flex cursor-pointer items-center gap-2 text-slate-700 dark:text-slate-200">
               <input
                 type="checkbox"
@@ -1373,7 +1373,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
             <button
               type="button"
               onClick={() => setFormModalOpen(false)}
-              className="min-h-[38px] rounded-lg border border-[#E5EAF1] px-4 py-1.5 font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+              className="min-h-[38px] rounded-lg border border-[#E5EAF1] px-4 py-1.5 font-medium text-slate-700 hover:bg-slate-50 dark:border-[#29436E] dark:text-slate-200 dark:hover:bg-[#152A4A]"
             >
               Batal
             </button>

@@ -535,7 +535,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   );
 
   return (
-    <div className="flex min-h-screen bg-[#F3F5F9] text-slate-900 dark:bg-[#061224] dark:text-slate-100">
+    <div className="flex min-h-screen bg-[#F3F5F9] text-slate-900 transition-colors duration-200 dark:bg-[#081326] dark:text-slate-100">
       {/* Desktop Collapsible Sidebar */}
       <aside
         className={`no-print hidden shrink-0 transition-all duration-200 lg:block ${
@@ -555,7 +555,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Header Bar */}
-        <header className="no-print sticky top-0 z-30 border-b border-[#E5EAF1] bg-white/95 pt-[calc(0.5rem+env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-2 pl-[max(1rem,env(safe-area-inset-left))] backdrop-blur-sm dark:border-[#1E3557] dark:bg-[#0C1E3A]/95 lg:px-6 lg:pt-[calc(0.75rem+env(safe-area-inset-top))] lg:pb-3">
+        <header className="no-print sticky top-0 z-30 border-b border-[#E5EAF1] bg-white/95 pt-[calc(0.5rem+env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-2 pl-[max(1rem,env(safe-area-inset-left))] backdrop-blur-sm transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]/95 lg:px-6 lg:pt-[calc(0.75rem+env(safe-area-inset-top))] lg:pb-3">
           <div className="flex items-center justify-between gap-2.5 md:gap-3">
             <div className="flex min-w-0 flex-1 items-center gap-2.5 lg:gap-3">
               <button
@@ -777,7 +777,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </main>
 
         {/* Footer (Desktop) */}
-        <footer className="no-print hidden border-t border-[#E5EAF1] bg-white px-6 py-3 text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-400 lg:block">
+        <footer className="no-print hidden border-t border-[#E5EAF1] bg-white px-6 py-3 text-xs text-slate-500 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-400 lg:block">
           <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
             <span>Kantor Wilayah DJPb Provinsi Lampung · Mode Aktif: {activeRole}</span>
             <span>Copyright@2027-Pintu v3.0</span>

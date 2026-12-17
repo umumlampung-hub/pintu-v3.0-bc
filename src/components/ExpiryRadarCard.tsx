@@ -52,19 +52,19 @@ const URGENCY_BADGE_MAP: Record<
   lewat: {
     label: 'Lewat Batas',
     className:
-      'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300',
+      'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-200',
     icon: AlertTriangle,
   },
   segera: {
     label: 'Segera',
     className:
-      'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
+      'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/60 dark:text-amber-200',
     icon: Clock,
   },
   mendekati: {
     label: 'Mendekati',
     className:
-      'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300',
+      'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/40 dark:bg-sky-950/60 dark:text-sky-200',
     icon: BellRing,
   },
 };
@@ -170,19 +170,19 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
   return (
     <section
       aria-label="Pengingat Masa Berlaku Aset dan Penugasan"
-      className="rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]"
+      className="rounded-xl border border-[#E5EAF1] bg-white p-4 transition-colors duration-200 sm:p-5 dark:border-[#243B61] dark:bg-[#0F1F38]"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
           <span
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
               counts.lewat > 0
-                ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/20 dark:text-rose-200'
                 : counts.segera > 0
-                  ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                  ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/20 dark:text-amber-200'
                   : counts.total > 0
-                    ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
-                    : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    ? 'bg-sky-50 text-sky-700 dark:bg-sky-500/20 dark:text-sky-200'
+                    : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-200'
             }`}
           >
             {counts.total === 0 ? (
@@ -192,7 +192,7 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
             )}
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className="font-display text-sm font-semibold text-slate-900 sm:text-base dark:text-white">
+            <h2 className="font-display text-sm font-semibold text-slate-900 sm:text-base dark:text-slate-100">
               Pengingat Masa Berlaku Dokumen &amp; Kendaraan
             </h2>
             {counts.total === 0 ? (
@@ -217,7 +217,7 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
               userToggledRef.current = true;
               setExpanded((prev) => !prev);
             }}
-            className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 transition hover:bg-slate-100 sm:min-h-0 sm:self-auto dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#102648]"
+            className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-slate-700 transition hover:bg-slate-100 sm:min-h-0 sm:self-auto dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-100 dark:hover:bg-[#1B355C]"
           >
             {expanded ? (
               <>
@@ -235,7 +235,7 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
       </div>
 
       {counts.total > 0 && (
-        <div className="mt-3 flex flex-wrap items-center gap-1 rounded-lg bg-[#F3F5F9] p-1 dark:bg-[#091830]">
+        <div className="mt-3 flex flex-wrap items-center gap-1 rounded-lg border border-transparent bg-[#F3F5F9] p-1 dark:border-[#243B61] dark:bg-[#0A162B]">
           {(['Semua', ...ALL_CATEGORIES] as const).map((cat) => {
             const active = selectedCategory === cat;
             const catCount = cat === 'Semua' ? counts.total : counts.byCategory[cat] || 0;
@@ -248,8 +248,8 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
                   active
                     ? 'bg-pintu-primary text-pintu-on-primary shadow-xs dark:bg-pintu-accent dark:text-pintu-on-accent'
                     : catCount === 0
-                      ? 'text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-300'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                      ? 'text-slate-400 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-200 dark:hover:text-slate-100'
                 }`}
               >
                 {cat}
@@ -261,7 +261,7 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
       )}
 
       {expanded && counts.total > 0 && (
-        <div className="mt-3 space-y-3 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
+        <div className="mt-3 space-y-3 border-t border-[#E5EAF1] pt-3 dark:border-[#243B61]">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -274,7 +274,7 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
                 }}
                 aria-label="Cari pengingat masa berlaku"
                 placeholder="Cari nomor SIP, nopol, perangkat, unit, atau nama..."
-                className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] py-1.5 pr-8 pl-8 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] py-1.5 pr-8 pl-8 text-xs text-slate-900 sm:min-h-0 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
               />
               {searchQuery && (
                 <button
@@ -296,7 +296,7 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
                 value={selectedDocType}
                 onChange={(e) => handleSelectDocType(e.target.value as 'Semua' | ExpiryDocumentType)}
                 aria-label="Filter jenis dokumen atau pengingat"
-                className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 sm:min-h-0 sm:w-52 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 sm:min-h-0 sm:w-52 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
               >
                 <option value="Semua">
                   Semua Jenis Dokumen ({selectedCategory === 'Semua' ? counts.total : counts.byCategory[selectedCategory] || 0})
@@ -312,7 +312,7 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
                 <button
                   type="button"
                   onClick={resetFilters}
-                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-slate-100 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-slate-800"
+                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-slate-100 sm:min-h-0 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-100 dark:hover:bg-[#1B355C]"
                 >
                   <RotateCcw className="h-3 w-3 shrink-0" />
                   Reset
@@ -328,7 +328,7 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
           )}
 
           {filteredAlerts.length === 0 ? (
-            <div className="flex flex-col items-center gap-2.5 rounded-xl border border-dashed border-[#E5EAF1] bg-[#F8FAFC] px-4 py-6 text-center dark:border-[#1E3557] dark:bg-[#091830]">
+            <div className="flex flex-col items-center gap-2.5 rounded-xl border border-dashed border-[#E5EAF1] bg-[#F8FAFC] px-4 py-6 text-center dark:border-[#243B61] dark:bg-[#0A162B]">
               <p className="text-xs text-slate-600 dark:text-slate-300">
                 Tidak ada pengingat masa berlaku untuk jenis atau kata kunci tersebut.
               </p>
@@ -342,7 +342,7 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
               </button>
             </div>
           ) : (
-            <div className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
+            <div className="divide-y divide-[#E5EAF1] dark:divide-[#243B61]">
               {paged.rows.map((item) => {
                 const badge = URGENCY_BADGE_MAP[item.urgency];
                 const UrgencyIcon = badge.icon;
@@ -360,7 +360,7 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
                         <span aria-hidden="true">·</span>
                         <span className="font-mono-tabular">{item.deadlineLabel}</span>
                       </div>
-                      <p className="truncate text-xs font-semibold text-slate-900 sm:text-sm dark:text-white">
+                      <p className="truncate text-xs font-semibold text-slate-900 sm:text-sm dark:text-slate-100">
                         {item.title}
                       </p>
                       <p className="truncate text-[11px] text-slate-600 dark:text-slate-300">
@@ -379,7 +379,7 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
                         <button
                           type="button"
                           onClick={() => onNavigateMenu(item.targetMenu)}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-slate-700 transition hover:bg-slate-50 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#102648]"
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-slate-700 transition hover:bg-slate-50 sm:min-h-0 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-100 dark:hover:bg-[#1B355C]"
                         >
                           Tindak Lanjuti
                           <ChevronRight className="h-3 w-3" />

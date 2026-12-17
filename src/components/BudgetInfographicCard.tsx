@@ -42,21 +42,21 @@ const JENIS_VISUAL_THEME: Record<
     fillHexLight: '#0284C7',
     fillHexDark: '#38BDF8',
     dotClass: 'bg-sky-600 dark:bg-sky-400',
-    softBgClass: 'bg-sky-50/80 border-sky-200/80 dark:bg-sky-950/30 dark:border-sky-800/60',
+    softBgClass: 'bg-sky-50/80 border-sky-200/80 dark:bg-[#132949] dark:border-sky-500/35',
   },
   '52': {
     strokeClass: 'stroke-pintu-primary dark:stroke-pintu-accent',
     fillHexLight: '#092653',
     fillHexDark: '#D9AA43',
     dotClass: 'bg-pintu-primary dark:bg-pintu-accent',
-    softBgClass: 'bg-slate-50/90 border-slate-200/90 dark:bg-[#091830] dark:border-[#1E3557]',
+    softBgClass: 'bg-slate-50/90 border-slate-200/90 dark:bg-[#152A4A] dark:border-[#29436E]',
   },
   '53': {
     strokeClass: 'stroke-emerald-600 dark:stroke-emerald-400',
     fillHexLight: '#059669',
     fillHexDark: '#34D399',
     dotClass: 'bg-emerald-600 dark:bg-emerald-400',
-    softBgClass: 'bg-emerald-50/75 border-emerald-200/80 dark:bg-emerald-950/30 dark:border-emerald-800/60',
+    softBgClass: 'bg-emerald-50/75 border-emerald-200/80 dark:bg-[#102F3F] dark:border-emerald-500/35',
   },
 };
 
@@ -90,7 +90,7 @@ const RingGauge: React.FC<{
           r={radius}
           fill="none"
           strokeWidth={strokeWidth}
-          className="stroke-slate-200 dark:stroke-slate-800"
+          className="stroke-slate-200 dark:stroke-[#1E365C]"
         />
         <circle
           cx={size / 2}
@@ -104,7 +104,7 @@ const RingGauge: React.FC<{
           className={`${strokeClass} transition-all duration-500`}
         />
       </svg>
-      <span className={`font-mono-tabular absolute font-bold text-slate-900 dark:text-white ${labelSizeClass}`}>
+      <span className={`font-mono-tabular absolute font-bold text-slate-900 dark:text-slate-100 ${labelSizeClass}`}>
         {percent}%
       </span>
     </div>
@@ -221,13 +221,13 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
   }, [summary]);
 
   return (
-    <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+    <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]">
       {/* Header + Filter Controls */}
-      <div className="flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 lg:flex-row lg:items-center lg:justify-between dark:border-[#1E3557]">
+      <div className="flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 lg:flex-row lg:items-center lg:justify-between dark:border-[#243B61]">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <BarChart3 className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
-            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
               Pagu, Realisasi &amp; Penyerapan per Jenis Belanja (Akumulatif Triwulanan)
             </h2>
           </div>
@@ -248,7 +248,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
             aria-label="Tahun Anggaran Jenis Belanja"
             value={activeYear}
             onChange={(e) => onChangeYear(Number(e.target.value))}
-            className="rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200"
+            className="rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
           >
             {availableYears.map((yr) => (
               <option key={yr} value={yr}>
@@ -257,7 +257,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
             ))}
           </select>
 
-          <div className="inline-flex rounded-lg border border-[#E5EAF1] bg-[#F3F5F9] p-0.5 dark:border-[#1E3557] dark:bg-[#091830]">
+          <div className="inline-flex rounded-lg border border-[#E5EAF1] bg-[#F3F5F9] p-0.5 dark:border-[#243B61] dark:bg-[#0A162B]">
             {TRIWULAN_LIST.map((tw) => {
               const active = selectedTw === tw;
               return (
@@ -268,7 +268,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                   className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                     active
                       ? 'bg-pintu-primary text-pintu-on-primary dark:bg-pintu-accent dark:text-pintu-on-accent'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
                   }`}
                 >
                   TW {TRIWULAN_ROMAN[tw]}
@@ -282,7 +282,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
       {/* Band 1: Executive Infographic Highlights */}
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Ring Gauge + Benchmark Pace */}
-        <div className="flex items-center gap-4 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-4 lg:col-span-4 dark:border-[#1E3557] dark:bg-[#091830]">
+        <div className="flex items-center gap-4 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-4 lg:col-span-4 dark:border-[#29436E] dark:bg-[#152A4A]">
           <RingGauge
             percent={activeTotal.persen}
             size={84}
@@ -294,18 +294,18 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
             <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
               Serapan s.d. TW {TRIWULAN_ROMAN[selectedTw]}
             </p>
-            <p className="font-mono-tabular mt-0.5 truncate text-base font-bold text-slate-900 dark:text-white">
+            <p className="font-mono-tabular mt-0.5 truncate text-base font-bold text-slate-900 dark:text-slate-100">
               {formatRupiahCompact(activeTotal.akumulasiRealisasi)}
             </p>
-            <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-              Sisa: <span className="font-mono-tabular font-semibold">{formatRupiahCompact(activeTotal.sisa)}</span>
+            <p className="truncate text-[11px] text-slate-500 dark:text-slate-300">
+              Sisa: <span className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-200">{formatRupiahCompact(activeTotal.sisa)}</span>
             </p>
             {activeTotal.paguEfektif > 0 && (
               <div
                 className={`mt-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                   isOnTrack
-                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                    : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200'
+                    : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
                 }`}
               >
                 {paceDelta >= 0 ? (
@@ -320,24 +320,24 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
         </div>
 
         {/* Postur Pagu Awal -> Revisi -> Efektif + Komposisi 51/52/53 */}
-        <div className="flex flex-col justify-between rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-4 lg:col-span-4 dark:border-[#1E3557] dark:bg-[#091830]">
+        <div className="flex flex-col justify-between rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-4 lg:col-span-4 dark:border-[#29436E] dark:bg-[#152A4A]">
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
                 <Layers className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
                 Postur &amp; Komposisi Pagu
               </p>
-              <p className="font-mono-tabular mt-1 text-base font-bold text-slate-900 dark:text-white">
+              <p className="font-mono-tabular mt-1 text-base font-bold text-slate-900 dark:text-slate-100">
                 {formatRupiah(activeTotal.paguEfektif)}
               </p>
             </div>
             <span
               className={`font-mono-tabular rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                 activeTotal.akumulasiRevisi > 0
-                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200'
                   : activeTotal.akumulasiRevisi < 0
-                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                    : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
+                    : 'bg-slate-200/70 text-slate-600 dark:bg-[#0F1F38] dark:text-slate-300'
               }`}
             >
               Rev: {activeTotal.akumulasiRevisi > 0 ? '+' : activeTotal.akumulasiRevisi < 0 ? '-' : ''}
@@ -347,7 +347,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
 
           {/* Stacked allocation proportion bar */}
           <div className="mt-3">
-            <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+            <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-[#1E365C]">
               {insights.allocationShares.map((item) => (
                 <div
                   key={item.meta.kode}
@@ -359,7 +359,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]">
               {insights.allocationShares.map((item) => (
-                <span key={item.meta.kode} className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                <span key={item.meta.kode} className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-200">
                   <span className={`h-2 w-2 rounded-full ${JENIS_VISUAL_THEME[item.meta.kode].dotClass}`} />
                   <span className="font-medium">{item.meta.kode}:</span>
                   <span className="font-mono-tabular font-semibold">{item.sharePct}%</span>
@@ -370,7 +370,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
         </div>
 
         {/* Highlight Triwulan Berjalan + Pemimpin Penyerapan */}
-        <div className="flex flex-col justify-between rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-4 lg:col-span-4 dark:border-[#1E3557] dark:bg-[#091830]">
+        <div className="flex flex-col justify-between rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-4 lg:col-span-4 dark:border-[#29436E] dark:bg-[#152A4A]">
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
@@ -380,18 +380,18 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
               <p className="font-mono-tabular mt-1 text-base font-bold text-sky-700 dark:text-sky-300">
                 {formatRupiah(activeTotal.realisasiTriwulan)}
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Pagu berjalan: <span className="font-mono-tabular font-semibold">{formatRupiahCompact(activeTotal.pagu)}</span>{' '}
+              <p className="text-[11px] text-slate-500 dark:text-slate-300">
+                Pagu berjalan: <span className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-200">{formatRupiahCompact(activeTotal.pagu)}</span>{' '}
                 ({insights.twContributionPct}% dr akumulasi)
               </p>
             </div>
           </div>
 
-          <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-[11px] dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-[11px] dark:border-[#243B61] dark:bg-[#0F1F38]">
             <span className="flex items-center gap-1.5 truncate text-slate-600 dark:text-slate-300">
-              <Award className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+              <Award className="h-3.5 w-3.5 shrink-0 text-amber-500 dark:text-amber-400" />
               Serapan tertinggi:
-              <strong className="truncate text-slate-900 dark:text-white">{insights.leader.meta.nama}</strong>
+              <strong className="truncate text-slate-900 dark:text-slate-100">{insights.leader.meta.nama}</strong>
             </span>
             <span className="font-mono-tabular shrink-0 font-bold text-pintu-ink dark:text-pintu-accent-dark">
               {insights.leader.stat.persen}%
@@ -403,17 +403,17 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
       {/* Band 2: Main Infographic Visuals — Trajectory Chart + Per-Jenis Radial Cards */}
       <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Left: SVG Trajectory & Stacked Accumulation Combo Chart */}
-        <div className="flex flex-col rounded-xl border border-[#E5EAF1] bg-[#FAFBFD] p-4 lg:col-span-7 dark:border-[#1E3557] dark:bg-[#091830]">
+        <div className="flex flex-col rounded-xl border border-[#E5EAF1] bg-[#FAFBFD] p-4 lg:col-span-7 dark:border-[#243B61] dark:bg-[#0B192E]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Grafik Akumulasi Realisasi vs Pagu Berjalan &amp; Kurva Penyerapan
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Klik batang triwulan pada grafik untuk menyorot rincian periode tersebut
               </p>
             </div>
-            <span className="rounded-full border border-[#E5EAF1] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-pintu-ink dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-pintu-accent-dark">
+            <span className="rounded-full border border-[#E5EAF1] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-pintu-ink dark:border-[#29436E] dark:bg-[#152A4A] dark:text-pintu-accent-dark">
               Fokus: TW {TRIWULAN_ROMAN[selectedTw]}
             </span>
           </div>
@@ -441,15 +441,15 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                       strokeDasharray={ratio === 0 ? undefined : '3 4'}
                       className={
                         ratio === 0
-                          ? 'text-slate-300 dark:text-slate-700'
-                          : 'text-slate-200 dark:text-slate-800'
+                          ? 'text-slate-300 dark:text-[#29436E]'
+                          : 'text-slate-200 dark:text-[#1D3254]'
                       }
                     />
                     <text
                       x={chartGeom.padL - 8}
                       y={y + 3}
                       textAnchor="end"
-                      className="fill-slate-400 font-mono text-[9.5px] dark:fill-slate-500"
+                      className="fill-slate-400 font-mono text-[9.5px] dark:fill-slate-400"
                     >
                       {ratio === 0 ? 'Rp 0' : formatRupiahCompact(nominalTick)}
                     </text>
@@ -457,7 +457,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                       x={chartGeom.W - chartGeom.padR + 8}
                       y={y + 3}
                       textAnchor="start"
-                      className="fill-slate-400 font-mono text-[9.5px] dark:fill-slate-500"
+                      className="fill-slate-400 font-mono text-[9.5px] dark:fill-slate-400"
                     >
                       {pctTick}%
                     </text>
@@ -498,7 +498,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                         width={node.barW + 32}
                         height={chartGeom.plotH + 14}
                         rx={10}
-                        className="fill-pintu-primary/[0.06] dark:fill-pintu-accent/[0.09]"
+                        className="fill-pintu-primary/[0.06] dark:fill-pintu-accent/[0.11]"
                       />
                     )}
 
@@ -509,7 +509,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                       width={node.barW + 12}
                       height={Math.max(0, node.hPaguBerjalan)}
                       rx={6}
-                      className="fill-slate-200/70 stroke-slate-300/90 dark:fill-slate-800/70 dark:stroke-slate-700"
+                      className="fill-slate-200/70 stroke-slate-300/90 dark:fill-[#1A3054]/70 dark:stroke-[#2E4B7A]"
                       strokeWidth={1}
                     />
 
@@ -556,7 +556,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                       className={
                         isSelected
                           ? 'fill-pintu-primary text-[11px] font-bold dark:fill-pintu-accent'
-                          : 'fill-slate-500 text-[11px] font-medium dark:fill-slate-400'
+                          : 'fill-slate-500 text-[11px] font-medium dark:fill-slate-300'
                       }
                     >
                       TW {TRIWULAN_ROMAN[node.tw]}
@@ -588,7 +588,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                       cx={node.cx}
                       cy={node.yPct}
                       r={isSelected ? 6.5 : 4.5}
-                      className="fill-white stroke-amber-500 dark:fill-[#091830] dark:stroke-amber-300"
+                      className="fill-white stroke-amber-500 dark:fill-[#0B192E] dark:stroke-amber-300"
                       strokeWidth={isSelected ? 3 : 2}
                     />
                     <rect
@@ -600,7 +600,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                       className={
                         isSelected
                           ? 'fill-amber-500 dark:fill-amber-400'
-                          : 'fill-white/95 stroke-amber-300 dark:fill-[#0C1E3A] dark:stroke-amber-700'
+                          : 'fill-white/95 stroke-amber-300 dark:fill-[#152A4A] dark:stroke-amber-400/60'
                       }
                       strokeWidth={isSelected ? 0 : 1}
                     />
@@ -611,7 +611,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                       className={`font-mono text-[9.5px] font-bold ${
                         isSelected
                           ? 'fill-slate-950'
-                          : 'fill-amber-700 dark:fill-amber-300'
+                          : 'fill-amber-700 dark:fill-amber-200'
                       }`}
                     >
                       {node.cell.persen}%
@@ -623,7 +623,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
           </div>
 
           {/* Chart Legend */}
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5EAF1] pt-3 text-[11px] text-slate-600 dark:border-[#1E3557] dark:text-slate-300">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5EAF1] pt-3 text-[11px] text-slate-600 dark:border-[#243B61] dark:text-slate-300">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-sm bg-sky-600 dark:bg-sky-400" />
@@ -638,7 +638,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                 53 Modal
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-sm border border-slate-300 bg-slate-200 dark:border-slate-600 dark:bg-slate-700" />
+                <span className="h-2.5 w-2.5 rounded-sm border border-slate-300 bg-slate-200 dark:border-[#2E4B7A] dark:bg-[#1A3054]" />
                 Pagu Berjalan
               </span>
             </div>
@@ -684,14 +684,14 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                         <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}>
                           {meta.kode}
                         </span>
-                        <h4 className="text-xs font-bold text-slate-900 dark:text-white">{meta.nama}</h4>
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">{meta.nama}</h4>
                       </div>
                       {stat.akumulasiRevisi !== 0 && (
                         <span
                           className={`font-mono-tabular rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                             stat.akumulasiRevisi > 0
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
-                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
                           }`}
                         >
                           Rev {stat.akumulasiRevisi > 0 ? '+' : '-'}
@@ -704,20 +704,20 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                       <span className="font-mono-tabular font-semibold text-slate-800 dark:text-slate-100">
                         {formatRupiah(stat.akumulasiRealisasi)}
                       </span>
-                      <span className="font-mono-tabular text-slate-500 dark:text-slate-400">
+                      <span className="font-mono-tabular text-slate-500 dark:text-slate-300">
                         / {formatRupiahCompact(stat.paguEfektif)}
                       </span>
                     </div>
 
                     {/* Visual ratio progress */}
-                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/90 dark:bg-slate-800">
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/90 dark:bg-[#1E365C]">
                       <div
                         className={`h-full rounded-full transition-all duration-500 ${meta.barClass}`}
                         style={{ width: `${Math.min(100, stat.persen)}%` }}
                       />
                     </div>
 
-                    <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
+                    <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-300">
                       <span>
                         TW {TRIWULAN_ROMAN[selectedTw]}:{' '}
                         <strong className="font-mono-tabular text-sky-700 dark:text-sky-300">
@@ -735,7 +735,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                 </div>
 
                 {/* Mini 4-quarter visual spark-bars */}
-                <div className="mt-2.5 grid grid-cols-4 gap-1.5 border-t border-slate-200/70 pt-2 dark:border-slate-700/60">
+                <div className="mt-2.5 grid grid-cols-4 gap-1.5 border-t border-slate-200/70 pt-2 dark:border-[#29436E]">
                   {twSeries.map(({ tw, cell }) => {
                     const active = tw === selectedTw;
                     return (
@@ -745,19 +745,19 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                         onClick={() => onSelectTw(tw)}
                         className={`rounded-md px-1.5 py-1 text-left transition ${
                           active
-                            ? 'bg-white shadow-xs ring-1 ring-pintu-primary/30 dark:bg-[#0C1E3A] dark:ring-pintu-accent/40'
-                            : 'hover:bg-white/60 dark:hover:bg-[#0C1E3A]/60'
+                            ? 'bg-white shadow-xs ring-1 ring-pintu-primary/30 dark:bg-[#0F1F38] dark:ring-pintu-accent/50'
+                            : 'hover:bg-white/60 dark:hover:bg-[#0F1F38]/75'
                         }`}
                       >
                         <div className="flex items-center justify-between text-[10px]">
-                          <span className={active ? 'font-bold text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}>
+                          <span className={active ? 'font-bold text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-300'}>
                             TW {TRIWULAN_ROMAN[tw]}
                           </span>
                           <span className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-200">
                             {cell.persen}%
                           </span>
                         </div>
-                        <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                        <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-[#1E365C]">
                           <div
                             className={`h-full rounded-full ${meta.barClass}`}
                             style={{ width: `${Math.min(100, cell.persen)}%` }}
@@ -774,12 +774,12 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
       </div>
 
       {/* Band 3: Visual Cascading Flow TW I -> TW II -> TW III -> TW IV (Replaces dense table) */}
-      <div className="mt-5 border-t border-[#E5EAF1] pt-4 dark:border-[#1E3557]">
+      <div className="mt-5 border-t border-[#E5EAF1] pt-4 dark:border-[#243B61]">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
             Aliran Cascading Pagu &amp; Akumulasi Realisasi (TW I → TW IV)
           </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          <p className="text-[11px] text-slate-500 dark:text-slate-300">
             Sisa pagu tiap triwulan mengalir menjadi pagu awal triwulan berikutnya (+/- revisi)
           </p>
         </div>
@@ -796,10 +796,10 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectTw(tw)}
-                  className={`flex w-full flex-col justify-between rounded-xl border p-3.5 text-left transition ${
+                  className={`flex w-full flex-col justify-between rounded-xl border p-3.5 text-left transition-colors duration-200 ${
                     isSelected
-                      ? 'border-pintu-primary bg-pintu-primary/[0.04] ring-1 ring-pintu-primary/30 dark:border-pintu-accent dark:bg-pintu-accent/[0.08] dark:ring-pintu-accent/40'
-                      : 'border-[#E5EAF1] bg-[#F8FAFC] hover:border-slate-300 dark:border-[#1E3557] dark:bg-[#091830] dark:hover:border-slate-600'
+                      ? 'border-pintu-primary bg-pintu-primary/[0.04] ring-1 ring-pintu-primary/30 dark:border-pintu-accent dark:bg-[#19335A] dark:ring-pintu-accent/45'
+                      : 'border-[#E5EAF1] bg-[#F8FAFC] hover:border-slate-300 dark:border-[#29436E] dark:bg-[#152A4A] dark:hover:border-[#36568A]'
                   }`}
                 >
                   <div>
@@ -808,7 +808,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                         className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                           isSelected
                             ? 'bg-pintu-primary text-pintu-on-primary dark:bg-pintu-accent dark:text-pintu-on-accent'
-                            : 'bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                            : 'bg-slate-200/80 text-slate-700 dark:bg-[#0F1F38] dark:text-slate-200'
                         }`}
                       >
                         TW {TRIWULAN_ROMAN[tw]}
@@ -819,7 +819,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                     </div>
 
                     {/* Visual split bar: Realisasi TW ini vs Sisa Pagu Berjalan */}
-                    <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                    <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-[#1E365C]">
                       <div
                         className="h-full rounded-full bg-sky-600 transition-all duration-500 dark:bg-sky-400"
                         style={{ width: `${realizedInTwPct}%` }}
@@ -829,18 +829,18 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
 
                   <div className="mt-3 space-y-1 text-[11px]">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500 dark:text-slate-400">Pagu Berjalan</span>
+                      <span className="text-slate-500 dark:text-slate-300">Pagu Berjalan</span>
                       <span className="font-mono-tabular font-semibold text-slate-800 dark:text-slate-100">
                         {formatRupiahCompact(cell.pagu)}
                       </span>
                     </div>
                     {cell.revisiTriwulan !== 0 && (
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-500 dark:text-slate-400">Revisi TW</span>
+                        <span className="text-slate-500 dark:text-slate-300">Revisi TW</span>
                         <span
                           className={`font-mono-tabular font-semibold ${
                             cell.revisiTriwulan > 0
-                              ? 'text-emerald-700 dark:text-emerald-400'
+                              ? 'text-emerald-700 dark:text-emerald-300'
                               : 'text-amber-700 dark:text-amber-300'
                           }`}
                         >
@@ -850,20 +850,20 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                       </div>
                     )}
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500 dark:text-slate-400">Realisasi TW</span>
+                      <span className="text-slate-500 dark:text-slate-300">Realisasi TW</span>
                       <span className="font-mono-tabular font-medium text-sky-700 dark:text-sky-300">
                         {formatRupiahCompact(cell.realisasiTriwulan)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500 dark:text-slate-400">Akumulasi</span>
-                      <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
+                      <span className="text-slate-500 dark:text-slate-300">Akumulasi</span>
+                      <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-300">
                         {formatRupiahCompact(cell.akumulasiRealisasi)}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-2 border-t border-[#E5EAF1] pt-1 dark:border-[#1E3557]">
-                      <span className="text-slate-500 dark:text-slate-400">Sisa Diteruskan</span>
-                      <span className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-200">
+                    <div className="flex items-center justify-between gap-2 border-t border-[#E5EAF1] pt-1 dark:border-[#29436E]">
+                      <span className="text-slate-500 dark:text-slate-300">Sisa Diteruskan</span>
+                      <span className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-100">
                         {formatRupiahCompact(cell.sisa)}
                       </span>
                     </div>
@@ -871,7 +871,7 @@ export const BudgetInfographicCard: React.FC<BudgetInfographicCardProps> = ({
                 </button>
 
                 {idx < 3 && (
-                  <div className="hidden items-center justify-center text-slate-300 xl:flex dark:text-slate-600">
+                  <div className="hidden items-center justify-center text-slate-300 xl:flex dark:text-slate-400">
                     <ArrowRight className="h-4 w-4 shrink-0" />
                   </div>
                 )}

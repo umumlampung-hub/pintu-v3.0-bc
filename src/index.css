@@ -45,6 +45,16 @@
     color-scheme: dark;
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    html.theme-transition *,
+    html.theme-transition *::before,
+    html.theme-transition *::after {
+      transition-property: background-color, border-color, color, fill, stroke, box-shadow !important;
+      transition-duration: 240ms !important;
+      transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1) !important;
+    }
+  }
+
   /* Prevent iOS Safari & PWA WebKit auto-zoom when focusing inputs < 16px */
   @media (hover: none) and (pointer: coarse) {
     input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']),

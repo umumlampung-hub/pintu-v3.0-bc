@@ -400,12 +400,12 @@ export const DashboardView: React.FC = () => {
 
       {/* KPI Cards */}
       <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${isSekelik ? '' : 'xl:grid-cols-4'}`}>
-        <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-300">
             <span>Agenda Hari Ini</span>
             <Clock className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
           </div>
-          <p className="font-mono-tabular mt-2 text-3xl font-bold text-slate-900 dark:text-white">
+          <p className="font-mono-tabular mt-2 text-3xl font-bold text-slate-900 dark:text-slate-100">
             {todayAgendas.filter((a) => a.status !== 'Dibatalkan').length}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -414,12 +414,12 @@ export const DashboardView: React.FC = () => {
         </div>
 
         {isSekelik ? (
-          <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+          <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]">
+            <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-300">
               <span>Agenda Mendatang (H+1 s.d. H+7)</span>
               <Calendar className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
             </div>
-            <p className="font-mono-tabular mt-2 text-3xl font-bold text-slate-900 dark:text-white">
+            <p className="font-mono-tabular mt-2 text-3xl font-bold text-slate-900 dark:text-slate-100">
               {upcomingAgendas.filter((a) => a.status !== 'Dibatalkan').length}
             </p>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -428,34 +428,34 @@ export const DashboardView: React.FC = () => {
           </div>
         ) : (
           <>
-            <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-              <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+            <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]">
+              <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-300">
                 <span>Total Minggu Ini</span>
                 <Calendar className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
               </div>
-              <p className="font-mono-tabular mt-2 text-3xl font-bold text-slate-900 dark:text-white">{weekCount}</p>
+              <p className="font-mono-tabular mt-2 text-3xl font-bold text-slate-900 dark:text-slate-100">{weekCount}</p>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 Senin–Minggu ({formatTanggalIndo(monday)} – {formatTanggalIndo(sunday)})
               </p>
             </div>
 
-            <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-              <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+            <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]">
+              <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-300">
                 <span>Total Bulan Ini</span>
                 <TrendingUp className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
               </div>
-              <p className="font-mono-tabular mt-2 text-3xl font-bold text-slate-900 dark:text-white">{monthCount}</p>
+              <p className="font-mono-tabular mt-2 text-3xl font-bold text-slate-900 dark:text-slate-100">{monthCount}</p>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 Tidak menghitung agenda dibatalkan
               </p>
             </div>
 
-            <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-              <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+            <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]">
+              <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-300">
                 <span>Peminjaman Kendaraan</span>
                 <Car className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
               </div>
-              <p className="font-mono-tabular mt-2 text-3xl font-bold text-slate-900 dark:text-white">
+              <p className="font-mono-tabular mt-2 text-3xl font-bold text-slate-900 dark:text-slate-100">
                 {activeVehicleLoans}
               </p>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -481,14 +481,14 @@ export const DashboardView: React.FC = () => {
 
       {/* Main Grid: Agenda Hari Ini + Ketersediaan Pegawai & Plh */}
       <div className={`grid grid-cols-1 gap-6 ${isSekelik ? '' : 'xl:grid-cols-3'}`}>
-        <div className={`${isSekelik ? '' : 'xl:col-span-2 '}rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]`}>
-          <div className="flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557]">
+        <div className={`${isSekelik ? '' : 'xl:col-span-2 '}rounded-xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]`}>
+          <div className="flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
             <div className="min-w-0 flex-1">
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                 Agenda Hari Ini
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Susunan kronologis kegiatan hari berjalan · Klik item untuk detail & aksi
+              <p className="text-xs text-slate-500 dark:text-slate-300">
+                Susunan kronologis kegiatan hari berjalan · Klik item untuk detail &amp; aksi
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -496,13 +496,13 @@ export const DashboardView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleCopyDashboardBrief}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-pintu-ink transition hover:bg-slate-100 dark:border-[#1E3557] dark:bg-[#091830] dark:text-pintu-accent-dark dark:hover:bg-[#102648]"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-pintu-ink transition hover:bg-slate-100 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-pintu-accent-dark dark:hover:bg-[#1B355C]"
                 >
                   {briefCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                   {briefCopied ? 'Brief Tersalin' : 'Salin Brief'}
                 </button>
               )}
-              <div className="flex shrink-0 flex-wrap gap-1 rounded-lg bg-[#F3F5F9] p-1 sm:flex-nowrap dark:bg-[#091830]">
+              <div className="flex shrink-0 flex-wrap gap-1 rounded-lg bg-[#F3F5F9] p-1 sm:flex-nowrap dark:bg-[#0A162B]">
                 {(['Semua', 'Aktif', 'Selesai', 'Ditunda', 'Dibatalkan'] as const).map((tab) => (
                   <button
                     key={tab}
@@ -510,8 +510,8 @@ export const DashboardView: React.FC = () => {
                     onClick={() => setAgendaStatusFilter(tab)}
                     className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition ${
                       agendaStatusFilter === tab
-                        ? 'bg-pintu-primary text-pintu-on-primary'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                        ? 'bg-pintu-primary text-pintu-on-primary dark:bg-pintu-accent dark:text-pintu-on-accent'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
                     }`}
                   >
                     {tab}
@@ -521,7 +521,7 @@ export const DashboardView: React.FC = () => {
             </div>
           </div>
 
-          <div className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
+          <div className="divide-y divide-[#E5EAF1] dark:divide-[#243B61]">
             {filteredTodayAgendas.length === 0 ? (
               <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
                 Tidak ada agenda dengan filter "{agendaStatusFilter}" pada hari ini.
@@ -532,10 +532,10 @@ export const DashboardView: React.FC = () => {
                   key={ag.agendaId}
                   type="button"
                   onClick={() => setSelectedAgendaDetail(ag)}
-                  className="flex w-full flex-col justify-between gap-2 py-3.5 text-left transition hover:bg-slate-50/80 sm:flex-row sm:items-center dark:hover:bg-slate-800/40 px-2 rounded-lg"
+                  className="flex w-full flex-col justify-between gap-2 rounded-lg px-2 py-3.5 text-left transition hover:bg-slate-50/80 sm:flex-row sm:items-center dark:hover:bg-[#152A4A]/70"
                 >
                   <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-300">
                       <span className="font-mono-tabular font-semibold text-pintu-ink dark:text-pintu-accent-dark">
                         {formatRentangJamWib(ag.jamMulai, ag.jamSelesai)}
                       </span>
@@ -547,7 +547,7 @@ export const DashboardView: React.FC = () => {
                         {ag.lokasi}
                       </span>
                     </div>
-                    <p className="font-medium text-sm text-slate-900 dark:text-white">{ag.judul}</p>
+                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100">{ag.judul}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <StatusLabel status={ag.prioritas} />
@@ -565,29 +565,29 @@ export const DashboardView: React.FC = () => {
             <button
               type="button"
               onClick={() => setStaffModalOpen(true)}
-              className="w-full cursor-pointer rounded-xl border border-[#E5EAF1] bg-white p-5 text-left transition hover:border-pintu-primary dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:hover:border-pintu-accent"
+              className="w-full cursor-pointer rounded-xl border border-[#E5EAF1] bg-white p-5 text-left transition-colors duration-200 hover:border-pintu-primary dark:border-[#243B61] dark:bg-[#0F1F38] dark:hover:border-pintu-accent"
             >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-                  Ketersediaan Pegawai & Plh/Plt
+                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Ketersediaan Pegawai &amp; Plh/Plt
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  Ringkasan pegawai cuti/dinas luar & pejabat pengganti hari ini
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-300">
+                  Ringkasan pegawai cuti/dinas luar &amp; pejabat pengganti hari ini
                 </p>
               </div>
               <Users className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-3">
-              <div className="rounded-lg bg-[#F3F5F9] p-3 dark:bg-[#091830]">
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Cuti / DL / Diklat</p>
-                <p className="font-mono-tabular mt-1 text-2xl font-bold text-slate-900 dark:text-white">
+              <div className="rounded-lg border border-transparent bg-[#F3F5F9] p-3 dark:border-[#29436E] dark:bg-[#152A4A]">
+                <p className="text-[11px] text-slate-500 dark:text-slate-300">Cuti / DL / Diklat</p>
+                <p className="font-mono-tabular mt-1 text-2xl font-bold text-slate-900 dark:text-slate-100">
                   {todayAbsences.length}
                 </p>
               </div>
-              <div className="rounded-lg bg-[#F3F5F9] p-3 dark:bg-[#091830]">
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Plh / Plt Aktif</p>
+              <div className="rounded-lg border border-transparent bg-[#F3F5F9] p-3 dark:border-[#29436E] dark:bg-[#152A4A]">
+                <p className="text-[11px] text-slate-500 dark:text-slate-300">Plh / Plt Aktif</p>
                 <p className="font-mono-tabular mt-1 text-2xl font-bold text-pintu-ink dark:text-pintu-accent-dark">
                   {todayPlh.length}
                 </p>
@@ -595,20 +595,20 @@ export const DashboardView: React.FC = () => {
             </div>
 
             {todayPlh.length > 0 && (
-              <div className="mt-4 space-y-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
+              <div className="mt-4 space-y-2 border-t border-[#E5EAF1] pt-3 dark:border-[#243B61]">
                 <p className="text-[11px] font-semibold tracking-wide text-pintu-ink uppercase dark:text-pintu-accent-dark">
                   Pejabat Plh / Plt Aktif
                 </p>
                 <div className="space-y-1.5">
                   {todayPlh.slice(0, 2).map((plh) => (
-                    <div key={plh.plhId} className="rounded-lg bg-[#F3F5F9] px-3 py-2 dark:bg-[#091830]">
+                    <div key={plh.plhId} className="rounded-lg border border-transparent bg-[#F3F5F9] px-3 py-2 dark:border-[#29436E]/70 dark:bg-[#152A4A]">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-semibold text-slate-900 dark:text-white">
+                        <span className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
                           {plh.namaPejabatPlh}
                         </span>
                         <StatusLabel status={plh.jenis} />
                       </div>
-                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-300">
                         {plh.jenis} {plh.jabatanDefinitif}
                       </p>
                     </div>
@@ -618,20 +618,20 @@ export const DashboardView: React.FC = () => {
             )}
 
             {todayAbsences.length > 0 && (
-              <div className="mt-3 space-y-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
-                <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+              <div className="mt-3 space-y-2 border-t border-[#E5EAF1] pt-3 dark:border-[#243B61]">
+                <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-300">
                   Cuti / Dinas Luar / Diklat
                 </p>
                 <div className="space-y-1.5">
                   {todayAbsences.slice(0, 2).map((abs) => (
-                    <div key={abs.absenId} className="rounded-lg bg-[#F3F5F9] px-3 py-2 dark:bg-[#091830]">
+                    <div key={abs.absenId} className="rounded-lg border border-transparent bg-[#F3F5F9] px-3 py-2 dark:border-[#29436E]/70 dark:bg-[#152A4A]">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-semibold text-slate-900 dark:text-white">
+                        <span className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
                           {abs.namaPegawai}
                         </span>
                         <StatusLabel status={abs.jenis} />
                       </div>
-                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-300">
                         {abs.lokasiTujuan}
                       </p>
                     </div>
@@ -640,52 +640,52 @@ export const DashboardView: React.FC = () => {
               </div>
             )}
 
-            <div className="mt-3 flex items-center justify-between border-t border-[#E5EAF1] pt-3 text-[11px] font-semibold text-pintu-ink dark:border-[#1E3557] dark:text-pintu-accent-dark">
+            <div className="mt-3 flex items-center justify-between border-t border-[#E5EAF1] pt-3 text-[11px] font-semibold text-pintu-ink dark:border-[#243B61] dark:text-pintu-accent-dark">
               <span>Lihat semua rincian &amp; surat tugas</span>
               <ChevronRight className="h-3.5 w-3.5" />
             </div>
           </button>
 
           {/* Informasi Penggunaan Kendaraan */}
-          <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+          <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]">
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                 Informasi Kendaraan Dinas
               </h2>
               <Fuel className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
             </div>
             <dl className="mt-3 space-y-2.5 text-xs">
-              <div className="flex justify-between gap-2 border-b border-[#E5EAF1] pb-2 dark:border-[#1E3557]">
-                <dt className="text-slate-500 dark:text-slate-400">Armada Terbanyak Dipinjam</dt>
+              <div className="flex justify-between gap-2 border-b border-[#E5EAF1] pb-2 dark:border-[#243B61]">
+                <dt className="text-slate-500 dark:text-slate-300">Armada Terbanyak Dipinjam</dt>
                 <dd
                   className={`text-right font-medium ${
                     vehicleInsights.hasTopCar
-                      ? 'text-slate-900 dark:text-white'
+                      ? 'text-slate-900 dark:text-slate-100'
                       : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   {vehicleInsights.topCar}
                 </dd>
               </div>
-              <div className="flex justify-between gap-2 border-b border-[#E5EAF1] pb-2 dark:border-[#1E3557]">
-                <dt className="text-slate-500 dark:text-slate-400">Daerah Tujuan Terbanyak</dt>
+              <div className="flex justify-between gap-2 border-b border-[#E5EAF1] pb-2 dark:border-[#243B61]">
+                <dt className="text-slate-500 dark:text-slate-300">Daerah Tujuan Terbanyak</dt>
                 <dd
                   className={`text-right font-medium ${
                     vehicleInsights.hasTopDest
-                      ? 'text-slate-900 dark:text-white'
+                      ? 'text-slate-900 dark:text-slate-100'
                       : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   {vehicleInsights.topDest}
                 </dd>
               </div>
-              <div className="flex justify-between gap-2 border-b border-[#E5EAF1] pb-2 dark:border-[#1E3557]">
-                <dt className="text-slate-500 dark:text-slate-400">Alasan Penggunaan Terkini</dt>
+              <div className="flex justify-between gap-2 border-b border-[#E5EAF1] pb-2 dark:border-[#243B61]">
+                <dt className="text-slate-500 dark:text-slate-300">Alasan Penggunaan Terkini</dt>
                 <dd
                   title={vehicleInsights.latestReason}
                   className={`max-w-[180px] truncate text-right font-medium ${
                     vehicleInsights.hasLatestReason
-                      ? 'text-slate-900 dark:text-white'
+                      ? 'text-slate-900 dark:text-slate-100'
                       : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
@@ -693,11 +693,11 @@ export const DashboardView: React.FC = () => {
                 </dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-slate-500 dark:text-slate-400">Efisiensi BBM Rata-rata</dt>
+                <dt className="text-slate-500 dark:text-slate-300">Efisiensi BBM Rata-rata</dt>
                 <dd
                   className={
                     vehicleInsights.hasEfficiency
-                      ? 'font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400'
+                      ? 'font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-300'
                       : 'text-right font-medium text-slate-600 dark:text-slate-400'
                   }
                 >
@@ -711,13 +711,13 @@ export const DashboardView: React.FC = () => {
       </div>
 
       {/* Agenda Mendatang H+1 s.d. H+7 */}
-      <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+      <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]">
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
               Agenda Mendatang (H+1 s.d. H+7)
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-slate-500 dark:text-slate-300">
               Jadwal kegiatan 7 hari ke depan dengan paginasi 10 item per halaman
             </p>
           </div>
@@ -725,7 +725,7 @@ export const DashboardView: React.FC = () => {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-[#E5EAF1] text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+              <tr className="border-b border-[#E5EAF1] text-slate-500 dark:border-[#243B61] dark:text-slate-300">
                 <th className="py-2.5 pr-4 font-medium">Tanggal</th>
                 <th className="py-2.5 pr-4 font-medium">Waktu</th>
                 <th className="py-2.5 pr-4 font-medium">Kegiatan</th>
@@ -734,10 +734,10 @@ export const DashboardView: React.FC = () => {
                 <th className="py-2.5 font-medium">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
+            <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#243B61]">
               {pagedUpcoming.rows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-500">
+                  <td colSpan={6} className="py-8 text-center text-slate-500 dark:text-slate-400">
                     Tidak ada agenda terjadwal dalam 7 hari ke depan.
                   </td>
                 </tr>
@@ -746,7 +746,7 @@ export const DashboardView: React.FC = () => {
                   <tr
                     key={ag.agendaId}
                     onClick={() => setSelectedAgendaDetail(ag)}
-                    className="cursor-pointer transition hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                    className="cursor-pointer transition hover:bg-slate-50 dark:hover:bg-[#152A4A]/70"
                   >
                     <td className="font-mono-tabular whitespace-nowrap py-3 pr-4 font-medium text-slate-800 dark:text-slate-200">
                       {formatTanggalIndo(ag.tanggal)}
@@ -754,7 +754,7 @@ export const DashboardView: React.FC = () => {
                     <td className="font-mono-tabular whitespace-nowrap py-3 pr-4 text-slate-700 dark:text-slate-300">
                       {formatRentangJamWib(ag.jamMulai, ag.jamSelesai)}
                     </td>
-                    <td className="py-3 pr-4 font-medium text-slate-900 dark:text-white">{ag.judul}</td>
+                    <td className="py-3 pr-4 font-medium text-slate-900 dark:text-slate-100">{ag.judul}</td>
                     <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">{ag.namaPimpinan}</td>
                     <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">{ag.lokasi}</td>
                     <td className="py-3">
@@ -804,13 +804,13 @@ export const DashboardView: React.FC = () => {
           )}
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-          <div className="flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557]">
+        <div className="lg:col-span-2 rounded-xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]">
+          <div className="flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
             <div className="min-w-0 flex-1">
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                 Rencana dan Realisasi Belanja
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-500 dark:text-slate-300">
                 Realisasi {formatRupiah(belanjaSummary.totalRealisasi)} dari Pagu {formatRupiah(belanjaSummary.totalPagu)} ({belanjaSummary.persen}%)
               </p>
             </div>
@@ -818,7 +818,7 @@ export const DashboardView: React.FC = () => {
               <select
                 value={belanjaPeriod}
                 onChange={(e) => setBelanjaPeriod(e.target.value as typeof belanjaPeriod)}
-                className="rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#29436E] dark:bg-[#0A162B] dark:text-slate-100"
               >
                 <option value="Bulanan">Bulanan</option>
                 <option value="Triwulan">Triwulan</option>
@@ -828,7 +828,7 @@ export const DashboardView: React.FC = () => {
               <select
                 value={belanjaUnitFilter}
                 onChange={(e) => setBelanjaUnitFilter(e.target.value)}
-                className="max-w-[200px] rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="max-w-[200px] rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#29436E] dark:bg-[#0A162B] dark:text-slate-100"
               >
                 <option value="ALL">Semua Unit Eselon III</option>
                 {snapshot.unitKerja
@@ -851,7 +851,7 @@ export const DashboardView: React.FC = () => {
                     {formatRupiah(row.real)} / {formatRupiah(row.pagu)} ({row.pct}%)
                   </span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-[#193054]">
                   <div
                     className="h-full rounded-full bg-pintu-primary dark:bg-pintu-accent"
                     style={{ width: `${Math.min(100, row.pct)}%` }}
@@ -863,20 +863,20 @@ export const DashboardView: React.FC = () => {
         </div>
 
         {/* Showcase Penghunian Rumah Dinas */}
-        <div className="flex flex-col rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-          <div className="flex items-start justify-between gap-3 border-b border-[#E5EAF1] pb-4 dark:border-[#1E3557]">
+        <div className="flex flex-col rounded-xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]">
+          <div className="flex items-start justify-between gap-3 border-b border-[#E5EAF1] pb-4 dark:border-[#243B61]">
             <div className="min-w-0 flex-1">
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                 Penghunian Rumah Dinas
               </h2>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-300">
                 Tingkat hunian{' '}
-                <span className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-200">
+                <span className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-100">
                   {rumdinStats.occupancyPct}%
                 </span>{' '}
                 ({rumdinStats.activeOccupants.length}/{rumdinStats.totalUnits} unit)
               </p>
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-[#193054]">
                 <div
                   className="h-full rounded-full bg-pintu-primary transition-all dark:bg-pintu-accent"
                   style={{ width: `${rumdinStats.occupancyPct}%` }}
@@ -890,24 +890,24 @@ export const DashboardView: React.FC = () => {
 
           <div className="mt-3 flex-1 space-y-2 text-xs">
             {rumdinStats.activeOccupants.length === 0 ? (
-              <p className="py-6 text-center text-slate-500">Belum ada penghuni aktif tercatat.</p>
+              <p className="py-6 text-center text-slate-500 dark:text-slate-400">Belum ada penghuni aktif tercatat.</p>
             ) : (
               rumdinStats.activeOccupants.map((h) => (
                 <button
                   key={h.hunianId}
                   type="button"
                   onClick={() => setSelectedHunianDetail(h)}
-                  className="group flex w-full items-center justify-between gap-3 rounded-lg bg-[#F3F5F9] px-3 py-2.5 text-left transition hover:bg-slate-200/75 dark:bg-[#091830] dark:hover:bg-[#102648]"
+                  className="group flex w-full items-center justify-between gap-3 rounded-lg border border-transparent bg-[#F3F5F9] px-3 py-2.5 text-left transition hover:bg-slate-200/75 dark:border-[#29436E]/70 dark:bg-[#152A4A] dark:hover:bg-[#1B355C]"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-slate-900 dark:text-white">{h.namaRumah}</p>
-                    <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                    <p className="truncate font-semibold text-slate-900 dark:text-slate-100">{h.namaRumah}</p>
+                    <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-300">
                       {h.namaPenghuni}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <StatusLabel status="Aktif" />
-                    <ChevronRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-pintu-ink dark:text-slate-500 dark:group-hover:text-pintu-accent-dark" />
+                    <ChevronRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-pintu-ink dark:text-slate-300 dark:group-hover:text-pintu-accent-dark" />
                   </div>
                 </button>
               ))
@@ -915,7 +915,7 @@ export const DashboardView: React.FC = () => {
           </div>
 
           {rumdinStats.activeOccupants.length > 0 && (
-            <p className="mt-3 border-t border-[#E5EAF1] pt-2.5 text-[11px] text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+            <p className="mt-3 border-t border-[#E5EAF1] pt-2.5 text-[11px] text-slate-500 dark:border-[#243B61] dark:text-slate-300">
               Klik salah satu unit rumah dinas untuk melihat rincian penghunian
             </p>
           )}

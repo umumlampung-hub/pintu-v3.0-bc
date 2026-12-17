@@ -516,9 +516,22 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     themeMode === 'system' ? (systemPrefersDark ? 'dark' : 'light') : themeMode;
   const isDark = resolvedTheme === 'dark';
 
+  const hasMountedThemeRef = React.useRef(false);
+
   // Sync Tailwind dark class & native color-scheme on <html>
   useEffect(() => {
     const root = document.documentElement;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    if (hasMountedThemeRef.current) {
+      root.classList.add('theme-transition');
+      timer = setTimeout(() => {
+        root.classList.remove('theme-transition');
+      }, 280);
+    } else {
+      hasMountedThemeRef.current = true;
+    }
+
     if (isDark) {
       root.classList.add('dark');
     } else {
@@ -530,6 +543,9 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {
       // ignore
     }
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
   }, [isDark, themeMode]);
 
   const setThemeMode = useCallback((mode: ThemeMode) => {

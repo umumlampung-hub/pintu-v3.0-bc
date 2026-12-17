@@ -352,7 +352,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
             : `${formatRentangJamWib(ag.jamMulai, ag.jamSelesai)} · ${ag.namaPimpinan}`,
           metric: ag.status,
           icon: CalendarDays,
-          toneClass: 'bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent-dark',
+          toneClass: 'bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/18 dark:text-pintu-accent-dark',
           onClick: () => setSelectedAgendaDetail(ag),
         });
       }
@@ -368,7 +368,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
           subtitle: `${plh.jenis} ${plh.jabatanDefinitif}`,
           metric: 'Aktif',
           icon: Briefcase,
-          toneClass: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300',
+          toneClass: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-200',
           onClick: onOpenStaffModal,
         });
       }
@@ -380,7 +380,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
           subtitle: abs.lokasiTujuan,
           metric: formatTanggalIndo(abs.tanggalSelesai),
           icon: Users,
-          toneClass: 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300',
+          toneClass: 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200',
           onClick: onOpenStaffModal,
         });
       }
@@ -439,10 +439,10 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
             )}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate font-display text-base font-bold text-slate-900 dark:text-white">
+            <p className="truncate font-display text-base font-bold text-slate-900 dark:text-slate-100">
               {greetingPrefix}, {greetingName}
             </p>
-            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+            <p className="truncate text-xs text-slate-500 dark:text-slate-300">
               {formatTanggalIndo(today, true)}
             </p>
           </div>
@@ -470,7 +470,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
               value={mobileSearch}
               onChange={(e) => setMobileSearch(e.target.value)}
               placeholder="Cari agenda pimpinan atau lokasi..."
-              className="h-12 w-full rounded-2xl border border-[#E5EAF1] bg-white pr-3.5 pl-10 text-xs text-slate-900 shadow-xs outline-none focus:border-pintu-primary dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white dark:focus:border-pintu-accent"
+              className="h-12 w-full rounded-2xl border border-[#E5EAF1] bg-white pr-3.5 pl-10 text-xs text-slate-900 shadow-xs outline-none transition-colors duration-200 focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-100 dark:focus:border-pintu-accent"
             />
           </div>
           <button
@@ -485,7 +485,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
 
         {/* Live Search Dropdown */}
         {searchResults.length > 0 && (
-          <div className="absolute right-0 left-0 top-14 z-30 overflow-hidden rounded-2xl border border-[#E5EAF1] bg-white shadow-lg dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+          <div className="absolute right-0 left-0 top-14 z-30 overflow-hidden rounded-2xl border border-[#E5EAF1] bg-white shadow-lg dark:border-[#243B61] dark:bg-[#0F1F38]">
             {searchResults.map((ag) => (
               <button
                 key={ag.agendaId}
@@ -494,10 +494,10 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
                   openAgendaCard(ag);
                   setMobileSearch('');
                 }}
-                className="flex w-full flex-col gap-0.5 border-b border-[#E5EAF1] px-4 py-3 text-left text-xs last:border-b-0 hover:bg-slate-50 dark:border-[#1E3557] dark:hover:bg-slate-800/50"
+                className="flex w-full flex-col gap-0.5 border-b border-[#E5EAF1] px-4 py-3 text-left text-xs last:border-b-0 hover:bg-slate-50 dark:border-[#243B61] dark:hover:bg-[#152A4A]"
               >
-                <span className="font-semibold text-slate-900 dark:text-white">{ag.judul}</span>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-semibold text-slate-900 dark:text-slate-100">{ag.judul}</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-300">
                   {formatTanggalIndo(ag.tanggal)} · {formatRentangJamWib(ag.jamMulai, ag.jamSelesai)} · {ag.lokasi}
                 </span>
               </button>
@@ -507,7 +507,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
 
         {/* Quick Status Filter Strip when Filter Button Tapped */}
         {statusFilterOpen && (
-          <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-[#E5EAF1] bg-white p-1.5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+          <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-[#E5EAF1] bg-white p-1.5 dark:border-[#243B61] dark:bg-[#0F1F38]">
             {(['Semua', 'Aktif', 'Selesai'] as const).map((st) => (
               <button
                 key={st}
@@ -586,14 +586,14 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
               key={tile.id}
               type="button"
               onClick={tile.onClick}
-              className="relative flex min-h-[92px] flex-col items-center justify-center gap-2 rounded-2xl border border-[#E5EAF1] bg-white p-3 text-center shadow-xs transition active:scale-[0.98] dark:border-[#1E3557] dark:bg-[#0C1E3A]"
+              className="relative flex min-h-[92px] flex-col items-center justify-center gap-2 rounded-2xl border border-[#E5EAF1] bg-white p-3 text-center shadow-xs transition active:scale-[0.98] dark:border-[#243B61] dark:bg-[#0F1F38]"
             >
               {tile.badge && (
                 <span className="font-mono-tabular absolute top-2 right-2 rounded-full bg-pintu-accent px-1.5 py-0.5 text-[10px] font-bold text-pintu-on-accent">
                   {tile.badge}
                 </span>
               )}
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F3F5F9] text-pintu-ink dark:bg-[#091830] dark:text-pintu-accent-dark">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F3F5F9] text-pintu-ink dark:bg-[#152A4A] dark:text-pintu-accent-dark">
                 <Icon className="h-4.5 w-4.5" />
               </span>
               <span className="w-full truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
@@ -633,7 +633,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
       {/* 5. Horizontal Featured Carousel: Agenda Hari Ini */}
       <section id="mobile-featured-agenda" className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+          <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
             Agenda Hari Ini ({todayAgendas.length})
           </h3>
           <div className="flex items-center gap-2">
@@ -641,7 +641,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
               <button
                 type="button"
                 onClick={handleCopyMobileBrief}
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-[11px] font-semibold text-pintu-ink dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-pintu-accent-dark"
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-[11px] font-semibold text-pintu-ink dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-pintu-accent-dark"
               >
                 {briefCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 {briefCopied ? 'Tersalin' : 'Brief'}
@@ -661,7 +661,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
         </div>
 
         {todayAgendas.length === 0 ? (
-          <div className="rounded-2xl border border-[#E5EAF1] bg-white px-4 py-7 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-400">
+          <div className="rounded-2xl border border-[#E5EAF1] bg-white px-4 py-7 text-center text-xs text-slate-500 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-300">
             Tidak ada agenda pimpinan dengan filter "{agendaFilter}" hari ini.
           </div>
         ) : (
@@ -671,50 +671,50 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
               const isCancelled = ag.status === 'Dibatalkan';
               const cardTheme = isCancelled
                 ? {
-                    card: 'border-slate-200 bg-slate-100/90 opacity-80 dark:border-slate-700 dark:bg-slate-900/65',
+                    card: 'border-slate-200 bg-slate-100/90 opacity-85 dark:border-slate-700/80 dark:bg-slate-900/75',
                     coverBg: 'bg-slate-700',
                     overlay: 'from-slate-950/80 via-slate-900/35 to-transparent',
                     divider: 'border-b border-slate-300 dark:border-slate-700',
-                    statusText: 'text-slate-500 dark:text-slate-400',
-                    priorityText: 'text-slate-500 dark:text-slate-400',
+                    statusText: 'text-slate-500 dark:text-slate-300',
+                    priorityText: 'text-slate-500 dark:text-slate-300',
                     dot: 'bg-slate-400',
-                    metaText: 'text-slate-500 dark:text-slate-400',
-                    pimpinanText: 'text-slate-600 dark:text-slate-300',
+                    metaText: 'text-slate-500 dark:text-slate-300',
+                    pimpinanText: 'text-slate-600 dark:text-slate-200',
                   }
                 : ag.prioritas === 'Tinggi'
                   ? {
-                      card: 'border-[#D9AA43]/70 bg-gradient-to-b from-[#FFF9EB] to-[#FEF1CF] dark:border-[#D9AA43]/55 dark:from-[#2B210B] dark:to-[#1E1706]',
+                      card: 'border-[#D9AA43]/70 bg-gradient-to-b from-[#FFF9EB] to-[#FEF1CF] dark:border-[#D9AA43]/55 dark:from-[#2F230D] dark:to-[#1C160A]',
                       coverBg: 'bg-[#4B3404]',
                       overlay: 'from-[#422D03]/85 via-[#6E4D08]/30 to-transparent',
                       divider: 'border-b-2 border-[#D9AA43]',
-                      statusText: 'text-[#8A5A00] dark:text-[#F5CC6E]',
-                      priorityText: 'text-[#9A6300] dark:text-[#F5CC6E]',
+                      statusText: 'text-[#8A5A00] dark:text-[#F8D37A]',
+                      priorityText: 'text-[#9A6300] dark:text-[#F8D37A]',
                       dot: 'bg-[#D9AA43]',
-                      metaText: 'text-[#6B4E16] dark:text-amber-100/80',
+                      metaText: 'text-[#6B4E16] dark:text-amber-200/90',
                       pimpinanText: 'text-[#523A0D] dark:text-amber-50',
                     }
                   : ag.prioritas === 'Rendah'
                     ? {
-                        card: 'border-teal-300/80 bg-gradient-to-b from-[#EFFBFA] to-[#D9F4F2] dark:border-teal-600/50 dark:from-[#092C33] dark:to-[#062026]',
+                        card: 'border-teal-300/80 bg-gradient-to-b from-[#EFFBFA] to-[#D9F4F2] dark:border-teal-500/45 dark:from-[#0E363E] dark:to-[#0A2229]',
                         coverBg: 'bg-[#073B42]',
                         overlay: 'from-[#05353C]/85 via-[#0B5661]/30 to-transparent',
                         divider: 'border-b-2 border-teal-500 dark:border-teal-400',
-                        statusText: 'text-teal-800 dark:text-teal-300',
-                        priorityText: 'text-teal-800 dark:text-teal-300',
+                        statusText: 'text-teal-800 dark:text-teal-200',
+                        priorityText: 'text-teal-800 dark:text-teal-200',
                         dot: 'bg-teal-500 dark:bg-teal-400',
-                        metaText: 'text-teal-900/75 dark:text-teal-100/80',
+                        metaText: 'text-teal-900/75 dark:text-teal-200/90',
                         pimpinanText: 'text-teal-950 dark:text-teal-50',
                       }
                     : {
-                        card: 'border-[#E5EAF1] bg-white dark:border-[#1E3557] dark:bg-[#0C1E3A]',
+                        card: 'border-[#E5EAF1] bg-white dark:border-[#243B61] dark:bg-[#0F1F38]',
                         coverBg: 'bg-pintu-primary',
                         overlay: 'from-slate-950/75 via-slate-950/20 to-transparent',
                         divider: '',
                         statusText: 'text-pintu-ink dark:text-pintu-accent-dark',
-                        priorityText: 'text-slate-500 dark:text-slate-400',
+                        priorityText: 'text-slate-500 dark:text-slate-300',
                         dot: 'bg-pintu-primary dark:bg-pintu-accent',
-                        metaText: 'text-slate-500 dark:text-slate-400',
-                        pimpinanText: 'text-slate-600 dark:text-slate-300',
+                        metaText: 'text-slate-500 dark:text-slate-300',
+                        pimpinanText: 'text-slate-600 dark:text-slate-200',
                       };
 
               return (
@@ -747,7 +747,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
                         type="button"
                         aria-label="Simpan agenda"
                         onClick={(e) => togglePin(ag.agendaId, e)}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/85 text-slate-800 backdrop-blur-sm transition dark:bg-slate-900/80 dark:text-white"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/85 text-slate-800 backdrop-blur-sm transition dark:bg-[#0A162B]/85 dark:text-slate-100"
                       >
                         <Bookmark
                           className={`h-3.5 w-3.5 ${isPinned ? 'fill-pintu-accent text-pintu-accent' : ''}`}
@@ -768,7 +768,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
                           {ag.prioritas}
                         </span>
                       </div>
-                      <h4 className="line-clamp-2 text-[13px] font-bold leading-snug text-slate-900 dark:text-white">
+                      <h4 className="line-clamp-2 text-[13px] font-bold leading-snug text-slate-900 dark:text-slate-100">
                         {ag.judul}
                       </h4>
                     </div>
@@ -793,7 +793,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
       {/* 6. Ringkasan Agenda Mendatang & Info Harian Pegawai */}
       <section id="mobile-feed-section" className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+          <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
             {feedCategory === 'sdm' ? 'Pegawai & Plh Hari Ini' : 'Agenda Mendatang (H+1–7)'}
           </h3>
           {canAccessMenu(currentUser, 'kalender') && (
@@ -810,7 +810,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
 
         {/* Segmented Filter: Jadwal Mendatang vs Pegawai & Plh */}
         {!isSekelik && feedCategories.length > 0 && (
-          <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E5EAF1] bg-white p-1 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E5EAF1] bg-white p-1 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]">
             {feedCategories.map((cat) => {
               const active = feedCategory === cat.id;
               return (
@@ -821,7 +821,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
                   className={`min-h-[40px] rounded-xl px-3 text-xs font-semibold whitespace-nowrap transition ${
                     active
                       ? 'bg-pintu-primary text-pintu-on-primary shadow-xs dark:bg-pintu-accent dark:text-pintu-on-accent'
-                      : 'text-slate-600 dark:text-slate-300'
+                      : 'text-slate-600 dark:text-slate-200'
                   }`}
                 >
                   {cat.label}
@@ -834,7 +834,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
         {/* Vertical Compact Schedule / Staff Rows */}
         <div className="space-y-2.5">
           {feedRows.length === 0 ? (
-            <div className="rounded-2xl border border-[#E5EAF1] bg-white px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-400">
+            <div className="rounded-2xl border border-[#E5EAF1] bg-white px-4 py-6 text-center text-xs text-slate-500 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-300">
               {feedCategory === 'sdm'
                 ? 'Semua pegawai hadir bertugas dan tidak ada penunjukan Plh/Plt hari ini.'
                 : 'Belum ada agenda mendatang dalam 7 hari ke depan.'}
@@ -847,7 +847,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
                   key={item.id}
                   type="button"
                   onClick={item.onClick}
-                  className="flex min-h-[68px] w-full items-center gap-3.5 rounded-2xl border border-[#E5EAF1] bg-white p-3 text-left shadow-xs transition active:scale-[0.99] dark:border-[#1E3557] dark:bg-[#0C1E3A]"
+                  className="flex min-h-[68px] w-full items-center gap-3.5 rounded-2xl border border-[#E5EAF1] bg-white p-3 text-left shadow-xs transition active:scale-[0.99] dark:border-[#243B61] dark:bg-[#0F1F38] dark:hover:border-[#2F4D7B] dark:hover:bg-[#152A4A]"
                 >
                   <div
                     className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${item.toneClass}`}
@@ -863,14 +863,14 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
                         {item.metric}
                       </span>
                     </div>
-                    <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                    <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
                       {item.title}
                     </p>
-                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-300">
                       {item.subtitle}
                     </p>
                   </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-400" />
                 </button>
               );
             })

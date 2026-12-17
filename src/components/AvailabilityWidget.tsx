@@ -193,16 +193,16 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
   };
 
   return (
-    <section className="rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+    <section className="rounded-xl border border-[#E5EAF1] bg-white p-4 transition-colors duration-200 sm:p-5 dark:border-[#243B61] dark:bg-[#0F1F38]">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <CalendarClock className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
-            <h2 className="font-display text-sm font-semibold text-slate-900 sm:text-base dark:text-white">
+            <h2 className="font-display text-sm font-semibold text-slate-900 sm:text-base dark:text-slate-100">
               Ketersediaan Aset &amp; Ruangan Real-Time
             </h2>
-            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-950/60 dark:text-emerald-200">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400" />
               Cek Langsung Sebelum Mengajukan
             </span>
           </div>
@@ -234,7 +234,7 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
               className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
                 preset === btn.id
                   ? 'bg-pintu-primary text-pintu-on-primary'
-                  : 'border border-[#E5EAF1] bg-[#F3F5F9] text-slate-700 hover:bg-slate-200/70 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-slate-800'
+                  : 'border border-[#E5EAF1] bg-[#F3F5F9] text-slate-700 hover:bg-slate-200/70 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-200 dark:hover:bg-[#1B355C]'
               }`}
             >
               {btn.label}
@@ -245,7 +245,7 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
               type="button"
               onClick={() => setExpanded((prev) => !prev)}
               aria-expanded={expanded}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#E5EAF1] px-2.5 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-300 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E5EAF1] px-2.5 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-200 dark:hover:bg-[#1B355C]"
             >
               {expanded ? (
                 <>
@@ -265,7 +265,7 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
 
       {/* Custom date & time slot checker */}
       {preset === 'custom' && (
-        <div className="mt-3 grid grid-cols-2 gap-2.5 rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] p-3 sm:grid-cols-4 dark:border-[#1E3557] dark:bg-[#091830]">
+        <div className="mt-3 grid grid-cols-2 gap-2.5 rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] p-3 sm:grid-cols-4 dark:border-[#243B61] dark:bg-[#0A162B]">
           <div>
             <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
               Tgl Mulai
@@ -277,7 +277,7 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                 setCustomStartDate(e.target.value);
                 if (customEndDate < e.target.value) setCustomEndDate(e.target.value);
               }}
-              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-100"
             />
           </div>
           <div>
@@ -289,7 +289,7 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
               min={customStartDate}
               value={customEndDate}
               onChange={(e) => setCustomEndDate(e.target.value)}
-              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-100"
             />
           </div>
           <div>
@@ -300,7 +300,7 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
               type="time"
               value={customStartTime}
               onChange={(e) => setCustomStartTime(e.target.value)}
-              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-100"
             />
           </div>
           <div>
@@ -311,11 +311,11 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
               type="time"
               value={customEndTime}
               onChange={(e) => setCustomEndTime(e.target.value)}
-              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-100"
             />
           </div>
           {invalidCustomRange && (
-            <p className="col-span-full text-[11px] font-medium text-rose-600 dark:text-rose-400">
+            <p className="col-span-full text-[11px] font-medium text-rose-600 dark:text-rose-300">
               Jam selesai harus lebih besar dari jam mulai dan tanggal selesai tidak sebelum tanggal mulai.
             </p>
           )}
@@ -337,8 +337,8 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
               }}
               className={`rounded-xl border p-3 text-left transition ${
                 isSelected
-                  ? 'border-pintu-primary bg-pintu-primary/5 dark:border-pintu-accent dark:bg-pintu-accent/10'
-                  : 'border-[#E5EAF1] bg-[#F3F5F9]/80 hover:border-slate-300 dark:border-[#1E3557] dark:bg-[#091830] dark:hover:border-slate-600'
+                  ? 'border-pintu-primary bg-pintu-primary/5 dark:border-pintu-accent dark:bg-pintu-accent/12'
+                  : 'border-[#E5EAF1] bg-[#F3F5F9]/80 hover:border-slate-300 dark:border-[#29436E] dark:bg-[#152A4A] dark:hover:border-[#36568A]'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -348,10 +348,10 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                 <Icon className="h-3.5 w-3.5 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
               </div>
               <div className="mt-1.5 flex items-baseline gap-1.5">
-                <span className="font-mono-tabular text-lg font-bold text-slate-900 dark:text-white">
+                <span className="font-mono-tabular text-lg font-bold text-slate-900 dark:text-slate-100">
                   {card.available}
                 </span>
-                <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-300">
                   / {card.total} {card.unitLabel}
                 </span>
               </div>
@@ -363,7 +363,7 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
       {expanded && (
         <div className="mt-4 space-y-4">
           {/* Category Filter Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5EAF1] pb-2.5 dark:border-[#1E3557]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5EAF1] pb-2.5 dark:border-[#243B61]">
             <div className="flex flex-wrap gap-1.5">
               {([
                 { id: 'semua' as const, label: 'Semua' },
@@ -378,8 +378,8 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                   onClick={() => setCategory(tab.id)}
                   className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
                     category === tab.id
-                      ? 'bg-pintu-primary text-pintu-on-primary'
-                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                      ? 'bg-pintu-primary text-pintu-on-primary dark:bg-pintu-accent dark:text-pintu-on-accent'
+                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#152A4A]'
                   }`}
                 >
                   {tab.label}
@@ -391,10 +391,10 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
           <div className={`grid grid-cols-1 gap-4 ${compact ? 'lg:grid-cols-2' : 'xl:grid-cols-2'}`}>
             {/* Kendaraan */}
             {showVehicleSection && (
-              <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#1E3557]">
+              <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#243B61] dark:bg-[#0A162B]/65">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
                       <Car className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
                       Kendaraan Dinas
                     </h3>
@@ -414,13 +414,13 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                         return (
                           <div
                             key={item.vehicle.kendaraanId}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F3F5F9] px-3 py-2 text-xs dark:bg-[#091830]"
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-transparent bg-[#F3F5F9] px-3 py-2 text-xs dark:border-[#29436E] dark:bg-[#152A4A]"
                           >
                             <div className="min-w-0 flex-1">
-                              <p className="truncate font-semibold text-slate-900 dark:text-white">
+                              <p className="truncate font-semibold text-slate-900 dark:text-slate-100">
                                 {item.vehicle.merkJenis}
                               </p>
-                              <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                              <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-300">
                                 {item.vehicle.nopol} · Kap {item.vehicle.kapasitas} org
                               </p>
                               {conflict && (
@@ -461,10 +461,10 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
 
             {/* Ruangan Rapat */}
             {showRoomSection && (
-              <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#1E3557]">
+              <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#243B61] dark:bg-[#0A162B]/65">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
                       <Building2 className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
                       Ruangan Rapat &amp; Pertemuan
                     </h3>
@@ -484,13 +484,13 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                         return (
                           <div
                             key={item.room.ruanganId}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F3F5F9] px-3 py-2 text-xs dark:bg-[#091830]"
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-transparent bg-[#F3F5F9] px-3 py-2 text-xs dark:border-[#29436E] dark:bg-[#152A4A]"
                           >
                             <div className="min-w-0 flex-1">
-                              <p className="truncate font-semibold text-slate-900 dark:text-white">
+                              <p className="truncate font-semibold text-slate-900 dark:text-slate-100">
                                 {item.room.namaRuangan}
                               </p>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              <p className="text-[11px] text-slate-500 dark:text-slate-300">
                                 Kapasitas {item.room.kapasitas} org · {item.room.lokasi || 'Kanwil DJPb'}
                               </p>
                               {conflict && (
@@ -505,7 +505,7 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                                 <button
                                   type="button"
                                   onClick={() => handleOpenRoom(item.room.ruanganId)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200 dark:hover:bg-[#1B355C]"
                                 >
                                   Pakai
                                 </button>
@@ -530,10 +530,10 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
 
             {/* Peralatan Elektronik */}
             {showEquipmentSection && (
-              <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#1E3557]">
+              <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#243B61] dark:bg-[#0A162B]/65">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
                       <Laptop className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
                       Peralatan Elektronik
                     </h3>
@@ -553,17 +553,17 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                         return (
                           <div
                             key={item.equipment.alatId}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F3F5F9] px-3 py-2 text-xs dark:bg-[#091830]"
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-transparent bg-[#F3F5F9] px-3 py-2 text-xs dark:border-[#29436E] dark:bg-[#152A4A]"
                           >
                             <div className="min-w-0 flex-1">
-                              <p className="truncate font-semibold text-slate-900 dark:text-white">
+                              <p className="truncate font-semibold text-slate-900 dark:text-slate-100">
                                 {item.equipment.namaAlat}
                               </p>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              <p className="text-[11px] text-slate-500 dark:text-slate-300">
                                 {item.equipment.kode} · {item.equipment.kategori} · Kondisi {item.equipment.kondisi}
                               </p>
                               {item.activeSip ? (
-                                <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-blue-300">
+                                <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-sky-300">
                                   SIP Jangka Panjang · {item.activeSip.namaPeminjam}
                                   {item.activeSip.nomorSip ? ` (${item.activeSip.nomorSip})` : ''}
                                 </p>
@@ -607,9 +607,9 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
 
             {/* Driver */}
             {showDriverSection && (
-              <div className="space-y-2 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#1E3557]">
+              <div className="space-y-2 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#243B61] dark:bg-[#0A162B]/65">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
                     <Users className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
                     Driver / Pengemudi Dinas
                   </h3>
@@ -628,17 +628,17 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                       return (
                         <div
                           key={item.driver.driverId}
-                          className="flex items-center justify-between gap-2 rounded-lg bg-[#F3F5F9] px-3 py-2 text-xs dark:bg-[#091830]"
+                          className="flex items-center justify-between gap-2 rounded-lg border border-transparent bg-[#F3F5F9] px-3 py-2 text-xs dark:border-[#29436E] dark:bg-[#152A4A]"
                         >
                           <div className="min-w-0 flex-1">
-                            <p className="truncate font-semibold text-slate-900 dark:text-white">
+                            <p className="truncate font-semibold text-slate-900 dark:text-slate-100">
                               {item.driver.nama}
                             </p>
-                            <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                            <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-300">
                               WA: {item.driver.noWa || '-'}
                             </p>
                             {conflict && (
-                              <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-blue-300">
+                              <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-sky-300">
                                 {formatRentangJamWib(conflict.jamMulai, conflict.jamSelesai)} · {conflict.namaAset} ({conflict.tujuan})
                               </p>
                             )}
@@ -696,11 +696,11 @@ export const FormRoomAvailabilityPanel: React.FC<FormRoomAvailabilityPanelProps>
   const physicalCount = rooms.filter((r) => r.status !== 'Virtual').length;
 
   return (
-    <div className="rounded-xl border border-[#E5EAF1] bg-[#F3F5F9]/80 p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
+    <div className="rounded-xl border border-[#E5EAF1] bg-[#F3F5F9]/80 p-3.5 dark:border-[#243B61] dark:bg-[#0A162B]">
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <Building2 className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
-          <span className="text-xs font-semibold text-slate-900 dark:text-white">
+          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
             Ketersediaan Ruangan pada Slot Dipilih
           </span>
         </div>
@@ -721,17 +721,17 @@ export const FormRoomAvailabilityPanel: React.FC<FormRoomAvailabilityPanelProps>
               onClick={() => onSelectRoom(item.room.ruanganId, item.room.namaRuangan)}
               className={`flex items-start justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition ${
                 active
-                  ? 'border-pintu-primary bg-white ring-1 ring-pintu-primary/30 dark:border-pintu-accent dark:bg-[#0C1E3A] dark:ring-pintu-accent/30'
+                  ? 'border-pintu-primary bg-white ring-1 ring-pintu-primary/30 dark:border-pintu-accent dark:bg-[#152A4A] dark:ring-pintu-accent/35'
                   : isBusy
-                    ? 'border-rose-200/80 bg-rose-50/50 hover:border-rose-300 dark:border-rose-900/60 dark:bg-rose-950/20'
-                    : 'border-[#E5EAF1] bg-white hover:border-slate-300 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:hover:border-slate-600'
+                    ? 'border-rose-200/80 bg-rose-50/50 hover:border-rose-300 dark:border-rose-500/40 dark:bg-rose-950/35'
+                    : 'border-[#E5EAF1] bg-white hover:border-slate-300 dark:border-[#29436E] dark:bg-[#0F1F38] dark:hover:border-[#36568A]'
               }`}
             >
               <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold text-slate-900 dark:text-white">
+                <p className="truncate font-semibold text-slate-900 dark:text-slate-100">
                   {item.room.namaRuangan}
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-slate-300">
                   Kapasitas {item.room.kapasitas} org
                 </p>
                 {conflict && (
@@ -827,9 +827,9 @@ export const FormAssetAvailabilityStrip: React.FC<FormAssetAvailabilityStripProp
   const freeItems = items.filter((x) => x.status === 'Tersedia');
 
   return (
-    <div className="space-y-2.5 rounded-xl border border-[#E5EAF1] bg-[#F3F5F9]/80 p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
+    <div className="space-y-2.5 rounded-xl border border-[#E5EAF1] bg-[#F3F5F9]/80 p-3.5 dark:border-[#243B61] dark:bg-[#0A162B]">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-slate-900 dark:text-white">
+        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
           {multiSelect
             ? 'Pilih & Cek Ketersediaan Peralatan (bisa lebih dari 1 jenis/unit)'
             : `Cek Ketersediaan ${jenisAset === 'Kendaraan' ? 'Armada' : 'Peralatan'} pada Jadwal Dipilih`}
@@ -849,7 +849,7 @@ export const FormAssetAvailabilityStrip: React.FC<FormAssetAvailabilityStripProp
               className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                 activeCategory === cat
                   ? 'bg-pintu-primary text-pintu-on-primary'
-                  : 'border border-[#E5EAF1] bg-white text-slate-600 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-300 dark:hover:bg-slate-800'
+                  : 'border border-[#E5EAF1] bg-white text-slate-600 hover:bg-slate-50 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-200 dark:hover:bg-[#1B355C]'
               }`}
             >
               {cat === 'ALL' ? `Semua (${items.length})` : cat}
@@ -863,8 +863,8 @@ export const FormAssetAvailabilityStrip: React.FC<FormAssetAvailabilityStripProp
           <div
             className={`flex items-start gap-2 rounded-lg border p-2.5 text-xs ${
               unavailableSelected.length === 0
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
-                : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-950/50 dark:text-emerald-200'
+                : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200'
             }`}
           >
             {unavailableSelected.length === 0 ? (
@@ -903,8 +903,8 @@ export const FormAssetAvailabilityStrip: React.FC<FormAssetAvailabilityStripProp
           <div
             className={`flex items-start gap-2 rounded-lg border p-2.5 text-xs ${
               selectedItems[0].status === 'Tersedia'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
-                : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-950/50 dark:text-emerald-200'
+                : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200'
             }`}
           >
             {selectedItems[0].status === 'Tersedia' ? (
@@ -942,8 +942,8 @@ export const FormAssetAvailabilityStrip: React.FC<FormAssetAvailabilityStripProp
                 onClick={() => (multiSelect && onToggleAsetId ? onToggleAsetId(item.id) : onSelectAsetId(item.id))}
                 className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition ${
                   active
-                    ? 'border-pintu-primary bg-white ring-1 ring-pintu-primary/30 dark:border-pintu-accent dark:bg-[#0C1E3A] dark:ring-pintu-accent/30'
-                    : 'border-[#E5EAF1] bg-white hover:border-slate-300 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:hover:border-slate-600'
+                    ? 'border-pintu-primary bg-white ring-1 ring-pintu-primary/30 dark:border-pintu-accent dark:bg-[#152A4A] dark:ring-pintu-accent/35'
+                    : 'border-[#E5EAF1] bg-white hover:border-slate-300 dark:border-[#29436E] dark:bg-[#0F1F38] dark:hover:border-[#36568A]'
                 }`}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -952,15 +952,15 @@ export const FormAssetAvailabilityStrip: React.FC<FormAssetAvailabilityStripProp
                       className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
                         active
                           ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
-                          : 'border-slate-300 bg-white dark:border-slate-600 dark:bg-[#091830]'
+                          : 'border-slate-300 bg-white dark:border-[#29436E] dark:bg-[#0A162B]'
                       }`}
                     >
                       {active && <Check className="h-3 w-3" />}
                     </span>
                   )}
                   <div className="min-w-0">
-                    <p className="truncate font-semibold text-slate-900 dark:text-white">{item.name}</p>
-                    <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">{item.meta}</p>
+                    <p className="truncate font-semibold text-slate-900 dark:text-slate-100">{item.name}</p>
+                    <p className="truncate text-[10px] text-slate-500 dark:text-slate-300">{item.meta}</p>
                   </div>
                 </div>
                 <StatusLabel status={item.status} />

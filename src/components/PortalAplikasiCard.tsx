@@ -88,14 +88,14 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
     return (
       <section className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-display text-base font-bold whitespace-nowrap text-slate-900 dark:text-white">
+          <h3 className="font-display text-base font-bold whitespace-nowrap text-slate-900 dark:text-slate-100">
             Portal Aplikasi Terkait
           </h3>
           {isAdmin && onManageLinks && (
             <button
               type="button"
               onClick={onManageLinks}
-              className="inline-flex h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-[11px] font-semibold whitespace-nowrap text-pintu-ink transition active:scale-[0.98] dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-pintu-accent-dark"
+              className="inline-flex h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-[11px] font-semibold whitespace-nowrap text-pintu-ink transition active:scale-[0.98] dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-pintu-accent-dark dark:hover:bg-[#152A4A]"
             >
               <Settings2 className="h-3.5 w-3.5 shrink-0" />
               Kelola
@@ -112,7 +112,7 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
               onChange={(e) => setSearchText(e.target.value)}
               aria-label="Cari aplikasi terkait"
               placeholder="Cari aplikasi..."
-              className="min-h-[38px] w-full rounded-xl border border-[#E5EAF1] bg-white py-1.5 pr-8 pl-8.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+              className="min-h-[38px] w-full rounded-xl border border-[#E5EAF1] bg-white py-1.5 pr-8 pl-8.5 text-xs text-slate-900 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
             />
             {searchText && (
               <button
@@ -128,12 +128,12 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
         )}
 
         {visibleApps.length === 0 ? (
-          <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-dashed border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+          <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-dashed border-[#E5EAF1] bg-white p-4 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]">
             <div className="space-y-0.5 text-xs">
               <p className="font-semibold text-slate-800 dark:text-slate-100">
                 Belum ada aplikasi eksternal yang ditautkan
               </p>
-              <p className="text-slate-500 dark:text-slate-400">
+              <p className="text-slate-500 dark:text-slate-300">
                 Tambahkan pintasan seperti Web App AKSARA, SAKTI, atau OM-SPAN agar muncul di Beranda.
               </p>
             </div>
@@ -149,7 +149,7 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
             )}
           </div>
         ) : filteredApps.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[#E5EAF1] bg-white py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-400">
+          <div className="rounded-2xl border border-dashed border-[#E5EAF1] bg-white py-6 text-center text-xs text-slate-500 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-300">
             Tidak ada tautan aplikasi yang sesuai dengan pencarian "{searchText}".
           </div>
         ) : (
@@ -180,7 +180,7 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
 
                   <div className="min-w-0">
                     <p
-                      className={`truncate font-display text-[13px] font-bold leading-tight text-slate-900 dark:text-white ${theme.titleHoverClass}`}
+                      className={`truncate font-display text-[13px] font-bold leading-tight text-slate-900 dark:text-slate-100 ${theme.titleHoverClass}`}
                     >
                       {app.nama}
                     </p>
@@ -198,10 +198,10 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
   }
 
   return (
-    <section className="rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-      <div className="flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557]">
+    <section className="rounded-xl border border-[#E5EAF1] bg-white p-4 transition-colors duration-200 sm:p-5 dark:border-[#243B61] dark:bg-[#0F1F38]">
+      <div className="flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
         <div className="min-w-0 flex-1">
-          <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-white">
+          <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-slate-100">
             <LayoutGrid className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
             Portal Aplikasi Terkait
           </h2>
@@ -221,7 +221,7 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
                 onChange={(e) => setSearchText(e.target.value)}
                 aria-label="Cari aplikasi terkait"
                 placeholder="Cari aplikasi..."
-                className="min-h-[34px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] py-1 pr-7 pl-8 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="min-h-[34px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] py-1 pr-7 pl-8 text-xs text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
               />
               {searchText && (
                 <button
@@ -240,7 +240,7 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
             <button
               type="button"
               onClick={onManageLinks}
-              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-pintu-ink transition hover:bg-slate-100 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-pintu-accent-dark dark:hover:bg-[#102648]"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-pintu-ink transition hover:bg-slate-100 sm:min-h-0 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-pintu-accent-dark dark:hover:bg-[#1B355C]"
             >
               <Settings2 className="h-3.5 w-3.5 shrink-0" />
               Kelola Tautan
@@ -250,12 +250,12 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
       </div>
 
       {visibleApps.length === 0 ? (
-        <div className="mt-4 flex flex-col items-start justify-between gap-3 rounded-xl border border-dashed border-[#E5EAF1] bg-[#F8FAFC] p-4 sm:flex-row sm:items-center dark:border-[#1E3557] dark:bg-[#091830]">
+        <div className="mt-4 flex flex-col items-start justify-between gap-3 rounded-xl border border-dashed border-[#E5EAF1] bg-[#F8FAFC] p-4 sm:flex-row sm:items-center dark:border-[#243B61] dark:bg-[#0A162B]">
           <div className="space-y-0.5 text-xs">
             <p className="font-semibold text-slate-800 dark:text-slate-100">
               Belum ada aplikasi eksternal yang ditautkan
             </p>
-            <p className="text-slate-500 dark:text-slate-400">
+            <p className="text-slate-500 dark:text-slate-300">
               Tambahkan pintasan seperti Web App AKSARA, SAKTI, OM-SPAN, atau aplikasi internal lainnya agar langsung muncul di Beranda.
             </p>
           </div>
@@ -271,7 +271,7 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
           )}
         </div>
       ) : filteredApps.length === 0 ? (
-        <div className="mt-4 rounded-xl border border-dashed border-[#E5EAF1] py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+        <div className="mt-4 rounded-xl border border-dashed border-[#E5EAF1] py-6 text-center text-xs text-slate-500 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-300">
           Tidak ada tautan aplikasi yang sesuai dengan pencarian "{searchText}".
         </div>
       ) : (
@@ -314,7 +314,7 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
                   isDragging
                     ? 'border-pintu-primary opacity-45 dark:border-pintu-accent'
                     : isDragTarget
-                      ? 'border-dashed border-pintu-primary bg-[#F4F8FC] dark:border-pintu-accent dark:bg-[#102648]'
+                      ? 'border-dashed border-pintu-primary bg-[#F4F8FC] dark:border-pintu-accent dark:bg-[#152A4A]'
                       : theme.cardClass
                 }`}
               >
@@ -329,7 +329,7 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
                     {canDragReorder && (
                       <span
                         title="Seret kartu untuk mengubah urutan"
-                        className="mt-2 hidden shrink-0 cursor-grab text-slate-400/70 transition group-hover:text-slate-600 active:cursor-grabbing sm:inline-flex dark:text-slate-500 dark:group-hover:text-slate-200"
+                        className="mt-2 hidden shrink-0 cursor-grab text-slate-400/70 transition group-hover:text-slate-600 active:cursor-grabbing sm:inline-flex dark:text-slate-400 dark:group-hover:text-slate-200"
                       >
                         <GripVertical className="h-4 w-4" />
                       </span>
@@ -341,7 +341,7 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
                     </div>
                     <div className="min-w-0 flex-1">
                       <p
-                        className={`truncate text-sm font-semibold text-slate-900 transition-colors dark:text-white ${theme.titleHoverClass}`}
+                        className={`truncate text-sm font-semibold text-slate-900 transition-colors dark:text-slate-100 ${theme.titleHoverClass}`}
                       >
                         {app.nama}
                       </p>

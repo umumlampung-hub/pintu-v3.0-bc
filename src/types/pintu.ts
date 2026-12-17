@@ -183,6 +183,7 @@ export interface PeminjamanAset {
   tujuan: string;
   keperluan: string;
   penumpang: number;
+  perluSupir?: boolean;
   driverId?: string;
   namaDriver?: string;
   status: PinjamStatus;

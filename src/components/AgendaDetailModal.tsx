@@ -239,7 +239,11 @@ export const AgendaDetailModal: React.FC = () => {
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
                 <span>
                   Armada: <strong className="text-slate-900 dark:text-white">{linkedCar.namaAset}</strong>
-                  {linkedCar.namaDriver ? ` · Driver: ${linkedCar.namaDriver}` : ''}
+                  {linkedCar.namaDriver
+                    ? ` · Driver: ${linkedCar.namaDriver}`
+                    : linkedCar.perluSupir === false
+                      ? ' · Tanpa Supir'
+                      : ''}
                 </span>
                 <StatusLabel status={linkedCar.status} />
               </div>

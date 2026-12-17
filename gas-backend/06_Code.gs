@@ -340,12 +340,27 @@ function doPost(e) {
         if (loanUpdates.status === 'Disetujui' && roles.indexOf('Approver') === -1) {
           throw new Error('Hanya peran Approver yang berwenang menyetujui permohonan peminjaman.');
         }
-        if (loanUpdates.driverId) {
-          var driversList = readTable_('DB_CORE', 'Drivers');
-          for (var di = 0; di < driversList.length; di++) {
-            if (String(driversList[di].driverId) === String(loanUpdates.driverId)) {
-              loanUpdates.namaDriver = driversList[di].nama;
-              break;
+        var existingLoansBefore = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
+        var prevDriverIdGas = '';
+        for (var pbi = 0; pbi < existingLoansBefore.length; pbi++) {
+          if (String(existingLoansBefore[pbi].pinjamId) === String(payload.pinjamId)) {
+            prevDriverIdGas = String(existingLoansBefore[pbi].driverId || '');
+            break;
+          }
+        }
+        if (loanUpdates.driverId !== undefined) {
+          var cleanDriverIdGas = String(loanUpdates.driverId || '').trim();
+          if (!cleanDriverIdGas) {
+            loanUpdates.driverId = '';
+            loanUpdates.namaDriver = '';
+          } else {
+            loanUpdates.driverId = cleanDriverIdGas;
+            var driversList = readTable_('DB_CORE', 'Drivers');
+            for (var di = 0; di < driversList.length; di++) {
+              if (String(driversList[di].driverId) === cleanDriverIdGas) {
+                loanUpdates.namaDriver = driversList[di].nama;
+                break;
+              }
             }
           }
         }
@@ -376,20 +391,28 @@ function doPost(e) {
           } catch (eEq) {}
         }
 
-        if (loanUpd.driverId) {
+        var affectedDriverIdsGas = [];
+        if (prevDriverIdGas) affectedDriverIdsGas.push(prevDriverIdGas);
+        if (loanUpd.driverId && affectedDriverIdsGas.indexOf(String(loanUpd.driverId)) === -1) {
+          affectedDriverIdsGas.push(String(loanUpd.driverId));
+        }
+        if (affectedDriverIdsGas.length > 0) {
           try {
-            var hasActiveDrv = allLoansAfter.some(function (ln) {
-              return String(ln.driverId || '') === String(loanUpd.driverId) &&
-                (ln.status === 'Disetujui' || ln.status === 'Digunakan');
-            });
             var curDrvList = readTable_('DB_CORE', 'Drivers');
-            for (var dri = 0; dri < curDrvList.length; dri++) {
-              if (String(curDrvList[dri].driverId) === String(loanUpd.driverId) && curDrvList[dri].status !== 'Izin') {
-                var targetDrvStatus = hasActiveDrv ? 'Bertugas' : 'Siaga';
-                if (curDrvList[dri].status !== targetDrvStatus) {
-                  updateRecordById_('DB_CORE', 'Drivers', 'driverId', curDrvList[dri].driverId, { status: targetDrvStatus });
+            for (var adi = 0; adi < affectedDriverIdsGas.length; adi++) {
+              var drvTargetId = affectedDriverIdsGas[adi];
+              var hasActiveDrv = allLoansAfter.some(function (ln) {
+                return String(ln.driverId || '') === drvTargetId &&
+                  (ln.status === 'Disetujui' || ln.status === 'Digunakan');
+              });
+              for (var dri = 0; dri < curDrvList.length; dri++) {
+                if (String(curDrvList[dri].driverId) === drvTargetId && curDrvList[dri].status !== 'Izin') {
+                  var targetDrvStatus = hasActiveDrv ? 'Bertugas' : 'Siaga';
+                  if (curDrvList[dri].status !== targetDrvStatus) {
+                    updateRecordById_('DB_CORE', 'Drivers', 'driverId', curDrvList[dri].driverId, { status: targetDrvStatus });
+                  }
+                  break;
                 }
-                break;
               }
             }
           } catch (eDrv) {}

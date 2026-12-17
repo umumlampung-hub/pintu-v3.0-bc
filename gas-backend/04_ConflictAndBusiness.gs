@@ -328,6 +328,10 @@ function saveLoanWithValidation_(actor, payload) {
     var baseTs = Date.now();
     var nowIso = new Date().toISOString();
     var sharedBatchId = (dates.length > 1 || itemsToCreate.length > 1) ? ('BATCH-PJM-' + baseTs) : '';
+    var isKendaraanLoan = payload.jenisAset === 'Kendaraan';
+    var perluSupirVal = isKendaraanLoan
+      ? !(payload.perluSupir === false || String(payload.perluSupir || '').trim().toUpperCase() === 'FALSE' || String(payload.perluSupir || '').trim() === '0')
+      : '';
     var records = itemsToCreate.map(function (it, idx) {
       return {
         pinjamId: itemsToCreate.length > 1 ? ('PJM-' + baseTs + '-' + idx) : ('PJM-' + baseTs),
@@ -345,6 +349,7 @@ function saveLoanWithValidation_(actor, payload) {
         tujuan: payload.tujuan,
         keperluan: payload.keperluan,
         penumpang: Number(payload.penumpang || 1),
+        perluSupir: isKendaraanLoan ? perluSupirVal : '',
         status: 'Menunggu',
         batchMultiHariId: sharedBatchId,
         createdAt: nowIso
@@ -353,13 +358,14 @@ function saveLoanWithValidation_(actor, payload) {
 
     appendRecordsBatch_('DB_OPERATIONAL', 'PeminjamanAset', records);
     var summaryNames = records.map(function (r) { return r.namaAset; }).join(', ');
+    var supirTag = (isKendaraanLoan && perluSupirVal === false) ? ' (Tanpa Supir)' : '';
     createNotification_(
       ['Approver', 'Pelaksana TURT', 'Admin'],
       '',
       'Pengajuan Peminjaman ' + payload.jenisAset,
       records.length > 1
         ? actor.nama + ' mengajukan ' + records.length + ' peralatan: ' + summaryNames
-        : actor.nama + ' mengajukan ' + records[0].namaAset,
+        : actor.nama + ' mengajukan ' + records[0].namaAset + supirTag,
       'peminjaman',
       records[0].pinjamId
     );
@@ -369,7 +375,7 @@ function saveLoanWithValidation_(actor, payload) {
       'PeminjamanAset',
       'SUBMIT',
       records[0].pinjamId,
-      records.length > 1 ? ('Pengajuan ' + records.length + ' peralatan: ' + summaryNames) : ('Pengajuan ' + records[0].namaAset)
+      records.length > 1 ? ('Pengajuan ' + records.length + ' peralatan: ' + summaryNames) : ('Pengajuan ' + records[0].namaAset + supirTag)
     );
     return isBatchPayload ? records : records[0];
   } finally {

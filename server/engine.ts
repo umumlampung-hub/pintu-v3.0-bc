@@ -1866,6 +1866,14 @@ export class PintuEngine {
         const baseTs = Date.now();
         const nowIso = new Date().toISOString();
         const sharedBatchId = dates.length > 1 || itemsToCreate.length > 1 ? `BATCH-PJM-${baseTs}` : undefined;
+        const isKendaraanLoan = payload.jenisAset === 'Kendaraan';
+        const perluSupirVal = isKendaraanLoan
+          ? !(
+              payload.perluSupir === false ||
+              String(payload.perluSupir || '').trim().toUpperCase() === 'FALSE' ||
+              String(payload.perluSupir || '').trim() === '0'
+            )
+          : undefined;
         const createdLoans: PeminjamanAset[] = itemsToCreate.map((item, idx) => ({
           pinjamId: itemsToCreate.length > 1 ? `PJM-${baseTs}-${idx}` : `PJM-${baseTs}`,
           jenisAset: payload.jenisAset as PeminjamanAset['jenisAset'],
@@ -1882,6 +1890,7 @@ export class PintuEngine {
           tujuan: String(payload.tujuan),
           keperluan: String(payload.keperluan),
           penumpang: Number(payload.penumpang || 1),
+          ...(isKendaraanLoan ? { perluSupir: perluSupirVal } : {}),
           status: 'Menunggu',
           batchMultiHariId: sharedBatchId,
           createdAt: nowIso,
@@ -1892,12 +1901,13 @@ export class PintuEngine {
         }
 
         const summaryNames = createdLoans.map((l) => l.namaAset).join(', ');
+        const supirTag = isKendaraanLoan && perluSupirVal === false ? ' (Tanpa Supir)' : '';
         this.addNotification(
           ['Approver', 'Pelaksana TURT', 'Admin'],
           `Permohonan Peminjaman ${createdLoans[0].jenisAset}`,
           createdLoans.length > 1
             ? `${user.nama} mengajukan ${createdLoans.length} peralatan (${summaryNames}) pada ${tanggalMulai}`
-            : `${user.nama} mengajukan ${createdLoans[0].namaAset} (${tanggalMulai})`,
+            : `${user.nama} mengajukan ${createdLoans[0].namaAset}${supirTag} (${tanggalMulai})`,
           'peminjaman',
           createdLoans[0].pinjamId,
         );
@@ -1906,7 +1916,9 @@ export class PintuEngine {
           'PeminjamanAset',
           'CREATE',
           createdLoans[0].pinjamId,
-          createdLoans.length > 1 ? `Pengajuan ${createdLoans.length} peralatan: ${summaryNames}` : `Pengajuan ${createdLoans[0].namaAset}`,
+          createdLoans.length > 1
+            ? `Pengajuan ${createdLoans.length} peralatan: ${summaryNames}`
+            : `Pengajuan ${createdLoans[0].namaAset}${supirTag}`,
         );
         this.persist();
         return isBatchPayload ? createdLoans : createdLoans[0];
@@ -1920,11 +1932,19 @@ export class PintuEngine {
         if (updates.status === 'Disetujui' && !user.roles.includes('Approver')) {
           throw new Error('Hanya peran Approver yang berwenang menyetujui permohonan peminjaman.');
         }
+        const prevDriverId = loan.driverId;
         Object.assign(loan, updates, { approverId: user.userId });
-        if (updates.driverId) {
-          const drv = this.state.snapshot.drivers.find((d) => d.driverId === updates.driverId);
-          if (drv) {
-            loan.namaDriver = drv.nama;
+        if (updates.driverId !== undefined) {
+          const cleanDriverId = String(updates.driverId || '').trim();
+          if (!cleanDriverId) {
+            loan.driverId = undefined;
+            loan.namaDriver = undefined;
+          } else {
+            const drv = this.state.snapshot.drivers.find((d) => d.driverId === cleanDriverId);
+            loan.driverId = cleanDriverId;
+            if (drv) {
+              loan.namaDriver = drv.nama;
+            }
           }
         }
         if (loan.jenisAset === 'Kendaraan' && loan.asetId) {
@@ -1941,12 +1961,15 @@ export class PintuEngine {
         } else if (loan.jenisAset === 'Peralatan' && loan.asetId) {
           this.syncEquipmentStatus(loan.asetId);
         }
-        if (loan.driverId) {
-          const drv = this.state.snapshot.drivers.find((d) => d.driverId === loan.driverId);
+        const affectedDrivers = new Set(
+          [prevDriverId, loan.driverId].filter((id): id is string => Boolean(id && id.trim())),
+        );
+        for (const drvId of affectedDrivers) {
+          const drv = this.state.snapshot.drivers.find((d) => d.driverId === drvId);
           if (drv && drv.status !== 'Izin') {
             const hasActiveDrv = this.state.snapshot.peminjaman.some(
               (ln) =>
-                ln.driverId === loan.driverId &&
+                ln.driverId === drvId &&
                 (ln.status === 'Disetujui' || ln.status === 'Digunakan'),
             );
             drv.status = hasActiveDrv ? 'Bertugas' : 'Siaga';

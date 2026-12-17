@@ -374,11 +374,24 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
       jamMulai: cleanTime(item.jamMulai),
       jamSelesai: cleanTime(item.jamSelesai),
     })),
-    peminjaman: arr<PintuDatabaseSnapshot['peminjaman'][number]>(data.peminjaman).map((item) => ({
-      ...item,
-      jamMulai: cleanTime(item.jamMulai),
-      jamSelesai: cleanTime(item.jamSelesai),
-    })),
+    peminjaman: arr<PintuDatabaseSnapshot['peminjaman'][number]>(data.peminjaman).map((item) => {
+      const rawPerlu = (item as unknown as Record<string, unknown>).perluSupir;
+      const perluSupirVal =
+        item.jenisAset === 'Kendaraan'
+          ? !(
+              rawPerlu === false ||
+              String(rawPerlu || '').trim().toUpperCase() === 'FALSE' ||
+              String(rawPerlu || '').trim() === '0' ||
+              String(rawPerlu || '').trim().toUpperCase() === 'TIDAK'
+            )
+          : undefined;
+      return {
+        ...item,
+        jamMulai: cleanTime(item.jamMulai),
+        jamSelesai: cleanTime(item.jamSelesai),
+        ...(item.jenisAset === 'Kendaraan' ? { perluSupir: perluSupirVal } : {}),
+      };
+    }),
     pemeliharaanKendaraan: arr(data.pemeliharaanKendaraan),
     sipLaptop: arr<SipLaptopRecord>(data.sipLaptop).map(normalizeSipLaptopItem),
     atkMaster: arr(data.atkMaster),
@@ -1165,8 +1178,23 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const pinjamId = String(payload.pinjamId || '');
           const updates = (payload.updates || {}) as Partial<PintuDatabaseSnapshot['peminjaman'][number]>;
           const updated = result && typeof result === 'object' ? (result as PintuDatabaseSnapshot['peminjaman'][number]) : null;
+          const prevLoan = prev.peminjaman.find((p) => p.pinjamId === pinjamId);
+          const clearedDriver = updates.driverId !== undefined && !String(updates.driverId).trim();
+          const resolvedDriverName = clearedDriver
+            ? ''
+            : updates.driverId
+              ? prev.drivers.find((d) => d.driverId === updates.driverId)?.nama
+              : undefined;
           const nextPeminjaman = prev.peminjaman.map((p) =>
-            p.pinjamId === pinjamId ? { ...p, ...updates, ...(updated || {}) } : p,
+            p.pinjamId === pinjamId
+              ? {
+                  ...p,
+                  ...updates,
+                  ...(resolvedDriverName !== undefined ? { namaDriver: resolvedDriverName } : {}),
+                  ...(updated || {}),
+                  ...(clearedDriver && !updated?.driverId ? { driverId: '', namaDriver: '' } : {}),
+                }
+              : p,
           );
           const changedLoan = nextPeminjaman.find((p) => p.pinjamId === pinjamId);
           const nextKendaraan = changedLoan?.jenisAset === 'Kendaraan'
@@ -1196,9 +1224,12 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 return { ...a, status: activeLoan || activeSip ? ('Dipinjam' as const) : ('Tersedia' as const) };
               })
             : prev.peralatan;
-          const nextDrivers = changedLoan?.driverId
+          const affectedDriverIds = new Set<string>(
+            [prevLoan?.driverId, changedLoan?.driverId].filter((id): id is string => Boolean(id && String(id).trim())),
+          );
+          const nextDrivers = affectedDriverIds.size > 0
             ? prev.drivers.map((d) => {
-                if (d.driverId !== changedLoan.driverId || d.status === 'Izin') return d;
+                if (!affectedDriverIds.has(d.driverId) || d.status === 'Izin') return d;
                 const active = nextPeminjaman.some(
                   (ln) =>
                     ln.driverId === d.driverId &&

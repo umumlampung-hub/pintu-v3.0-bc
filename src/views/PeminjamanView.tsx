@@ -75,6 +75,7 @@ export const PeminjamanView: React.FC = () => {
   const [tujuan, setTujuan] = useState('');
   const [keperluan, setKeperluan] = useState('');
   const [penumpang, setPenumpang] = useState(3);
+  const [perluSupir, setPerluSupir] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   // Approval state
@@ -161,6 +162,7 @@ export const PeminjamanView: React.FC = () => {
     setJenisAset(nextJenis);
     if (nextJenis === 'Kendaraan') {
       setAsetId(peminjamanPrefill.asetId || snapshot.kendaraan[0]?.kendaraanId || '');
+      setPerluSupir(true);
     } else {
       setSelectedEquipmentIds(peminjamanPrefill.asetId ? [peminjamanPrefill.asetId] : []);
       setAsetId(peminjamanPrefill.asetId || snapshot.peralatan[0]?.alatId || '');
@@ -372,11 +374,13 @@ export const PeminjamanView: React.FC = () => {
           tujuan,
           keperluan,
           penumpang,
+          perluSupir,
         });
         notify('success', `Permohonan ${created.namaAset} berhasil dikirim.`);
       }
       setFormOpen(false);
       setSelectedEquipmentIds([]);
+      setPerluSupir(true);
       setTujuan('');
       setKeperluan('');
     } catch (err) {
@@ -830,6 +834,7 @@ export const PeminjamanView: React.FC = () => {
               setJenisAset('Kendaraan');
               setAsetId(snapshot.kendaraan[0]?.kendaraanId || '');
               setSelectedEquipmentIds([]);
+              setPerluSupir(true);
               setFormOpen(true);
             }}
             className="inline-flex shrink-0 items-center gap-2 self-start rounded-lg bg-pintu-primary px-4 py-2.5 text-xs font-semibold whitespace-nowrap text-pintu-on-primary hover:bg-pintu-secondary sm:self-auto"
@@ -875,6 +880,7 @@ export const PeminjamanView: React.FC = () => {
           setJenisAset(payload.jenisAset);
           setAsetId(payload.asetId);
           setSelectedEquipmentIds(payload.jenisAset === 'Peralatan' ? [payload.asetId] : []);
+          setPerluSupir(true);
           setTanggalMulai(payload.tanggalMulai);
           setTanggalSelesai(payload.tanggalSelesai);
           setJamMulai(payload.jamMulai);
@@ -957,14 +963,27 @@ export const PeminjamanView: React.FC = () => {
                         <span className="shrink-0 text-slate-500 dark:text-slate-400">Tujuan</span>
                         <span className="text-right break-words text-slate-700 dark:text-slate-200">{ln.tujuan}</span>
                       </div>
-                      {ln.namaDriver && (
+                      {ln.namaDriver ? (
                         <div className="flex items-start justify-between gap-2">
                           <span className="shrink-0 text-slate-500 dark:text-slate-400">Driver</span>
                           <span className="text-right font-medium text-slate-800 dark:text-slate-200">
                             {ln.namaDriver}
                           </span>
                         </div>
-                      )}
+                      ) : ln.jenisAset === 'Kendaraan' ? (
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="shrink-0 text-slate-500 dark:text-slate-400">Kebutuhan Supir</span>
+                          <span
+                            className={`text-right font-medium ${
+                              ln.perluSupir === false
+                                ? 'text-sky-700 dark:text-sky-300'
+                                : 'text-slate-700 dark:text-slate-200'
+                            }`}
+                          >
+                            {ln.perluSupir === false ? 'Tanpa Supir (Bawa Sendiri)' : 'Dengan Supir'}
+                          </span>
+                        </div>
+                      ) : null}
                       {ln.catatanApprover && (
                         <div className="flex items-start justify-between gap-2">
                           <span className="shrink-0 text-slate-500 dark:text-slate-400">Catatan</span>
@@ -986,7 +1005,12 @@ export const PeminjamanView: React.FC = () => {
                             type="button"
                             onClick={() => {
                               setApprovalTarget(ln);
-                              setDriverId(ln.driverId || snapshot.drivers[0]?.driverId || '');
+                              setDriverId(
+                                ln.driverId ||
+                                  (ln.jenisAset === 'Kendaraan' && ln.perluSupir === false
+                                    ? ''
+                                    : snapshot.drivers[0]?.driverId || ''),
+                              );
                               setCatatanApprover(ln.catatanApprover || '');
                               setKmAwal(ln.kmAwal || 0);
                               setKmAkhir(ln.kmAkhir || 0);
@@ -1001,7 +1025,7 @@ export const PeminjamanView: React.FC = () => {
                           <a
                             href={buildWhatsAppLink(
                               turtWaContact.noWa,
-                              `[PINTU] Notifikasi Peminjaman ${ln.pinjamId}\nAset: ${ln.namaAset}\nPemohon: ${ln.namaPemohon}\nTanggal: ${ln.tanggalMulai} (${formatRentangJamWib(ln.jamMulai, ln.jamSelesai)})\nTujuan: ${ln.tujuan}\nStatus: ${ln.status}`,
+                              `[PINTU] Notifikasi Peminjaman ${ln.pinjamId}\nAset: ${ln.namaAset}\nPemohon: ${ln.namaPemohon}\nTanggal: ${ln.tanggalMulai} (${formatRentangJamWib(ln.jamMulai, ln.jamSelesai)})\nTujuan: ${ln.tujuan}${ln.jenisAset === 'Kendaraan' ? `\nSupir: ${ln.perluSupir === false ? 'Tanpa Supir (Bawa Sendiri)' : ln.namaDriver || 'Dengan Supir'}` : ''}\nStatus: ${ln.status}`,
                             )}
                             target="_blank"
                             rel="noreferrer"
@@ -1058,9 +1082,19 @@ export const PeminjamanView: React.FC = () => {
                       </td>
                       <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">
                         <p>{ln.tujuan}</p>
-                        {ln.namaDriver && (
+                        {ln.namaDriver ? (
                           <p className="text-[11px] text-slate-500 dark:text-slate-400">Driver: {ln.namaDriver}</p>
-                        )}
+                        ) : ln.jenisAset === 'Kendaraan' ? (
+                          <p
+                            className={`text-[11px] ${
+                              ln.perluSupir === false
+                                ? 'font-medium text-sky-700 dark:text-sky-300'
+                                : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {ln.perluSupir === false ? 'Tanpa Supir (Bawa Sendiri)' : 'Dengan Supir'}
+                          </p>
+                        ) : null}
                       </td>
                       <td className="py-3 pr-4">
                         <StatusLabel status={ln.status} />
@@ -1072,7 +1106,12 @@ export const PeminjamanView: React.FC = () => {
                               type="button"
                               onClick={() => {
                                 setApprovalTarget(ln);
-                                setDriverId(ln.driverId || snapshot.drivers[0]?.driverId || '');
+                                setDriverId(
+                                  ln.driverId ||
+                                    (ln.jenisAset === 'Kendaraan' && ln.perluSupir === false
+                                      ? ''
+                                      : snapshot.drivers[0]?.driverId || ''),
+                                );
                                 setCatatanApprover(ln.catatanApprover || '');
                                 setKmAwal(ln.kmAwal || 0);
                                 setKmAkhir(ln.kmAkhir || 0);
@@ -1087,7 +1126,7 @@ export const PeminjamanView: React.FC = () => {
                             <a
                               href={buildWhatsAppLink(
                                 turtWaContact.noWa,
-                                `[PINTU] Notifikasi Peminjaman ${ln.pinjamId}\nAset: ${ln.namaAset}\nPemohon: ${ln.namaPemohon}\nTanggal: ${ln.tanggalMulai} (${formatRentangJamWib(ln.jamMulai, ln.jamSelesai)})\nTujuan: ${ln.tujuan}\nStatus: ${ln.status}`,
+                                `[PINTU] Notifikasi Peminjaman ${ln.pinjamId}\nAset: ${ln.namaAset}\nPemohon: ${ln.namaPemohon}\nTanggal: ${ln.tanggalMulai} (${formatRentangJamWib(ln.jamMulai, ln.jamSelesai)})\nTujuan: ${ln.tujuan}${ln.jenisAset === 'Kendaraan' ? `\nSupir: ${ln.perluSupir === false ? 'Tanpa Supir (Bawa Sendiri)' : ln.namaDriver || 'Dengan Supir'}` : ''}\nStatus: ${ln.status}`,
                               )}
                               target="_blank"
                               rel="noreferrer"
@@ -1998,6 +2037,7 @@ export const PeminjamanView: React.FC = () => {
                   setJenisAset(j);
                   if (j === 'Kendaraan') {
                     setAsetId(snapshot.kendaraan[0]?.kendaraanId || '');
+                    setPerluSupir(true);
                   } else {
                     setAsetId(snapshot.peralatan[0]?.alatId || '');
                   }
@@ -2133,6 +2173,66 @@ export const PeminjamanView: React.FC = () => {
             onToggleAsetId={toggleEquipmentId}
           />
 
+          {jenisAset === 'Kendaraan' && (
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Kebutuhan Supir
+              </label>
+              <div role="radiogroup" aria-label="Kebutuhan Supir" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={perluSupir}
+                  onClick={() => setPerluSupir(true)}
+                  className={`flex min-h-[44px] items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                    perluSupir
+                      ? 'border-pintu-primary bg-pintu-primary/[0.06] ring-1 ring-pintu-primary/30 dark:border-pintu-accent dark:bg-pintu-accent/15 dark:ring-pintu-accent/40'
+                      : 'border-[#E5EAF1] bg-white hover:bg-slate-50 dark:border-[#243B61] dark:bg-[#0A162B] dark:hover:bg-[#152A4A]'
+                  }`}
+                >
+                  <UserCheck
+                    className={`mt-0.5 h-4 w-4 shrink-0 ${
+                      perluSupir ? 'text-pintu-primary dark:text-pintu-accent' : 'text-slate-400'
+                    }`}
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      Dengan Supir
+                    </span>
+                    <span className="mt-0.5 block text-[11px] leading-snug text-slate-500 dark:text-slate-300">
+                      Memerlukan penugasan driver dari TURT
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!perluSupir}
+                  onClick={() => setPerluSupir(false)}
+                  className={`flex min-h-[44px] items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                    !perluSupir
+                      ? 'border-pintu-primary bg-pintu-primary/[0.06] ring-1 ring-pintu-primary/30 dark:border-pintu-accent dark:bg-pintu-accent/15 dark:ring-pintu-accent/40'
+                      : 'border-[#E5EAF1] bg-white hover:bg-slate-50 dark:border-[#243B61] dark:bg-[#0A162B] dark:hover:bg-[#152A4A]'
+                  }`}
+                >
+                  <Car
+                    className={`mt-0.5 h-4 w-4 shrink-0 ${
+                      !perluSupir ? 'text-pintu-primary dark:text-pintu-accent' : 'text-slate-400'
+                    }`}
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      Tanpa Supir
+                    </span>
+                    <span className="mt-0.5 block text-[11px] leading-snug text-slate-500 dark:text-slate-300">
+                      Dikemudikan sendiri tanpa driver TURT
+                    </span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -2209,13 +2309,26 @@ export const PeminjamanView: React.FC = () => {
           <div className="space-y-4 text-xs">
             {approvalTarget.jenisAset === 'Kendaraan' && (
               <>
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 dark:border-[#243B61] dark:bg-[#0A162B]">
+                  <span className="text-slate-600 dark:text-slate-300">Permintaan Pemohon</span>
+                  <span
+                    className={`font-semibold ${
+                      approvalTarget.perluSupir === false
+                        ? 'text-sky-700 dark:text-sky-300'
+                        : 'text-slate-900 dark:text-slate-100'
+                    }`}
+                  >
+                    {approvalTarget.perluSupir === false ? 'Tanpa Supir (Bawa Sendiri)' : 'Dengan Supir'}
+                  </span>
+                </div>
                 <div>
                   <label className="mb-1 block font-medium text-slate-700 dark:text-slate-300">Tugaskan Driver</label>
                   <select
                     value={driverId}
                     onChange={(e) => setDriverId(e.target.value)}
-                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
                   >
+                    <option value="">Tanpa Driver (Bawa Sendiri)</option>
                     {snapshot.drivers.map((d) => (
                       <option key={d.driverId} value={d.driverId}>
                         {d.nama} ({d.status})
@@ -2330,6 +2443,7 @@ export const PeminjamanView: React.FC = () => {
                 </a>
               )}
               {approvalTarget.jenisAset === 'Kendaraan' &&
+                driverId &&
                 snapshot.drivers.find((d) => d.driverId === driverId)?.noWa && (
                   <a
                     href={buildWhatsAppLink(

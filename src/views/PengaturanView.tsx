@@ -144,6 +144,7 @@ export const PengaturanView: React.FC = () => {
   const [alatKondisi, setAlatKondisi] = useState<PeralatanElektronik['kondisi']>('Baik');
   const [alatStatus, setAlatStatus] = useState<PeralatanElektronik['status']>('Tersedia');
   const [alatSubmitting, setAlatSubmitting] = useState(false);
+  const [alatPage, setAlatPage] = useState(1);
 
   const [editingDriver, setEditingDriver] = useState<Driver | null>(null);
   const [deleteTargetDriver, setDeleteTargetDriver] = useState<Driver | null>(null);
@@ -1384,6 +1385,7 @@ export const PengaturanView: React.FC = () => {
 
   const pagedUsers = paginateList(filteredUsers, userPage, 10);
   const pagedAudit = paginateList(filteredAuditLogs, auditPage, 10);
+  const pagedPeralatan = paginateList(snapshot.peralatan, alatPage, 10);
   const currentGasScript = gasBundle.find((f) => f.name === selectedGasFile);
 
   const TEST_CHECKLIST = [
@@ -2662,74 +2664,82 @@ export const PengaturanView: React.FC = () => {
                 Belum ada data peralatan elektronik. Gunakan form di bawah untuk merekam peralatan pertama.
               </div>
             ) : (
-              <div className="space-y-2 text-xs">
-                {snapshot.peralatan.map((a) => {
-                  const statusTone =
-                    a.status === 'Tersedia'
-                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                      : 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300';
-                  const kondisiTone =
-                    a.kondisi === 'Baik'
-                      ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
-                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300';
-                  const isBeingEdited = editingAlat?.alatId === a.alatId;
-                  return (
-                    <div
-                      key={a.alatId}
-                      className={`flex flex-col gap-2.5 rounded-lg border p-3 transition sm:flex-row sm:items-center sm:justify-between ${
-                        isBeingEdited
-                          ? 'border-pintu-primary bg-pintu-primary/5 dark:border-pintu-accent dark:bg-pintu-accent/10'
-                          : 'border-[#E5EAF1] dark:border-[#1E3557]'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                            {a.kode}
-                          </span>
-                          <strong className="text-slate-900 dark:text-white">{a.namaAlat}</strong>
+              <>
+                <div className="space-y-2 text-xs">
+                  {pagedPeralatan.rows.map((a) => {
+                    const statusTone =
+                      a.status === 'Tersedia'
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        : 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300';
+                    const kondisiTone =
+                      a.kondisi === 'Baik'
+                        ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300';
+                    const isBeingEdited = editingAlat?.alatId === a.alatId;
+                    return (
+                      <div
+                        key={a.alatId}
+                        className={`flex flex-col gap-2.5 rounded-lg border p-3 transition sm:flex-row sm:items-center sm:justify-between ${
+                          isBeingEdited
+                            ? 'border-pintu-primary bg-pintu-primary/5 dark:border-pintu-accent dark:bg-pintu-accent/10'
+                            : 'border-[#E5EAF1] dark:border-[#1E3557]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                              {a.kode}
+                            </span>
+                            <strong className="text-slate-900 dark:text-white">{a.namaAlat}</strong>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                            <span className="rounded bg-indigo-50 px-2 py-0.5 font-medium text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
+                              {a.kategori}
+                            </span>
+                            <span className={`rounded px-2 py-0.5 font-semibold ${kondisiTone}`}>
+                              Kondisi: {a.kondisi}
+                            </span>
+                            <span className={`rounded px-2 py-0.5 font-semibold ${statusTone}`}>
+                              {a.status}
+                            </span>
+                          </div>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
-                          <span className="rounded bg-indigo-50 px-2 py-0.5 font-medium text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
-                            {a.kategori}
-                          </span>
-                          <span className={`rounded px-2 py-0.5 font-semibold ${kondisiTone}`}>
-                            Kondisi: {a.kondisi}
-                          </span>
-                          <span className={`rounded px-2 py-0.5 font-semibold ${statusTone}`}>
-                            {a.status}
-                          </span>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => startEditAlat(a)}
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                          >
+                            <Pencil className="h-3 w-3" /> Ubah
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeleteMasterTarget({
+                                collection: 'peralatan',
+                                idField: 'alatId',
+                                idValue: a.alatId,
+                                title: a.namaAlat,
+                                subtitle: `Kode ${a.kode} · Kategori ${a.kategori} · Kondisi ${a.kondisi}`,
+                                label: 'Peralatan Elektronik',
+                              })
+                            }
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-rose-200 px-2.5 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                          >
+                            <Trash2 className="h-3 w-3" /> Hapus
+                          </button>
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => startEditAlat(a)}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
-                        >
-                          <Pencil className="h-3 w-3" /> Ubah
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDeleteMasterTarget({
-                              collection: 'peralatan',
-                              idField: 'alatId',
-                              idValue: a.alatId,
-                              title: a.namaAlat,
-                              subtitle: `Kode ${a.kode} · Kategori ${a.kategori} · Kondisi ${a.kondisi}`,
-                              label: 'Peralatan Elektronik',
-                            })
-                          }
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-rose-200 px-2.5 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/40"
-                        >
-                          <Trash2 className="h-3 w-3" /> Hapus
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+                <PaginationControls
+                  page={pagedPeralatan.safePage}
+                  totalPages={pagedPeralatan.totalPages}
+                  totalItems={snapshot.peralatan.length}
+                  onPageChange={setAlatPage}
+                />
+              </>
             )}
 
             <form

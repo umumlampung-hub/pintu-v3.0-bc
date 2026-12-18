@@ -17,6 +17,8 @@ import type {
   HelpdeskSarprasTicket,
   HelpdeskStatus,
   HunianRumdin,
+  KinerjaLinkKategori,
+  KinerjaSharepointLink,
   MenuId,
   PaguBelanjaItem,
   PaguDokumenRecord,
@@ -156,6 +158,32 @@ function isVirtualLocation(lokasi: string): boolean {
   return low.includes('virtual') || low.includes('zoom') || low.includes('teams');
 }
 
+function normalizeUserRoleValue(rawRole: unknown): UserRole {
+  const trimmed = String(rawRole || '').trim();
+  if (trimmed === 'Pelaksana SDM') {
+    return 'Pelaksana SDM dan Kinerja';
+  }
+  return (trimmed || 'Pegawai') as UserRole;
+}
+
+function normalizeUserRolesList(rawRoles: unknown, fallback: UserRole[] = ['Pegawai']): UserRole[] {
+  if (Array.isArray(rawRoles)) {
+    const cleaned = Array.from(
+      new Set(
+        rawRoles
+          .map((r) => String(r || '').trim())
+          .filter(Boolean)
+          .map((r) => normalizeUserRoleValue(r)),
+      ),
+    );
+    return cleaned.length > 0 ? cleaned : fallback;
+  }
+  if (typeof rawRoles === 'string' && rawRoles.trim()) {
+    return [normalizeUserRoleValue(rawRoles)];
+  }
+  return fallback;
+}
+
 function dateRangeDays(startStr: string, endStr: string): string[] {
   const start = new Date(`${startStr}T00:00:00Z`);
   const end = new Date(`${endStr}T00:00:00Z`);
@@ -262,8 +290,32 @@ export class PintuEngine {
           if (!Array.isArray(parsed.snapshot.pengumuman)) {
             parsed.snapshot.pengumuman = [];
           }
+          if (!Array.isArray(parsed.snapshot.config.kinerjaLinks)) {
+            parsed.snapshot.config.kinerjaLinks = [];
+          }
+          if (Array.isArray(parsed.snapshot.users)) {
+            for (const u of parsed.snapshot.users) {
+              u.roles = normalizeUserRolesList(u.roles, ['Pegawai']);
+              if (Array.isArray(u.availableRoles)) {
+                u.availableRoles = normalizeUserRolesList(u.availableRoles, u.roles);
+              }
+            }
+          }
+          if (Array.isArray(parsed.snapshot.notifications)) {
+            for (const n of parsed.snapshot.notifications) {
+              if (Array.isArray(n.targetRoles)) {
+                n.targetRoles = normalizeUserRolesList(n.targetRoles, []);
+              }
+            }
+          }
           if (!Array.isArray(parsed.pushSubscriptions)) {
             parsed.pushSubscriptions = [];
+          } else {
+            for (const s of parsed.pushSubscriptions) {
+              if (Array.isArray(s.roles)) {
+                s.roles = normalizeUserRolesList(s.roles, ['Pegawai']);
+              }
+            }
           }
           if (!Array.isArray(parsed.agendaReminderKeys)) {
             parsed.agendaReminderKeys = [];
@@ -370,7 +422,7 @@ export class PintuEngine {
       const user = this.state.snapshot.users.find((u) => u.userId === parsed.userId);
       if (!user || user.statusAkun !== 'Aktif') return null;
       const scopedRoles = Array.isArray(parsed.roles)
-        ? parsed.roles.filter((r) => user.roles.includes(r))
+        ? normalizeUserRolesList(parsed.roles, []).filter((r) => user.roles.includes(r))
         : [];
       return scopedRoles.length > 0
         ? { ...user, roles: scopedRoles, availableRoles: [...user.roles] }
@@ -1013,8 +1065,16 @@ export class PintuEngine {
               }))
           : structuredClone(rawAgenda);
 
+        const cfgClone = structuredClone(this.state.snapshot.config);
+        if (isPublic) {
+          cfgClone.portalAplikasi = Array.isArray(cfgClone.portalAplikasi)
+            ? cfgClone.portalAplikasi.filter((app) => app.aktif !== false && Boolean(app.tampilUntukTamu))
+            : [];
+          cfgClone.kinerjaLinks = [];
+        }
+
         return {
-          config: structuredClone(this.state.snapshot.config),
+          config: cfgClone,
           unitKerja: structuredClone(this.state.snapshot.unitKerja),
           kategoriKegiatan: structuredClone(this.state.snapshot.kategoriKegiatan),
           agenda,
@@ -1112,6 +1172,10 @@ export class PintuEngine {
           const maxUpcomingDate = new Date(new Date(`${todayWib}T00:00:00Z`).getTime() + 7 * 86400000)
             .toISOString()
             .slice(0, 10);
+          snap.config.portalAplikasi = Array.isArray(snap.config.portalAplikasi)
+            ? snap.config.portalAplikasi.filter((app) => app.aktif !== false && Boolean(app.tampilUntukTamu))
+            : [];
+          snap.config.kinerjaLinks = [];
           snap.users = [];
           snap.auditLogs = [];
           snap.authLogs = [];
@@ -1226,7 +1290,9 @@ export class PintuEngine {
       case 'login': {
         const usernameOrEmail = String(payload.username || '').trim().toLowerCase();
         const password = String(payload.password || '');
-        const requestedRole = String(payload.role || '').trim() as UserRole;
+        const requestedRole = String(payload.role || '').trim()
+          ? normalizeUserRoleValue(payload.role)
+          : ('' as UserRole);
         const rl = this.failedAttempts.get(usernameOrEmail);
         if (rl && rl.lockedUntil > Date.now()) {
           this.addAuthLog(usernameOrEmail, 'LOGIN_BLOCKED', false, 'Rate limit aktif 15 menit');
@@ -1288,7 +1354,9 @@ export class PintuEngine {
         if (!user || user.statusAkun !== 'Aktif') {
           throw new Error('Akun pengguna tidak aktif atau tidak ditemukan.');
         }
-        const requestedRole = String(payload.role || '').trim() as UserRole;
+        const requestedRole = String(payload.role || '').trim()
+          ? normalizeUserRoleValue(payload.role)
+          : ('' as UserRole);
         if (!requestedRole || !user.roles.includes(requestedRole)) {
           throw new Error(`Role "${requestedRole || '-'}" tidak dimiliki oleh akun ${user.username}.`);
         }
@@ -2591,7 +2659,7 @@ export class PintuEngine {
           'Pegawai',
           'Sekretaris Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 2',
-          'Pelaksana SDM',
+          'Pelaksana SDM dan Kinerja',
           'Pelaksana Keuangan',
         ]);
         if (!Array.isArray(this.state.snapshot.helpdeskSarpras)) {
@@ -2743,7 +2811,7 @@ export class PintuEngine {
           'Admin',
           'Pelaksana TURT',
           'Pelaksana Keuangan',
-          'Pelaksana SDM',
+          'Pelaksana SDM dan Kinerja',
         ]);
         if (!Array.isArray(this.state.snapshot.pengumuman)) {
           this.state.snapshot.pengumuman = [];
@@ -2837,7 +2905,7 @@ export class PintuEngine {
             'Sekretaris Pimpinan Tingkat 1',
             'Sekretaris Pimpinan Tingkat 2',
             'Pelaksana TURT',
-            'Pelaksana SDM',
+            'Pelaksana SDM dan Kinerja',
             'Pelaksana Keuangan',
             'Approver',
             'Pegawai',
@@ -2862,7 +2930,7 @@ export class PintuEngine {
           'Admin',
           'Pelaksana TURT',
           'Pelaksana Keuangan',
-          'Pelaksana SDM',
+          'Pelaksana SDM dan Kinerja',
         ]);
         if (!Array.isArray(this.state.snapshot.pengumuman)) {
           this.state.snapshot.pengumuman = [];
@@ -2964,7 +3032,7 @@ export class PintuEngine {
             'Sekretaris Pimpinan Tingkat 1',
             'Sekretaris Pimpinan Tingkat 2',
             'Pelaksana TURT',
-            'Pelaksana SDM',
+            'Pelaksana SDM dan Kinerja',
             'Pelaksana Keuangan',
             'Approver',
             'Pegawai',
@@ -2989,7 +3057,7 @@ export class PintuEngine {
           'Admin',
           'Pelaksana TURT',
           'Pelaksana Keuangan',
-          'Pelaksana SDM',
+          'Pelaksana SDM dan Kinerja',
         ]);
         if (!Array.isArray(this.state.snapshot.pengumuman)) {
           this.state.snapshot.pengumuman = [];
@@ -3005,7 +3073,7 @@ export class PintuEngine {
       }
 
       case 'createKetidakhadiran': {
-        const user = this.requireRoles(actor, ['Admin', 'Pelaksana SDM']);
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana SDM dan Kinerja']);
         const item = {
           absenId: `ABS-${Date.now()}`,
           pegawaiId: String(payload.pegawaiId),
@@ -3029,7 +3097,7 @@ export class PintuEngine {
       }
 
       case 'createPlh': {
-        const user = this.requireRoles(actor, ['Admin', 'Pelaksana SDM']);
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana SDM dan Kinerja']);
         const item = {
           plhId: `PLH-${Date.now()}`,
           pejabatDefinitifId: String(payload.pejabatDefinitifId),
@@ -3068,7 +3136,7 @@ export class PintuEngine {
           'Approver',
           'Sekretaris Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 2',
-          'Pelaksana SDM',
+          'Pelaksana SDM dan Kinerja',
         ]);
         const tanggal = String(payload.tanggal || '').trim();
         const jamMulai = String(payload.jamMulai || '').trim();
@@ -3083,7 +3151,7 @@ export class PintuEngine {
         }
         const durasiJam = Number((diffMin / 60).toFixed(2));
         const targetPegawai =
-          (user.roles.includes('Admin') || user.roles.includes('Pelaksana SDM')) && payload.pegawaiId
+          (user.roles.includes('Admin') || user.roles.includes('Pelaksana SDM dan Kinerja')) && payload.pegawaiId
             ? this.state.snapshot.users.find((u) => u.userId === String(payload.pegawaiId)) || user
             : user;
 
@@ -3106,7 +3174,7 @@ export class PintuEngine {
         };
         this.state.snapshot.pengajuanLembur.unshift(item);
         this.addNotification(
-          ['Pelaksana SDM', 'Admin'],
+          ['Pelaksana SDM dan Kinerja', 'Admin'],
           'Pengajuan Lembur Pegawai',
           `${item.namaPegawai} mengajukan lembur pada ${item.tanggal} (${item.jamMulai}–${item.jamSelesai} WIB).`,
           'kehadiran-lembur',
@@ -3118,7 +3186,7 @@ export class PintuEngine {
       }
 
       case 'confirmLembur': {
-        const user = this.requireRoles(actor, ['Pelaksana SDM', 'Admin']);
+        const user = this.requireRoles(actor, ['Pelaksana SDM dan Kinerja', 'Admin']);
         const lembur = this.state.snapshot.pengajuanLembur.find((l) => l.lemburId === String(payload.lemburId));
         if (!lembur) {
           throw new Error('Data pengajuan lembur tidak ditemukan.');
@@ -3144,17 +3212,17 @@ export class PintuEngine {
       }
 
       case 'savePegawaiBatch': {
-        const user = this.requireRoles(actor, ['Pelaksana SDM', 'Admin']);
+        const user = this.requireRoles(actor, ['Pelaksana SDM dan Kinerja', 'Admin']);
         return this.executePegawaiAction('savePegawaiBatch', payload, user);
       }
 
       case 'updatePegawai': {
-        const user = this.requireRoles(actor, ['Pelaksana SDM', 'Admin']);
+        const user = this.requireRoles(actor, ['Pelaksana SDM dan Kinerja', 'Admin']);
         return this.executePegawaiAction('updatePegawai', payload, user);
       }
 
       case 'deletePegawai': {
-        const user = this.requireRoles(actor, ['Pelaksana SDM', 'Admin']);
+        const user = this.requireRoles(actor, ['Pelaksana SDM dan Kinerja', 'Admin']);
         return this.executePegawaiAction('deletePegawai', payload, user);
       }
 
@@ -4324,7 +4392,7 @@ export class PintuEngine {
           'Sekretaris Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 2',
           'Pelaksana TURT',
-          'Pelaksana SDM',
+          'Pelaksana SDM dan Kinerja',
           'Pelaksana Keuangan',
           'Approver',
           'Pegawai',
@@ -4341,7 +4409,7 @@ export class PintuEngine {
           const unitId = String(payload.unitId || 'UNIT-UMUM').trim() || 'UNIT-UMUM';
           const noWa = payload.noWa ? String(payload.noWa).trim() : undefined;
           const requestedRoles = Array.isArray(payload.roles)
-            ? (payload.roles.filter((r): r is UserRole => validRoles.includes(r as UserRole)))
+            ? normalizeUserRolesList(payload.roles, []).filter((r): r is UserRole => validRoles.includes(r))
             : [];
           const roles: UserRole[] = requestedRoles.length > 0 ? requestedRoles : ['Pegawai'];
           const statusAkun: UserAccount['statusAkun'] = validStatuses.includes(payload.statusAkun as UserAccount['statusAkun'])
@@ -4446,7 +4514,7 @@ export class PintuEngine {
         }
         if (payload.roles !== undefined) {
           const filteredRoles = Array.isArray(payload.roles)
-            ? payload.roles.filter((r): r is UserRole => validRoles.includes(r as UserRole))
+            ? normalizeUserRolesList(payload.roles, []).filter((r): r is UserRole => validRoles.includes(r))
             : [];
           if (filteredRoles.length === 0) throw new Error('Setiap pengguna minimal harus memiliki 1 peran.');
           if (targetId === admin.userId && !filteredRoles.includes('Admin')) {
@@ -4621,7 +4689,14 @@ export class PintuEngine {
       }
 
       case 'updateConfig': {
-        const admin = this.requireRoles(actor, ['Admin']);
+        const updateKeys = Object.keys(payload || {}).filter(
+          (k) => payload[k] !== undefined && k !== 'action' && k !== 'token',
+        );
+        const isOnlyKinerjaLinksUpdate = updateKeys.length === 1 && updateKeys[0] === 'kinerjaLinks';
+        const configEditor = this.requireRoles(
+          actor,
+          isOnlyKinerjaLinksUpdate ? ['Admin', 'Pelaksana SDM dan Kinerja'] : ['Admin'],
+        );
         const cfgUpdates = { ...(payload as Partial<AppConfiguration>) };
         if (cfgUpdates.gasWebAppUrl !== undefined && String(cfgUpdates.gasWebAppUrl).trim() !== '') {
           if (!isValidGasWebAppUrl(String(cfgUpdates.gasWebAppUrl))) {
@@ -4662,11 +4737,61 @@ export class PintuEngine {
             };
           });
         }
+        if (cfgUpdates.kinerjaLinks !== undefined) {
+          const validKinerjaCategories: KinerjaLinkKategori[] = [
+            'Eviden IKU',
+            'SKP & e-Kinerja',
+            'Perjanjian Kinerja',
+            'Laporan Kinerja',
+            'Dialog Kinerja',
+            'Referensi & Template',
+            'Lainnya',
+          ];
+          const rawLinks = Array.isArray(cfgUpdates.kinerjaLinks) ? cfgUpdates.kinerjaLinks : [];
+          cfgUpdates.kinerjaLinks = rawLinks.map((item, idx) => {
+            const nama = String(item?.nama || '').trim();
+            const rawUrl = String(item?.url || '').trim();
+            if (!nama) {
+              throw new Error('Nama kartu tautan pada Manajemen Kinerja wajib diisi.');
+            }
+            let validUrl = '';
+            try {
+              const parsed = new URL(rawUrl);
+              if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                validUrl = parsed.toString();
+              }
+            } catch {
+              validUrl = '';
+            }
+            if (!validUrl) {
+              throw new Error(`Tautan SharePoint/URL untuk "${nama}" harus diawali https:// atau http://.`);
+            }
+            const rawKat = String(item?.kategori || '').trim() as KinerjaLinkKategori;
+            return {
+              id: String(item?.id || `KNR-${Date.now()}-${idx}`).trim(),
+              nama: nama.slice(0, 90),
+              deskripsi: String(item?.deskripsi || '').trim().slice(0, 200),
+              url: validUrl,
+              kategori: validKinerjaCategories.includes(rawKat) ? rawKat : 'Eviden IKU',
+              ikon: item?.ikon || 'auto',
+              warna: item?.warna || 'auto',
+              aktif: item?.aktif !== false,
+            };
+          });
+        }
         this.state.snapshot.config = {
           ...this.state.snapshot.config,
           ...cfgUpdates,
         };
-        this.addAudit(admin, 'Config', 'UPDATE', 'APP_CONFIG', 'Pembaruan konfigurasi aplikasi');
+        this.addAudit(
+          configEditor,
+          'Config',
+          'UPDATE',
+          isOnlyKinerjaLinksUpdate ? 'KINERJA_LINKS' : 'APP_CONFIG',
+          isOnlyKinerjaLinksUpdate
+            ? 'Pembaruan daftar tautan SharePoint Manajemen Kinerja'
+            : 'Pembaruan konfigurasi aplikasi',
+        );
         this.persist();
         return this.state.snapshot.config;
       }
@@ -4716,7 +4841,13 @@ export class PintuEngine {
             )
           : false;
         if (!sipOwnerMatch && !helpdeskOwnerMatch) {
-          this.requireRoles(actor, ['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM', 'Pelaksana TURT', 'Approver']);
+          this.requireRoles(actor, [
+            'Admin',
+            'Pimpinan Tingkat 1',
+            'Pelaksana SDM dan Kinerja',
+            'Pelaksana TURT',
+            'Approver',
+          ]);
         }
         const fromHelpdesk = (this.state.snapshot.helpdeskSarpras || []).find(
           (h) => (h.tiketId === fileId || h.fotoDriveId === fileId) && h.fotoDataUrl,

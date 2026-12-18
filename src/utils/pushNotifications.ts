@@ -189,7 +189,7 @@ export function describePushScopeForRoles(roles: UserRole[]): string {
   if (r === 'Pelaksana TURT') {
     return 'Menerima notifikasi pengumuman & himbauan, pengajuan/persetujuan armada, peralatan, ATK, Rumdin, pengingat Agenda Pimpinan, pengingat masa berlaku dokumen & kendaraan, serta laporan & pengingat tiket Helpdesk Sarpras.';
   }
-  if (r === 'Pelaksana SDM') {
+  if (r === 'Pelaksana SDM dan Kinerja' || (r as string) === 'Pelaksana SDM') {
     return 'Menerima notifikasi real-time pengajuan lembur pegawai yang perlu dikonfirmasi serta pengumuman & himbauan kantor.';
   }
   if (r === 'Pimpinan Tingkat 1' || r === 'Sekretaris Pimpinan Tingkat 1') {

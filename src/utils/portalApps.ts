@@ -12,7 +12,12 @@ import {
   Users,
   Wrench,
 } from 'lucide-react';
-import type { PortalAppColorKey, PortalAppIconKey, PortalAppKategori } from '../types/pintu';
+import type {
+  KinerjaLinkKategori,
+  PortalAppColorKey,
+  PortalAppIconKey,
+  PortalAppKategori,
+} from '../types/pintu';
 
 export interface PortalAppIconOption {
   key: PortalAppIconKey;
@@ -151,20 +156,28 @@ const PORTAL_APP_THEME_MAP: Record<Exclude<PortalAppColorKey, 'auto'>, PortalApp
 
 export function resolvePortalAppTheme(
   warna: PortalAppColorKey | undefined,
-  kategori: PortalAppKategori,
+  kategori: PortalAppKategori | KinerjaLinkKategori | string,
 ): PortalAppThemeClasses {
   if (warna && warna !== 'auto' && warna in PORTAL_APP_THEME_MAP) {
     return PORTAL_APP_THEME_MAP[warna];
   }
   switch (kategori) {
     case 'Persuratan & Tata Usaha':
+    case 'Perjanjian Kinerja':
       return PORTAL_APP_THEME_MAP.blue;
     case 'Keuangan & Anggaran':
+    case 'SKP & e-Kinerja':
       return PORTAL_APP_THEME_MAP.emerald;
     case 'Kepegawaian & Kinerja':
+    case 'Eviden IKU':
       return PORTAL_APP_THEME_MAP.amber;
     case 'Layanan Internal':
+    case 'Laporan Kinerja':
       return PORTAL_APP_THEME_MAP.indigo;
+    case 'Dialog Kinerja':
+      return PORTAL_APP_THEME_MAP.teal;
+    case 'Referensi & Template':
+      return PORTAL_APP_THEME_MAP.slate;
     default:
       return PORTAL_APP_THEME_MAP.teal;
   }
@@ -172,7 +185,7 @@ export function resolvePortalAppTheme(
 
 export function resolvePortalAppIcon(
   ikon: PortalAppIconKey | undefined,
-  kategori: PortalAppKategori,
+  kategori: PortalAppKategori | KinerjaLinkKategori | string,
 ): React.FC<{ className?: string }> {
   if (ikon && ikon !== 'auto') {
     const found = PORTAL_APP_ICON_OPTIONS.find((opt) => opt.key === ikon);
@@ -180,11 +193,21 @@ export function resolvePortalAppIcon(
   }
   switch (kategori) {
     case 'Persuratan & Tata Usaha':
+    case 'Perjanjian Kinerja':
       return FileText;
     case 'Keuangan & Anggaran':
       return Landmark;
     case 'Kepegawaian & Kinerja':
+    case 'SKP & e-Kinerja':
       return Users;
+    case 'Eviden IKU':
+      return BarChart3;
+    case 'Laporan Kinerja':
+      return Briefcase;
+    case 'Dialog Kinerja':
+      return Layers;
+    case 'Referensi & Template':
+      return BookOpen;
     case 'Layanan Internal':
       return Layers;
     default:

@@ -28,6 +28,7 @@ import {
   Search,
   Settings,
   Sun,
+  Target,
   UserCheck,
   UserCircle2,
   Users,
@@ -162,6 +163,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         openHelpdesk: 0,
         todayAbsences: 0,
         todayPlh: 0,
+        kinerjaCount: 0,
         realisasiCount: 0,
       };
     }
@@ -184,6 +186,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       ).length,
       todayAbsences: snapshot.ketidakhadiran.filter((k) => k.tanggalMulai <= today && k.tanggalSelesai >= today).length,
       todayPlh: snapshot.penunjukanPlh.filter((p) => p.tanggalMulai <= today && p.tanggalSelesai >= today).length,
+      kinerjaCount: (snapshot.config.kinerjaLinks || []).filter((k) => k && k.aktif !== false).length,
       realisasiCount: snapshot.realisasiBelanja.length,
     };
   }, [isSekelik, snapshot]);
@@ -392,6 +395,23 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {canAccessMenu(currentUser, 'manajemen-kinerja') && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => navClick('manajemen-kinerja')}
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 transition-colors whitespace-nowrap ${
+                activeMenu === 'manajemen-kinerja'
+                  ? 'bg-pintu-secondary text-pintu-accent'
+                  : 'text-pintu-on-primary-muted hover:bg-pintu-on-primary-surface hover:text-pintu-on-primary'
+              }`}
+            >
+              <Target className="h-4 w-4 shrink-0" />
+              {(sidebarOpen || isMobile) && <span className="truncate">Manajemen Kinerja</span>}
+            </button>
           </div>
         )}
 
@@ -918,10 +938,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     canAccessMenu(currentUser, 'kehadiran-lembur') ||
                     canAccessMenu(currentUser, 'kehadiran-cuti') ||
                     canAccessMenu(currentUser, 'kehadiran-plh') ||
-                    canAccessMenu(currentUser, 'kehadiran-pegawai')) && (
+                    canAccessMenu(currentUser, 'kehadiran-pegawai') ||
+                    canAccessMenu(currentUser, 'manajemen-kinerja')) && (
                     <div className="space-y-2">
                       <p className="text-[11px] font-bold tracking-wide text-slate-600 uppercase dark:text-slate-400">
-                        Layanan Umum &amp; Kehadiran
+                        Layanan Umum, Kehadiran &amp; Kinerja
                       </p>
                       <div className="grid grid-cols-2 gap-2">
                         {[
@@ -963,6 +984,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                             icon: UserCheck,
                           },
                           { id: 'kehadiran-pegawai' as MenuId, label: 'Data Pegawai', icon: FileSpreadsheet },
+                          {
+                            id: 'manajemen-kinerja' as MenuId,
+                            label: 'Manajemen Kinerja',
+                            meta: layananSummary.kinerjaCount > 0 ? `${layananSummary.kinerjaCount} tautan` : undefined,
+                            icon: Target,
+                          },
                         ]
                           .filter((item) => canAccessMenu(currentUser, item.id))
                           .map((item) => {

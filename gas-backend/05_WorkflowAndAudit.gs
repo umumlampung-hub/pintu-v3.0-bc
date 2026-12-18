@@ -91,6 +91,7 @@ function buildGasConfigObject_() {
     pejabatPenandatanganJabatan: cfgObj.pejabatPenandatanganJabatan || 'Kepala Bagian Umum',
     waContacts: cfgObj.waContactsJson ? JSON.parse(cfgObj.waContactsJson) : [],
     portalAplikasi: cfgObj.portalAplikasiJson ? JSON.parse(cfgObj.portalAplikasiJson) : [],
+    kinerjaLinks: cfgObj.kinerjaLinksJson ? JSON.parse(cfgObj.kinerjaLinksJson) : [],
     defaultPaguByYear: cfgObj.defaultPaguByYearJson ? JSON.parse(cfgObj.defaultPaguByYearJson) : {},
     versiAplikasi: 'PINTU v3.0'
   };
@@ -148,13 +149,13 @@ function buildBootstrapRestTables_(roles, isPublicOnly) {
     hunianRumdin: isPublicOnly ? [] : readTable_('DB_RUMDIN', 'HunianRumdin'),
     helpdeskSarpras: isPublicOnly ? [] : readTable_('DB_OPERATIONAL', 'HelpdeskSarpras').slice().reverse(),
     pengumuman: isPublicOnly ? [] : readPengumumanList_(),
-    users: roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM') !== -1 ? readTable_('DB_CORE', 'Users').map(sanitizeUser_) : [],
+    users: roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM dan Kinerja') !== -1 ? readTable_('DB_CORE', 'Users').map(sanitizeUser_) : [],
     auditLogs: roles.indexOf('Admin') !== -1 ? readTable_('DB_AUDIT', 'AuditLog').slice(-200).reverse() : [],
     authLogs: roles.indexOf('Admin') !== -1 ? readTable_('DB_AUDIT', 'AuthLog').slice(-100).reverse() : [],
     notifications: isPublicOnly ? [] : readTable_('DB_AUDIT', 'Notifications').map(function (n) {
       return {
         notifId: n.notifId,
-        targetRoles: JSON.parse(n.targetRolesJson || '[]'),
+        targetRoles: typeof normalizeRolesList_ === 'function' ? normalizeRolesList_(n.targetRolesJson, []) : JSON.parse(n.targetRolesJson || '[]'),
         targetUserId: n.targetUserId,
         title: n.title,
         message: n.message,
@@ -189,8 +190,15 @@ function readPengumumanList_() {
 function getBootstrapCoreSnapshot_(actor) {
   var roles = actor && actor.roles ? actor.roles : ['Sekelik'];
   var isPublicOnly = roles.length === 0 || (roles.length === 1 && roles[0] === 'Sekelik');
+  var cfgObj = buildGasConfigObject_();
+  if (isPublicOnly) {
+    cfgObj.portalAplikasi = Array.isArray(cfgObj.portalAplikasi)
+      ? cfgObj.portalAplikasi.filter(function (app) { return app && app.aktif !== false && Boolean(app.tampilUntukTamu); })
+      : [];
+    cfgObj.kinerjaLinks = [];
+  }
   return {
-    config: buildGasConfigObject_(),
+    config: cfgObj,
     unitKerja: readTable_('DB_CORE', 'UnitKerja'),
     kategoriKegiatan: readTable_('DB_CORE', 'KategoriKegiatan'),
     agenda: buildBootstrapAgenda_(isPublicOnly),
@@ -218,8 +226,15 @@ function getBootstrapRestSnapshot_(actor) {
 function getBootstrapSnapshot_(actor) {
   var roles = actor && actor.roles ? actor.roles : ['Sekelik'];
   var isPublicOnly = roles.length === 0 || (roles.length === 1 && roles[0] === 'Sekelik');
+  var cfgObj = buildGasConfigObject_();
+  if (isPublicOnly) {
+    cfgObj.portalAplikasi = Array.isArray(cfgObj.portalAplikasi)
+      ? cfgObj.portalAplikasi.filter(function (app) { return app && app.aktif !== false && Boolean(app.tampilUntukTamu); })
+      : [];
+    cfgObj.kinerjaLinks = [];
+  }
   var core = {
-    config: buildGasConfigObject_(),
+    config: cfgObj,
     unitKerja: readTable_('DB_CORE', 'UnitKerja'),
     kategoriKegiatan: readTable_('DB_CORE', 'KategoriKegiatan'),
     agenda: buildBootstrapAgenda_(isPublicOnly),
@@ -260,8 +275,9 @@ function readActivePushSubscriptions_() {
     var activeVal = r.isActive;
     var isAct = activeVal === true || activeVal === 'true' || activeVal === 'TRUE' || activeVal === 1;
     if (!isAct || !r.endpoint || !r.p256dh || !r.auth) continue;
-    var parsedRoles = [];
-    try { parsedRoles = JSON.parse(r.rolesJson || '[]'); } catch (e) {}
+    var parsedRoles = typeof normalizeRolesList_ === 'function'
+      ? normalizeRolesList_(r.rolesJson, [])
+      : (function () { try { return JSON.parse(r.rolesJson || '[]'); } catch (e) { return []; } })();
     result.push({
       subId: String(r.subId || ''),
       userId: String(r.userId || ''),

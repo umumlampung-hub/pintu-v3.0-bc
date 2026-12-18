@@ -5,7 +5,7 @@ export type UserRole =
   | 'Sekretaris Pimpinan Tingkat 1'
   | 'Sekretaris Pimpinan Tingkat 2'
   | 'Pelaksana TURT'
-  | 'Pelaksana SDM'
+  | 'Pelaksana SDM dan Kinerja'
   | 'Pelaksana Keuangan'
   | 'Approver'
   | 'Pegawai'
@@ -42,6 +42,7 @@ export type MenuId =
   | 'kehadiran-plh'
   | 'kehadiran-lembur'
   | 'kehadiran-pegawai'
+  | 'manajemen-kinerja'
   | 'belanja-ringkasan'
   | 'belanja-rencana'
   | 'belanja-revisi'
@@ -634,6 +635,26 @@ export interface PortalAppLink {
   aktif: boolean;
 }
 
+export type KinerjaLinkKategori =
+  | 'Eviden IKU'
+  | 'SKP & e-Kinerja'
+  | 'Perjanjian Kinerja'
+  | 'Laporan Kinerja'
+  | 'Dialog Kinerja'
+  | 'Referensi & Template'
+  | 'Lainnya';
+
+export interface KinerjaSharepointLink {
+  id: string;
+  nama: string;
+  deskripsi: string;
+  url: string;
+  kategori: KinerjaLinkKategori;
+  ikon?: PortalAppIconKey;
+  warna?: PortalAppColorKey;
+  aktif: boolean;
+}
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export interface AppConfiguration {
@@ -654,6 +675,7 @@ export interface AppConfiguration {
   pejabatPenandatanganJabatan: string;
   waContacts: WaContactConfig[];
   portalAplikasi?: PortalAppLink[];
+  kinerjaLinks?: KinerjaSharepointLink[];
   defaultPaguByYear?: Record<string, string>;
   versiAplikasi: string;
 }

@@ -1220,7 +1220,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
         open={formModalOpen}
         onClose={() => setFormModalOpen(false)}
         title={editingItem ? 'Edit Pengumuman / Himbauan' : 'Buat Pengumuman / Himbauan Baru'}
-        subtitle="Pengelola: Admin, Pelaksana TURT, Pelaksana Keuangan, dan Pelaksana SDM."
+        subtitle="Pengelola: Admin, Pelaksana TURT, Pelaksana Keuangan, dan Pelaksana SDM dan Kinerja."
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={handleSubmitForm} className="space-y-3.5 text-xs">

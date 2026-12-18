@@ -106,7 +106,7 @@ function createEmptyDraft(defaultUnitId: string): ManualPegawaiDraft {
 
 export const PegawaiManagerSection: React.FC = () => {
   const { snapshot, currentUser, performAction, notify } = usePintu();
-  const canManageSdm = hasRole(currentUser, 'Admin', 'Pelaksana SDM');
+  const canManageSdm = hasRole(currentUser, 'Admin', 'Pelaksana SDM dan Kinerja');
   const defaultUnitId = snapshot.unitKerja[1]?.unitId || snapshot.unitKerja[0]?.unitId || '';
 
   const [inputMode, setInputMode] = useState<'excel' | 'manual'>('excel');

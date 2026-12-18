@@ -55,7 +55,7 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
 
   const [submitting, setSubmitting] = useState(false);
 
-  const canManageSdm = hasRole(currentUser, 'Admin', 'Pelaksana SDM');
+  const canManageSdm = hasRole(currentUser, 'Admin', 'Pelaksana SDM dan Kinerja');
   const canSubmitLembur = hasRole(
     currentUser,
     'Pegawai',
@@ -64,7 +64,7 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
     'Approver',
     'Sekretaris Pimpinan Tingkat 1',
     'Sekretaris Pimpinan Tingkat 2',
-    'Pelaksana SDM',
+    'Pelaksana SDM dan Kinerja',
   );
 
   const lemburList = useMemo(() => {
@@ -266,9 +266,9 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
           </h1>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             {mode === 'lembur'
-              ? 'Formulir pengajuan lembur pegawai dan konfirmasi persetujuan oleh Pelaksana SDM'
+              ? 'Formulir pengajuan lembur pegawai dan konfirmasi persetujuan oleh Pelaksana SDM dan Kinerja'
               : mode === 'pegawai'
-                ? 'Impor massal file Excel atau perekaman cepat form (< 5 pegawai) oleh Pelaksana SDM'
+                ? 'Impor massal file Excel atau perekaman cepat form (< 5 pegawai) oleh Pelaksana SDM dan Kinerja'
                 : 'Pencatatan ketersediaan pegawai real-time dan delegasi pejabat pengganti harian terdokumentasi'}
           </p>
         </div>
@@ -440,7 +440,7 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
                     Form Pengajuan Lembur Pegawai
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Isi rincian waktu dan pekerjaan lembur untuk diajukan kepada Pelaksana SDM
+                    Isi rincian waktu dan pekerjaan lembur untuk diajukan kepada Pelaksana SDM dan Kinerja
                   </p>
                 </div>
                 <span className="font-mono-tabular rounded-lg border border-[#E5EAF1] bg-[#F3F5F9] px-3 py-1 text-xs font-semibold text-pintu-ink dark:border-[#1E3557] dark:bg-[#091830] dark:text-pintu-accent-dark">

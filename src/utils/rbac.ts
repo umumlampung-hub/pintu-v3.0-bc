@@ -1,5 +1,31 @@
 import { MenuId, PermissionAction, UserAccount, UserRole } from '../types/pintu';
 
+export function normalizeUserRole(rawRole: unknown): UserRole {
+  const trimmed = String(rawRole || '').trim();
+  if (trimmed === 'Pelaksana SDM') {
+    return 'Pelaksana SDM dan Kinerja';
+  }
+  return (trimmed || 'Pegawai') as UserRole;
+}
+
+export function normalizeUserRoles(rawRoles: unknown, fallback: UserRole[] = ['Sekelik']): UserRole[] {
+  if (Array.isArray(rawRoles)) {
+    const cleaned = Array.from(
+      new Set(
+        rawRoles
+          .map((r) => String(r || '').trim())
+          .filter(Boolean)
+          .map((r) => normalizeUserRole(r)),
+      ),
+    );
+    return cleaned.length > 0 ? cleaned : fallback;
+  }
+  if (typeof rawRoles === 'string' && rawRoles.trim()) {
+    return [normalizeUserRole(rawRoles)];
+  }
+  return fallback;
+}
+
 export const ALL_ROLES: UserRole[] = [
   'Admin',
   'Pimpinan Tingkat 1',
@@ -7,7 +33,7 @@ export const ALL_ROLES: UserRole[] = [
   'Sekretaris Pimpinan Tingkat 1',
   'Sekretaris Pimpinan Tingkat 2',
   'Pelaksana TURT',
-  'Pelaksana SDM',
+  'Pelaksana SDM dan Kinerja',
   'Pelaksana Keuangan',
   'Approver',
   'Pegawai',
@@ -27,6 +53,7 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'kehadiran-plh',
     'kehadiran-lembur',
     'kehadiran-pegawai',
+    'manajemen-kinerja',
     'belanja-ringkasan',
     'belanja-rencana',
     'belanja-revisi',
@@ -36,8 +63,22 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'laporan',
     'pengaturan',
   ],
-  'Pimpinan Tingkat 1': ['dashboard', 'kalender', 'ruang-pimpinan', 'analitik', 'helpdesk-sarpras'],
-  'Pimpinan Tingkat 2': ['dashboard', 'kalender', 'ruang-pimpinan', 'analitik', 'helpdesk-sarpras'],
+  'Pimpinan Tingkat 1': [
+    'dashboard',
+    'kalender',
+    'ruang-pimpinan',
+    'analitik',
+    'manajemen-kinerja',
+    'helpdesk-sarpras',
+  ],
+  'Pimpinan Tingkat 2': [
+    'dashboard',
+    'kalender',
+    'ruang-pimpinan',
+    'analitik',
+    'manajemen-kinerja',
+    'helpdesk-sarpras',
+  ],
   'Sekretaris Pimpinan Tingkat 1': [
     'dashboard',
     'kalender',
@@ -49,6 +90,7 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'rumah-dinas',
     'helpdesk-sarpras',
     'kehadiran-lembur',
+    'manajemen-kinerja',
     'laporan',
   ],
   'Sekretaris Pimpinan Tingkat 2': [
@@ -64,6 +106,7 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'rumah-dinas',
     'helpdesk-sarpras',
     'kehadiran-lembur',
+    'manajemen-kinerja',
     'laporan',
   ],
   'Pelaksana TURT': [
@@ -75,12 +118,52 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'rumah-dinas',
     'helpdesk-sarpras',
     'kehadiran-lembur',
+    'manajemen-kinerja',
     'laporan',
   ],
-  'Pelaksana SDM': ['dashboard', 'kalender', 'helpdesk-sarpras', 'kehadiran-cuti', 'kehadiran-plh', 'kehadiran-lembur', 'kehadiran-pegawai', 'laporan'],
-  'Pelaksana Keuangan': ['dashboard', 'kalender', 'helpdesk-sarpras', 'belanja-ringkasan', 'belanja-rencana', 'belanja-revisi', 'belanja-realisasi', 'laporan'],
-  Approver: ['dashboard', 'kalender', 'peminjaman', 'atk', 'rumah-dinas', 'helpdesk-sarpras', 'kehadiran-lembur', 'laporan'],
-  Pegawai: ['dashboard', 'kalender', 'peminjaman', 'atk', 'rumah-dinas', 'helpdesk-sarpras', 'kehadiran-lembur'],
+  'Pelaksana SDM dan Kinerja': [
+    'dashboard',
+    'kalender',
+    'helpdesk-sarpras',
+    'kehadiran-cuti',
+    'kehadiran-plh',
+    'kehadiran-lembur',
+    'kehadiran-pegawai',
+    'manajemen-kinerja',
+    'laporan',
+  ],
+  'Pelaksana Keuangan': [
+    'dashboard',
+    'kalender',
+    'helpdesk-sarpras',
+    'manajemen-kinerja',
+    'belanja-ringkasan',
+    'belanja-rencana',
+    'belanja-revisi',
+    'belanja-realisasi',
+    'laporan',
+  ],
+  Approver: [
+    'dashboard',
+    'kalender',
+    'peminjaman',
+    'atk',
+    'rumah-dinas',
+    'helpdesk-sarpras',
+    'kehadiran-lembur',
+    'manajemen-kinerja',
+    'laporan',
+  ],
+  Pegawai: [
+    'dashboard',
+    'kalender',
+    'peminjaman',
+    'atk',
+    'rumah-dinas',
+    'helpdesk-sarpras',
+    'kehadiran-lembur',
+    'manajemen-kinerja',
+  ],
   Sekelik: ['dashboard'],
 };
 
@@ -91,7 +174,7 @@ const ROLE_PERMISSIONS: Record<UserRole, PermissionAction[]> = {
   'Sekretaris Pimpinan Tingkat 1': ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'SUBMIT', 'ASSIGN', 'EXPORT'],
   'Sekretaris Pimpinan Tingkat 2': ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'SUBMIT', 'EXPORT'],
   'Pelaksana TURT': ['VIEW', 'CREATE', 'UPDATE', 'VERIFY', 'ASSIGN', 'PROCESS', 'COMPLETE', 'EXPORT'],
-  'Pelaksana SDM': ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'PROCESS', 'EXPORT'],
+  'Pelaksana SDM dan Kinerja': ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'PROCESS', 'EXPORT'],
   'Pelaksana Keuangan': ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'PROCESS', 'EXPORT'],
   Approver: ['VIEW', 'VERIFY', 'APPROVE', 'REJECT', 'EXPORT'],
   Pegawai: ['VIEW', 'CREATE', 'SUBMIT'],
@@ -100,13 +183,7 @@ const ROLE_PERMISSIONS: Record<UserRole, PermissionAction[]> = {
 
 export function getEffectiveRoles(user: UserAccount | null): UserRole[] {
   if (!user) return ['Sekelik'];
-  if (Array.isArray(user.roles)) {
-    return user.roles.length > 0 ? user.roles : ['Sekelik'];
-  }
-  if (typeof user.roles === 'string' && String(user.roles).trim()) {
-    return [String(user.roles).trim() as UserRole];
-  }
-  return ['Sekelik'];
+  return normalizeUserRoles(user.roles, ['Sekelik']);
 }
 
 export function isSekelikGuest(user: UserAccount | null): boolean {
@@ -121,7 +198,7 @@ export function canAccessMenu(user: UserAccount | null, menuId: MenuId): boolean
 
 export function hasRole(user: UserAccount | null, ...targetRoles: UserRole[]): boolean {
   const roles = getEffectiveRoles(user);
-  return targetRoles.some((r) => roles.includes(r));
+  return targetRoles.some((r) => roles.includes(normalizeUserRole(r)));
 }
 
 export function hasPermission(user: UserAccount | null, action: PermissionAction): boolean {
@@ -142,7 +219,14 @@ export function canManageAgendaFlags(user: UserAccount | null): boolean {
 }
 
 export function canViewSensitiveStaffData(user: UserAccount | null): boolean {
-  return hasRole(user, 'Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Pelaksana SDM', 'Sekretaris Pimpinan Tingkat 1');
+  return hasRole(
+    user,
+    'Admin',
+    'Pimpinan Tingkat 1',
+    'Pimpinan Tingkat 2',
+    'Pelaksana SDM dan Kinerja',
+    'Sekretaris Pimpinan Tingkat 1',
+  );
 }
 
 export function canViewRumdinDetails(user: UserAccount | null): boolean {
@@ -162,12 +246,16 @@ export const PENGUMUMAN_MANAGER_ROLES: UserRole[] = [
   'Admin',
   'Pelaksana TURT',
   'Pelaksana Keuangan',
-  'Pelaksana SDM',
+  'Pelaksana SDM dan Kinerja',
 ];
 
 export const INTERNAL_NON_GUEST_ROLES: UserRole[] = ALL_ROLES.filter((r) => r !== 'Sekelik');
 
 export function canManagePengumuman(user: UserAccount | null): boolean {
   return hasRole(user, ...PENGUMUMAN_MANAGER_ROLES);
+}
+
+export function canManageKinerjaLinks(user: UserAccount | null): boolean {
+  return hasRole(user, 'Admin', 'Pelaksana SDM dan Kinerja');
 }
 

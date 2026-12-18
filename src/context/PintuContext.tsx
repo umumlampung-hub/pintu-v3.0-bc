@@ -4,6 +4,8 @@ import { callPintuApi } from '../services/pintuApi';
 import type {
   AgendaItem,
   HelpdeskSarprasTicket,
+  KinerjaLinkKategori,
+  KinerjaSharepointLink,
   MenuId,
   PengaturanSubmenuId,
   PengumumanItem,
@@ -28,7 +30,13 @@ import {
 } from '../utils/notificationSound';
 import { normalizePengumumanKategori } from '../utils/pengumuman';
 import { getCurrentPushEndpoint, syncActivePushSubscriptionSilently } from '../utils/pushNotifications';
-import { canAccessMenu, getEffectiveRoles, isSekelikGuest } from '../utils/rbac';
+import {
+  canAccessMenu,
+  getEffectiveRoles,
+  isSekelikGuest,
+  normalizeUserRole,
+  normalizeUserRoles,
+} from '../utils/rbac';
 import { applyThemeColorsToDocument } from '../utils/theme';
 
 interface ToastMessage {
@@ -152,13 +160,9 @@ function normalizeUserAccount(raw: unknown): UserAccount | null {
   if (!raw || typeof raw !== 'object') return null;
   const candidate = raw as Partial<UserAccount>;
   if (!candidate.userId || !candidate.nama) return null;
-  const roles = Array.isArray(candidate.roles)
-    ? candidate.roles.filter(Boolean)
-    : typeof candidate.roles === 'string' && String(candidate.roles).trim()
-      ? [String(candidate.roles).trim() as UserRole]
-      : (['Pegawai'] as UserRole[]);
+  const roles = normalizeUserRoles(candidate.roles, ['Pegawai']);
   const availableRoles = Array.isArray(candidate.availableRoles)
-    ? candidate.availableRoles.filter(Boolean)
+    ? normalizeUserRoles(candidate.availableRoles, roles)
     : roles;
   const {
     approvalEmailSent: _approvalEmailSent,
@@ -169,8 +173,8 @@ function normalizeUserAccount(raw: unknown): UserAccount | null {
   } = candidate as Partial<UserAccount> & Record<string, unknown>;
   return {
     ...(cleanCandidate as UserAccount),
-    roles: roles.length > 0 ? roles : ['Pegawai'],
-    availableRoles: availableRoles.length > 0 ? availableRoles : roles,
+    roles,
+    availableRoles,
   };
 }
 
@@ -219,7 +223,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
   const arr = <T,>(val: unknown): T[] => (Array.isArray(val) ? (val as T[]) : []);
   const rawNotifs = arr<PintuDatabaseSnapshot['notifications'][number]>(data.notifications).map((n) => ({
     ...n,
-    targetRoles: Array.isArray(n?.targetRoles) ? n.targetRoles : [],
+    targetRoles: Array.isArray(n?.targetRoles) ? n.targetRoles.map((r) => normalizeUserRole(r)) : [],
     isReadBy: Array.isArray(n?.isReadBy) ? n.isReadBy : [],
   }));
 
@@ -298,6 +302,75 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     return result;
   };
 
+  const validKinerjaCategories: KinerjaLinkKategori[] = [
+    'Eviden IKU',
+    'SKP & e-Kinerja',
+    'Perjanjian Kinerja',
+    'Laporan Kinerja',
+    'Dialog Kinerja',
+    'Referensi & Template',
+    'Lainnya',
+  ];
+
+  const sanitizeKinerjaLinks = (list: unknown): KinerjaSharepointLink[] => {
+    if (!Array.isArray(list)) return [];
+    const validIcons: PortalAppIconKey[] = [
+      'auto',
+      'file-text',
+      'landmark',
+      'users',
+      'layers',
+      'globe',
+      'book-open',
+      'shield-check',
+      'briefcase',
+      'wrench',
+      'bar-chart',
+    ];
+    const validColors: PortalAppColorKey[] = [
+      'auto',
+      'blue',
+      'emerald',
+      'amber',
+      'indigo',
+      'teal',
+      'rose',
+      'slate',
+    ];
+    const result: KinerjaSharepointLink[] = [];
+    for (const rawItem of list) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const item = rawItem as Partial<KinerjaSharepointLink>;
+      const nama = String(item.nama || '').trim();
+      const rawUrl = String(item.url || '').trim();
+      if (!nama || !rawUrl) continue;
+      let safeUrl = '';
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          safeUrl = parsed.toString();
+        }
+      } catch {
+        safeUrl = '';
+      }
+      if (!safeUrl) continue;
+      const katRaw = String(item.kategori || '').trim() as KinerjaLinkKategori;
+      const iconRaw = String(item.ikon || 'auto').trim() as PortalAppIconKey;
+      const colorRaw = String(item.warna || 'auto').trim() as PortalAppColorKey;
+      result.push({
+        id: String(item.id || `KNR-${result.length + 1}`).trim(),
+        nama,
+        deskripsi: String(item.deskripsi || '').trim(),
+        url: safeUrl,
+        kategori: validKinerjaCategories.includes(katRaw) ? katRaw : 'Eviden IKU',
+        ikon: validIcons.includes(iconRaw) ? iconRaw : 'auto',
+        warna: validColors.includes(colorRaw) ? colorRaw : 'auto',
+        aktif: item.aktif !== false,
+      });
+    }
+    return result;
+  };
+
   const sanitizePengumumanList = (list: unknown): PengumumanItem[] => {
     if (!Array.isArray(list)) return [];
     const toBool = (v: unknown, def: boolean): boolean => {
@@ -359,6 +432,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
       ...rawConfig,
       waContacts: Array.isArray(rawConfig.waContacts) ? rawConfig.waContacts : [],
       portalAplikasi: sanitizePortalApps(rawConfig.portalAplikasi),
+      kinerjaLinks: sanitizeKinerjaLinks(rawConfig.kinerjaLinks),
       defaultPaguByYear:
         rawConfig.defaultPaguByYear && typeof rawConfig.defaultPaguByYear === 'object'
           ? rawConfig.defaultPaguByYear
@@ -414,7 +488,13 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     hunianRumdin: arr(data.hunianRumdin),
     helpdeskSarpras: arr<HelpdeskSarprasTicket>(data.helpdeskSarpras),
     pengumuman: sanitizePengumumanList(data.pengumuman),
-    users: arr(data.users),
+    users: arr<UserAccount>(data.users).map((u) => ({
+      ...u,
+      roles: normalizeUserRoles(u?.roles, ['Pegawai']),
+      ...(Array.isArray(u?.availableRoles)
+        ? { availableRoles: normalizeUserRoles(u.availableRoles, ['Pegawai']) }
+        : {}),
+    })),
     auditLogs: arr(data.auditLogs),
     authLogs: arr(data.authLogs),
     notifications: rawNotifs,
@@ -432,6 +512,7 @@ function sanitizeSnapshotForSekelik(snap: PintuDatabaseSnapshot): PintuDatabaseS
       portalAplikasi: Array.isArray(snap.config?.portalAplikasi)
         ? snap.config.portalAplikasi.filter((app) => app.aktif !== false && Boolean(app.tampilUntukTamu))
         : [],
+      kinerjaLinks: [],
     },
     ruangan: [],
     kendaraan: [],

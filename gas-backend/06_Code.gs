@@ -158,7 +158,10 @@ function doPost(e) {
             }
             cand.availableRoles = (cand.roles || []).slice();
             if (optSession.roles && optSession.roles.length > 0) {
-              var optScoped = optSession.roles.filter(function (r) { return cand.roles.indexOf(r) !== -1; });
+              var normSessionRoles = typeof normalizeRolesList_ === 'function'
+                ? normalizeRolesList_(optSession.roles, [])
+                : optSession.roles;
+              var optScoped = normSessionRoles.filter(function (r) { return cand.roles.indexOf(r) !== -1; });
               if (optScoped.length > 0) cand.roles = optScoped;
             }
             optActor = cand;
@@ -816,7 +819,7 @@ function doPost(e) {
         return jsonResponse_(true, histRecord);
 
       case 'createHelpdeskSarpras':
-        requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Pelaksana TURT', 'Approver', 'Pegawai', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana SDM', 'Pelaksana Keuangan']);
+        requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Pelaksana TURT', 'Approver', 'Pegawai', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana SDM dan Kinerja', 'Pelaksana Keuangan']);
         var hlpKatList = ['Gedung & Bangunan', 'AC & Pendingin', 'Listrik & Penerangan', 'Rumah Dinas', 'Air & Sanitasi', 'Jaringan & Sarana Lainnya'];
         var hlpKatRaw = String(payload.kategori || 'Gedung & Bangunan').trim();
         var hlpKat = hlpKatList.indexOf(hlpKatRaw) !== -1 ? hlpKatRaw : 'Gedung & Bangunan';
@@ -944,7 +947,7 @@ function doPost(e) {
         return jsonResponse_(true, true);
 
       case 'createPengumuman':
-        requireRoles(['Admin', 'Pelaksana TURT', 'Pelaksana Keuangan', 'Pelaksana SDM']);
+        requireRoles(['Admin', 'Pelaksana TURT', 'Pelaksana Keuangan', 'Pelaksana SDM dan Kinerja']);
         var pngValidKat = ['Pengumuman Resmi', 'Himbauan', 'Agenda Penting', 'Info Kepegawaian', 'Informasi Layanan', 'Urgent'];
         var pngKat = String(payload.kategori || 'Pengumuman Resmi').trim();
         if (pngKat === 'Pengumuman') pngKat = 'Pengumuman Resmi';
@@ -999,7 +1002,7 @@ function doPost(e) {
         if (pngNotif && pngIsLive) {
           var pngExcerpt = pngIsi.replace(/\s+/g, ' ').slice(0, 140);
           createNotification_(
-            ['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT', 'Pelaksana SDM', 'Pelaksana Keuangan', 'Approver', 'Pegawai'],
+            ['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT', 'Pelaksana SDM dan Kinerja', 'Pelaksana Keuangan', 'Approver', 'Pegawai'],
             '',
             pngKat + ': ' + pngJudul,
             pngExcerpt + (pngIsi.length > 140 ? '…' : '') + ' — oleh ' + actor.nama + '.',
@@ -1015,7 +1018,7 @@ function doPost(e) {
         }));
 
       case 'updatePengumuman':
-        requireRoles(['Admin', 'Pelaksana TURT', 'Pelaksana Keuangan', 'Pelaksana SDM']);
+        requireRoles(['Admin', 'Pelaksana TURT', 'Pelaksana Keuangan', 'Pelaksana SDM dan Kinerja']);
         var updPngId = String(payload.pengumumanId || '').trim();
         var updPngList = readTable_('DB_OPERATIONAL', 'Pengumuman');
         var updPngTarget = null;
@@ -1082,7 +1085,7 @@ function doPost(e) {
         if (payload.kirimNotifikasi === true && updPngLive) {
           var updPngExcerpt = String(finalPngIsi).replace(/\s+/g, ' ').slice(0, 140);
           createNotification_(
-            ['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT', 'Pelaksana SDM', 'Pelaksana Keuangan', 'Approver', 'Pegawai'],
+            ['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT', 'Pelaksana SDM dan Kinerja', 'Pelaksana Keuangan', 'Approver', 'Pegawai'],
             '',
             finalPngKat + ' (Diperbarui): ' + finalPngJudul,
             updPngExcerpt + (String(finalPngIsi).length > 140 ? '…' : '') + ' — oleh ' + actor.nama + '.',
@@ -1098,7 +1101,7 @@ function doPost(e) {
         }));
 
       case 'deletePengumuman':
-        requireRoles(['Admin', 'Pelaksana TURT', 'Pelaksana Keuangan', 'Pelaksana SDM']);
+        requireRoles(['Admin', 'Pelaksana TURT', 'Pelaksana Keuangan', 'Pelaksana SDM dan Kinerja']);
         var delPngId = String(payload.pengumumanId || '').trim();
         var delPngRows = readTable_('DB_OPERATIONAL', 'Pengumuman');
         var delPngTarget = null;
@@ -1111,7 +1114,7 @@ function doPost(e) {
         return jsonResponse_(true, true);
 
       case 'createKetidakhadiran':
-        requireRoles(['Admin', 'Pelaksana SDM']);
+        requireRoles(['Admin', 'Pelaksana SDM dan Kinerja']);
         var rawAbsDoc = payload.docBase64 || payload.docDataUrl || '';
         var docId = rawAbsDoc ? savePrivateDriveFile_(rawAbsDoc, payload.namaDokumen || ('absen_' + Date.now() + '.pdf'), 'SuratTugas') : '';
         var abs = {
@@ -1135,7 +1138,7 @@ function doPost(e) {
         return jsonResponse_(true, abs);
 
       case 'createPlh':
-        requireRoles(['Admin', 'Pelaksana SDM']);
+        requireRoles(['Admin', 'Pelaksana SDM dan Kinerja']);
         var rawPlhDoc = payload.docBase64 || payload.docDataUrl || '';
         var plhDocId = rawPlhDoc ? savePrivateDriveFile_(rawPlhDoc, payload.namaDokumen || ('plh_' + Date.now() + '.pdf'), 'SuratPlh') : '';
         var plh = {
@@ -1161,7 +1164,7 @@ function doPost(e) {
         return jsonResponse_(true, plh);
 
       case 'createLembur':
-        requireRoles(['Pegawai', 'Admin', 'Pelaksana TURT', 'Approver', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana SDM']);
+        requireRoles(['Pegawai', 'Admin', 'Pelaksana TURT', 'Approver', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana SDM dan Kinerja']);
         var lmbTgl = String(payload.tanggal || '').trim();
         var lmbStartStr = String(payload.jamMulai || '').trim();
         var lmbEndStr = String(payload.jamSelesai || '').trim();
@@ -1176,7 +1179,7 @@ function doPost(e) {
           return jsonResponse_(false, 'Jam selesai lembur harus lebih besar dari jam mulai.');
         }
         var lmbTarget = actor;
-        if ((roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM') !== -1) && payload.pegawaiId) {
+        if ((roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM dan Kinerja') !== -1) && payload.pegawaiId) {
           var allPgwUsers = readTable_('DB_CORE', 'Users');
           for (var lu = 0; lu < allPgwUsers.length; lu++) {
             if (String(allPgwUsers[lu].userId) === String(payload.pegawaiId)) {
@@ -1208,12 +1211,12 @@ function doPost(e) {
           createdAt: new Date().toISOString()
         };
         appendRecord_('DB_KEPEGAWAIAN', 'PengajuanLembur', lmb);
-        createNotification_(['Pelaksana SDM', 'Admin'], '', 'Pengajuan Lembur Pegawai', lmb.namaPegawai + ' mengajukan lembur pada ' + lmb.tanggal + ' (' + lmb.jamMulai + '–' + lmb.jamSelesai + ' WIB).', 'kehadiran-lembur', lmb.lemburId);
+        createNotification_(['Pelaksana SDM dan Kinerja', 'Admin'], '', 'Pengajuan Lembur Pegawai', lmb.namaPegawai + ' mengajukan lembur pada ' + lmb.tanggal + ' (' + lmb.jamMulai + '–' + lmb.jamSelesai + ' WIB).', 'kehadiran-lembur', lmb.lemburId);
         recordAudit_(actor.userId, actor.nama, 'PengajuanLembur', 'CREATE', lmb.lemburId, 'Pengajuan lembur ' + lmb.namaPegawai);
         return jsonResponse_(true, lmb);
 
       case 'confirmLembur':
-        requireRoles(['Pelaksana SDM', 'Admin']);
+        requireRoles(['Pelaksana SDM dan Kinerja', 'Admin']);
         var lemburRows = readTable_('DB_KEPEGAWAIAN', 'PengajuanLembur');
         var curLmb = null;
         for (var cli = 0; cli < lemburRows.length; cli++) {
@@ -1232,7 +1235,7 @@ function doPost(e) {
         return jsonResponse_(true, updatedLmb);
 
       case 'savePegawaiBatch':
-        requireRoles(['Admin', 'Pelaksana SDM']);
+        requireRoles(['Admin', 'Pelaksana SDM dan Kinerja']);
         var pgwItems = Array.isArray(payload.items) ? payload.items : [];
         if (pgwItems.length === 0) return jsonResponse_(false, 'Tidak ada data pegawai untuk disimpan.');
         var existingPgw = readTable_('DB_KEPEGAWAIAN', 'DataPegawai');
@@ -1288,7 +1291,7 @@ function doPost(e) {
         });
 
       case 'updatePegawai':
-        requireRoles(['Admin', 'Pelaksana SDM']);
+        requireRoles(['Admin', 'Pelaksana SDM dan Kinerja']);
         var pgwUpd = updateRecordById_('DB_KEPEGAWAIAN', 'DataPegawai', 'pegawaiId', String(payload.pegawaiId || ''), Object.assign({}, payload.updates || {}, {
           updatedAt: new Date().toISOString()
         }));
@@ -1296,7 +1299,7 @@ function doPost(e) {
         return jsonResponse_(true, pgwUpd);
 
       case 'deletePegawai':
-        requireRoles(['Admin', 'Pelaksana SDM']);
+        requireRoles(['Admin', 'Pelaksana SDM dan Kinerja']);
         var pgwDel = deleteRecordById_('DB_KEPEGAWAIAN', 'DataPegawai', 'pegawaiId', String(payload.pegawaiId || ''));
         recordAudit_(actor.userId, actor.nama, 'DataPegawai', 'DELETE', String(payload.pegawaiId || ''), 'Hapus data pegawai');
         return jsonResponse_(true, pgwDel);
@@ -2178,7 +2181,7 @@ function doPost(e) {
         var validUserRoles = [
           'Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2',
           'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2',
-          'Pelaksana TURT', 'Pelaksana SDM', 'Pelaksana Keuangan', 'Approver', 'Pegawai'
+          'Pelaksana TURT', 'Pelaksana SDM dan Kinerja', 'Pelaksana Keuangan', 'Approver', 'Pegawai'
         ];
         var validStatuses = ['Aktif', 'Menunggu Persetujuan', 'Nonaktif'];
         if (payload.mode === 'create') {
@@ -2193,9 +2196,10 @@ function doPost(e) {
               return jsonResponse_(false, 'Username atau email sudah terdaftar.');
             }
           }
-          var reqCreateRoles = Array.isArray(payload.roles)
-            ? payload.roles.filter(function (r) { return validUserRoles.indexOf(r) !== -1; })
-            : [];
+          var normCreateRoles = typeof normalizeRolesList_ === 'function'
+            ? normalizeRolesList_(payload.roles, [])
+            : (Array.isArray(payload.roles) ? payload.roles : []);
+          var reqCreateRoles = normCreateRoles.filter(function (r) { return validUserRoles.indexOf(r) !== -1; });
           var newUserId = 'USR-' + Date.now();
           var newSalt = generateRandomHex_(16);
           var newUserRec = {
@@ -2269,9 +2273,10 @@ function doPost(e) {
             upd.statusAkun = payload.statusAkun;
           }
           if (payload.roles !== undefined) {
-            var filtRoles = Array.isArray(payload.roles)
-              ? payload.roles.filter(function (r) { return validUserRoles.indexOf(r) !== -1; })
-              : [];
+            var normUpdRoles = typeof normalizeRolesList_ === 'function'
+              ? normalizeRolesList_(payload.roles, [])
+              : (Array.isArray(payload.roles) ? payload.roles : []);
+            var filtRoles = normUpdRoles.filter(function (r) { return validUserRoles.indexOf(r) !== -1; });
             if (filtRoles.length === 0) return jsonResponse_(false, 'Setiap pengguna minimal harus memiliki 1 peran.');
             if (targetId === String(actor.userId) && filtRoles.indexOf('Admin') === -1) {
               return jsonResponse_(false, 'Tidak dapat mencabut peran Admin dari akun Anda sendiri.');
@@ -2426,7 +2431,11 @@ function doPost(e) {
         return jsonResponse_(false, 'Operasi master tidak dikenal.');
 
       case 'updateConfig':
-        requireRoles(['Admin']);
+        var cfgUpdateKeys = Object.keys(payload || {}).filter(function (k) {
+          return payload[k] !== undefined && k !== 'action' && k !== 'token';
+        });
+        var isOnlyKinerjaLinksGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'kinerjaLinks';
+        requireRoles(isOnlyKinerjaLinksGas ? ['Admin', 'Pelaksana SDM dan Kinerja'] : ['Admin']);
         if (payload.gasWebAppUrl !== undefined && !isValidGasUrlString_(payload.gasWebAppUrl)) {
           return jsonResponse_(false, 'URL Google Apps Script harus diawali https://script.google.com/macros/s/...');
         }
@@ -2491,10 +2500,51 @@ function doPost(e) {
             newCfgBatch.push({ key: 'portalAplikasiJson', value: portalJson });
           }
         }
+        if (payload.kinerjaLinks !== undefined) {
+          var rawKinerjaGas = Array.isArray(payload.kinerjaLinks) ? payload.kinerjaLinks : [];
+          var validKinerjaKatGas = [
+            'Eviden IKU', 'SKP & e-Kinerja', 'Perjanjian Kinerja',
+            'Laporan Kinerja', 'Dialog Kinerja', 'Referensi & Template', 'Lainnya'
+          ];
+          var cleanKinerjaGas = rawKinerjaGas.map(function (item, idx) {
+            var knrNama = String((item && item.nama) || '').trim();
+            var knrUrl = String((item && item.url) || '').trim();
+            if (!knrNama) throw new Error('Nama kartu tautan pada Manajemen Kinerja wajib diisi.');
+            if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(knrUrl)) {
+              throw new Error('Tautan SharePoint/URL untuk "' + knrNama + '" harus diawali https:// atau http://.');
+            }
+            var knrKatRaw = String((item && item.kategori) || 'Eviden IKU').trim();
+            return {
+              id: String((item && item.id) || ('KNR-' + Date.now() + '-' + idx)).trim(),
+              nama: knrNama.slice(0, 90),
+              deskripsi: String((item && item.deskripsi) || '').trim().slice(0, 200),
+              url: knrUrl,
+              kategori: validKinerjaKatGas.indexOf(knrKatRaw) !== -1 ? knrKatRaw : 'Eviden IKU',
+              ikon: String((item && item.ikon) || 'auto').trim(),
+              warna: String((item && item.warna) || 'auto').trim(),
+              aktif: item ? item.aktif !== false : true
+            };
+          });
+          var kinerjaJson = JSON.stringify(cleanKinerjaGas);
+          if ('kinerjaLinksJson' in existingCfgValMap) {
+            if (existingCfgValMap.kinerjaLinksJson !== kinerjaJson) {
+              updateRecordById_('DB_CORE', 'Config', 'key', 'kinerjaLinksJson', { value: kinerjaJson });
+            }
+          } else {
+            newCfgBatch.push({ key: 'kinerjaLinksJson', value: kinerjaJson });
+          }
+        }
         if (newCfgBatch.length > 0) {
           appendRecordsBatch_('DB_CORE', 'Config', newCfgBatch);
         }
-        recordAudit_(actor.userId, actor.nama, 'Config', 'UPDATE', 'APP_CONFIG', 'Pembaruan konfigurasi aplikasi');
+        recordAudit_(
+          actor.userId,
+          actor.nama,
+          'Config',
+          'UPDATE',
+          isOnlyKinerjaLinksGas ? 'KINERJA_LINKS' : 'APP_CONFIG',
+          isOnlyKinerjaLinksGas ? 'Pembaruan daftar tautan SharePoint Manajemen Kinerja' : 'Pembaruan konfigurasi aplikasi'
+        );
         return jsonResponse_(true, Object.assign({}, payload));
 
       case 'markNotificationsRead':
@@ -2548,7 +2598,7 @@ function doPost(e) {
           } catch (eHlpFile) {}
         }
         if (!isOwnAvatarFile && !isOwnSipFile && !isOwnHelpdeskFile) {
-          requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM', 'Pelaksana TURT', 'Approver']);
+          requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM dan Kinerja', 'Pelaksana TURT', 'Approver']);
         }
         return jsonResponse_(true, readPrivateDriveFile_(reqFileId));
 
@@ -2590,12 +2640,12 @@ function executeSwitchRoleFallback_(userId, selectedRole) {
   if (!user || user.statusAkun !== 'Aktif') {
     throw new Error('Akun pengguna tidak aktif atau tidak ditemukan.');
   }
-  var roles = ['Pegawai'];
-  try {
-    var parsedRoles = JSON.parse(user.rolesJson || '["Pegawai"]');
-    if (Array.isArray(parsedRoles) && parsedRoles.length > 0) roles = parsedRoles;
-  } catch (e) {}
-  var requestedRole = String(selectedRole || '').trim();
+  var roles = typeof normalizeRolesList_ === 'function'
+    ? normalizeRolesList_(user.rolesJson, ['Pegawai'])
+    : ['Pegawai'];
+  var requestedRole = String(selectedRole || '').trim()
+    ? (typeof normalizeRoleName_ === 'function' ? normalizeRoleName_(selectedRole) : String(selectedRole || '').trim())
+    : '';
   if (!requestedRole || roles.indexOf(requestedRole) === -1) {
     throw new Error('Role "' + requestedRole + '" tidak dimiliki oleh akun ' + user.username + '.');
   }

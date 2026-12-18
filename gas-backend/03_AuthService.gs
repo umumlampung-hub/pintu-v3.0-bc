@@ -18,6 +18,41 @@ function bytesToHex_(bytes) {
   }).join('');
 }
 
+function normalizeRoleName_(rawRole) {
+  var trimmed = String(rawRole || '').trim();
+  if (trimmed === 'Pelaksana SDM') {
+    return 'Pelaksana SDM dan Kinerja';
+  }
+  return trimmed || 'Pegawai';
+}
+
+function normalizeRolesList_(rawRoles, fallbackList) {
+  var fb = Array.isArray(fallbackList) ? fallbackList : ['Pegawai'];
+  var arr = [];
+  if (Array.isArray(rawRoles)) {
+    arr = rawRoles;
+  } else if (typeof rawRoles === 'string' && rawRoles.trim()) {
+    try {
+      var parsed = JSON.parse(rawRoles);
+      arr = Array.isArray(parsed) ? parsed : [rawRoles];
+    } catch (e) {
+      arr = [rawRoles];
+    }
+  }
+  var seen = {};
+  var out = [];
+  for (var i = 0; i < arr.length; i++) {
+    var trimmed = String(arr[i] || '').trim();
+    if (!trimmed) continue;
+    var norm = normalizeRoleName_(trimmed);
+    if (!seen[norm]) {
+      seen[norm] = true;
+      out.push(norm);
+    }
+  }
+  return out.length > 0 ? out : fb.slice();
+}
+
 function constantTimeEqual_(a, b) {
   var strA = String(a || '');
   var strB = String(b || '');
@@ -195,7 +230,7 @@ function getUserRolesByActor_(actor, usernameOrEmail) {
     var users = readTable_('DB_CORE', 'Users');
     for (var i = 0; i < users.length; i++) {
       if (String(users[i].username).toLowerCase() === key || String(users[i].email).toLowerCase() === key) {
-        var roles = JSON.parse(users[i].rolesJson || '["Pegawai"]');
+        var roles = normalizeRolesList_(users[i].rolesJson, ['Pegawai']);
         return { found: true, roles: roles, statusAkun: users[i].statusAkun };
       }
     }
@@ -238,8 +273,8 @@ function authenticateUser_(usernameOrEmail, password, selectedRole) {
     throw new Error('Akun berstatus "' + user.statusAkun + '". Hubungi Admin untuk aktivasi.');
   }
 
-  var roles = JSON.parse(user.rolesJson || '["Pegawai"]');
-  var requestedRole = String(selectedRole || '').trim();
+  var roles = normalizeRolesList_(user.rolesJson, ['Pegawai']);
+  var requestedRole = String(selectedRole || '').trim() ? normalizeRoleName_(selectedRole) : '';
   var activeRoles = roles.length > 0 ? roles : ['Pegawai'];
   if (requestedRole) {
     if (roles.indexOf(requestedRole) === -1) {
@@ -288,12 +323,8 @@ function switchUserRole_(userId, selectedRole) {
   if (!user || user.statusAkun !== 'Aktif') {
     throw new Error('Akun pengguna tidak aktif atau tidak ditemukan.');
   }
-  var roles = ['Pegawai'];
-  try {
-    var parsedRoles = JSON.parse(user.rolesJson || '["Pegawai"]');
-    if (Array.isArray(parsedRoles) && parsedRoles.length > 0) roles = parsedRoles;
-  } catch (e) {}
-  var requestedRole = String(selectedRole || '').trim();
+  var roles = normalizeRolesList_(user.rolesJson, ['Pegawai']);
+  var requestedRole = String(selectedRole || '').trim() ? normalizeRoleName_(selectedRole) : '';
   if (!requestedRole || roles.indexOf(requestedRole) === -1) {
     throw new Error('Role "' + requestedRole + '" tidak dimiliki oleh akun ' + user.username + '.');
   }
@@ -349,7 +380,7 @@ function sanitizeUser_(u) {
     nip: u.nip,
     jabatan: u.jabatan,
     unitId: u.unitId,
-    roles: JSON.parse(u.rolesJson || '["Pegawai"]'),
+    roles: normalizeRolesList_(u.rolesJson, ['Pegawai']),
     statusAkun: u.statusAkun,
     avatarUrl: u.avatarUrl || '',
     noWa: u.noWa || '',

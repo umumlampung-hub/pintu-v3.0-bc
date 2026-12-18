@@ -72,6 +72,10 @@ const KehadiranView = lazyWithRetry(
   () => import('./views/KehadiranView').then((m) => ({ default: m.KehadiranView })),
   'kehadiran',
 );
+const ManajemenKinerjaView = lazyWithRetry(
+  () => import('./views/ManajemenKinerjaView').then((m) => ({ default: m.ManajemenKinerjaView })),
+  'manajemen-kinerja',
+);
 const BelanjaView = lazyWithRetry(
   () => import('./views/BelanjaView').then((m) => ({ default: m.BelanjaView })),
   'belanja',
@@ -131,6 +135,8 @@ const PintuWorkspace: React.FC = () => {
         return <KehadiranView mode="lembur" />;
       case 'kehadiran-pegawai':
         return <KehadiranView mode="pegawai" />;
+      case 'manajemen-kinerja':
+        return <ManajemenKinerjaView />;
       case 'belanja-ringkasan':
         return <BelanjaView mode="ringkasan" />;
       case 'belanja-rencana':

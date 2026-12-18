@@ -338,7 +338,7 @@ function doPost(e) {
         return jsonResponse_(true, true);
 
       case 'createLoan':
-        requireRoles(['Admin', 'Pegawai', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT']);
+        requireRoles(['Admin', 'Pegawai', 'Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT']);
         return jsonResponse_(true, saveLoanWithValidation_(actor, payload));
 
       case 'approveLoan':
@@ -672,7 +672,7 @@ function doPost(e) {
         return jsonResponse_(true, true);
 
       case 'createAtkRequest':
-        requireRoles(['Admin', 'Pegawai', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT']);
+        requireRoles(['Admin', 'Pegawai', 'Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT']);
         var atkItemsList = Array.isArray(payload.items) ? payload.items : [];
         if (atkItemsList.length === 0) throw new Error('Pilih minimal 1 item ATK.');
         var reqAtk = {
@@ -696,7 +696,7 @@ function doPost(e) {
         return jsonResponse_(true, processAtkApproval_(actor, payload.reqId, payload.decision, payload.catatan));
 
       case 'createRumdinRequest':
-        requireRoles(['Admin', 'Pegawai', 'Pelaksana TURT', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2']);
+        requireRoles(['Admin', 'Pegawai', 'Pimpinan Tingkat 1', 'Pelaksana TURT', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2']);
         var rumdinUnits = readTable_('DB_RUMDIN', 'RumahDinas');
         var rumdinUnit = null;
         for (var rui = 0; rui < rumdinUnits.length; rui++) {
@@ -817,7 +817,7 @@ function doPost(e) {
         return jsonResponse_(true, histRecord);
 
       case 'createHelpdeskSarpras':
-        requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Pelaksana TURT', 'Pegawai', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana SDM dan Kinerja', 'Pelaksana Keuangan']);
+        requireRoles(['Pegawai', 'Pimpinan Tingkat 1']);
         var hlpKatList = ['Gedung & Bangunan', 'AC & Pendingin', 'Listrik & Penerangan', 'Rumah Dinas', 'Air & Sanitasi', 'Jaringan & Sarana Lainnya'];
         var hlpKatRaw = String(payload.kategori || 'Gedung & Bangunan').trim();
         var hlpKat = hlpKatList.indexOf(hlpKatRaw) !== -1 ? hlpKatRaw : 'Gedung & Bangunan';
@@ -876,7 +876,7 @@ function doPost(e) {
           updatedAt: hlpNowIso
         });
         createNotification_(
-          ['Admin', 'Pelaksana TURT'],
+          ['Pelaksana TURT'],
           '',
           'Laporan Helpdesk Sarpras Baru (' + hlpPrio + ')',
           hlpNomor + ' · ' + hlpKat + ' (' + hlpLokasi + '): ' + hlpJudul + ' — oleh ' + actor.nama + '.',
@@ -887,7 +887,7 @@ function doPost(e) {
         return jsonResponse_(true, hlpSaved);
 
       case 'updateHelpdeskSarprasStatus':
-        requireRoles(['Admin', 'Pelaksana TURT']);
+        requireRoles(['Pelaksana TURT']);
         var updHlpId = String(payload.tiketId || '').trim();
         var updHlpList = readTable_('DB_OPERATIONAL', 'HelpdeskSarpras');
         var updHlpTarget = null;
@@ -938,10 +938,10 @@ function doPost(e) {
           if (String(delHlpRows[dhi].tiketId) === delHlpId) { delHlpTarget = delHlpRows[dhi]; break; }
         }
         if (!delHlpTarget) throw new Error('Tiket Helpdesk Sarpras tidak ditemukan.');
-        var isHlpMgr = roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana TURT') !== -1;
-        var isHlpOwnNew = String(delHlpTarget.pelaporId) === String(actor.userId) && delHlpTarget.status === 'Baru';
+        var isHlpMgr = roles.indexOf('Pelaksana TURT') !== -1;
+        var isHlpOwnNew = (roles.indexOf('Pegawai') !== -1 || roles.indexOf('Pimpinan Tingkat 1') !== -1) && String(delHlpTarget.pelaporId) === String(actor.userId) && delHlpTarget.status === 'Baru';
         if (!isHlpMgr && !isHlpOwnNew) {
-          throw new Error('Hanya Pelaksana TURT/Admin atau pelapor saat status masih Baru yang dapat menghapus tiket.');
+          throw new Error('Hanya Pelaksana TURT atau pelapor (Pegawai/Pimpinan Tingkat 1) saat status masih Baru yang dapat menghapus tiket.');
         }
         deleteRecordById_('DB_OPERATIONAL', 'HelpdeskSarpras', 'tiketId', delHlpId);
         recordAudit_(actor.userId, actor.nama, 'HelpdeskSarpras', 'DELETE', delHlpId, 'Hapus tiket ' + delHlpTarget.nomorTiket);
@@ -1165,7 +1165,7 @@ function doPost(e) {
         return jsonResponse_(true, plh);
 
       case 'createLembur':
-        requireRoles(['Pegawai', 'Admin', 'Pelaksana TURT', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana SDM dan Kinerja']);
+        requireRoles(['Pegawai', 'Pimpinan Tingkat 1', 'Admin', 'Pelaksana TURT', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana SDM dan Kinerja']);
         var lmbTgl = String(payload.tanggal || '').trim();
         var lmbStartStr = String(payload.jamMulai || '').trim();
         var lmbEndStr = String(payload.jamSelesai || '').trim();
@@ -2635,19 +2635,24 @@ function doPost(e) {
           } catch (eSipFile) {}
         }
         var isOwnHelpdeskFile = false;
+        var isAnyHelpdeskFile = false;
         if (!isOwnAvatarFile && !isOwnSipFile) {
           try {
             var hlpFilesList = readTable_('DB_OPERATIONAL', 'HelpdeskSarpras');
             for (var hfi = 0; hfi < hlpFilesList.length; hfi++) {
               var hrow = hlpFilesList[hfi];
               if (String(hrow.fotoDriveId || '') === reqFileId || String(hrow.tiketId || '') === reqFileId) {
-                if (String(hrow.pelaporId || '') === String(actor.userId)) {
+                isAnyHelpdeskFile = true;
+                if ((roles.indexOf('Pegawai') !== -1 || roles.indexOf('Pimpinan Tingkat 1') !== -1) && String(hrow.pelaporId || '') === String(actor.userId)) {
                   isOwnHelpdeskFile = true;
-                  break;
                 }
+                break;
               }
             }
           } catch (eHlpFile) {}
+        }
+        if (isAnyHelpdeskFile && !isOwnHelpdeskFile) {
+          requireRoles(['Pelaksana TURT']);
         }
         var isInternalUserForCover = roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM dan Kinerja') !== -1;
         var isKinerjaCoverFile = false;
@@ -2670,7 +2675,7 @@ function doPost(e) {
             }
           } catch (eKnrFile) {}
         }
-        if (!isOwnAvatarFile && !isOwnSipFile && !isOwnHelpdeskFile && !isKinerjaCoverFile) {
+        if (!isOwnAvatarFile && !isOwnSipFile && !isOwnHelpdeskFile && !isAnyHelpdeskFile && !isKinerjaCoverFile) {
           requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM dan Kinerja', 'Pelaksana TURT']);
         }
         return jsonResponse_(true, readPrivateDriveFile_(reqFileId));

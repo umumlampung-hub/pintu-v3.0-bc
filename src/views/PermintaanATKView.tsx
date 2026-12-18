@@ -28,6 +28,7 @@ export const PermintaanATKView: React.FC = () => {
     currentUser,
     'Admin',
     'Pegawai',
+    'Pimpinan Tingkat 1',
     'Sekretaris Pimpinan Tingkat 1',
     'Sekretaris Pimpinan Tingkat 2',
     'Pelaksana TURT',

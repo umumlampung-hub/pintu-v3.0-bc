@@ -59,6 +59,7 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
   const canSubmitLembur = hasRole(
     currentUser,
     'Pegawai',
+    'Pimpinan Tingkat 1',
     'Admin',
     'Pelaksana TURT',
     'Sekretaris Pimpinan Tingkat 1',

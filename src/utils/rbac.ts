@@ -70,7 +70,6 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'belanja-revisi',
     'belanja-realisasi',
     'rumah-dinas',
-    'helpdesk-sarpras',
     'laporan',
     'pengaturan',
   ],
@@ -79,14 +78,17 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'kalender',
     'ruang-pimpinan',
     'analitik',
+    'peminjaman',
+    'atk',
+    'rumah-dinas',
     'helpdesk-sarpras',
+    'kehadiran-lembur',
   ],
   'Pimpinan Tingkat 2': [
     'dashboard',
     'kalender',
     'ruang-pimpinan',
     'analitik',
-    'helpdesk-sarpras',
   ],
   'Sekretaris Pimpinan Tingkat 1': [
     'dashboard',
@@ -97,7 +99,6 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'peminjaman',
     'atk',
     'rumah-dinas',
-    'helpdesk-sarpras',
     'kehadiran-lembur',
     'laporan',
   ],
@@ -112,7 +113,6 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'belanja-ringkasan',
     'belanja-rencana',
     'rumah-dinas',
-    'helpdesk-sarpras',
     'kehadiran-lembur',
     'laporan',
   ],
@@ -130,7 +130,6 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
   'Pelaksana SDM dan Kinerja': [
     'dashboard',
     'kalender',
-    'helpdesk-sarpras',
     'kehadiran-cuti',
     'kehadiran-plh',
     'kehadiran-lembur',
@@ -141,7 +140,6 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
   'Pelaksana Keuangan': [
     'dashboard',
     'kalender',
-    'helpdesk-sarpras',
     'belanja-ringkasan',
     'belanja-rencana',
     'belanja-revisi',
@@ -162,7 +160,7 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
 
 const ROLE_PERMISSIONS: Record<UserRole, PermissionAction[]> = {
   Admin: ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'SUBMIT', 'VERIFY', 'PROCESS', 'COMPLETE', 'EXPORT', 'MANAGE'],
-  'Pimpinan Tingkat 1': ['VIEW', 'ASSIGN', 'EXPORT'],
+  'Pimpinan Tingkat 1': ['VIEW', 'CREATE', 'SUBMIT', 'ASSIGN', 'EXPORT'],
   'Pimpinan Tingkat 2': ['VIEW', 'UPDATE', 'EXPORT'],
   'Sekretaris Pimpinan Tingkat 1': ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'SUBMIT', 'ASSIGN', 'EXPORT'],
   'Sekretaris Pimpinan Tingkat 2': ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'SUBMIT', 'EXPORT'],

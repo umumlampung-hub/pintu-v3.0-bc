@@ -157,7 +157,9 @@ function buildBootstrapRestTables_(roles, isPublicOnly) {
     dataPegawai: isPublicOnly ? [] : readTable_('DB_KEPEGAWAIAN', 'DataPegawai'),
     rumahDinas: isPublicOnly ? [] : readTable_('DB_RUMDIN', 'RumahDinas'),
     hunianRumdin: isPublicOnly ? [] : readTable_('DB_RUMDIN', 'HunianRumdin'),
-    helpdeskSarpras: isPublicOnly ? [] : readTable_('DB_OPERATIONAL', 'HelpdeskSarpras').slice().reverse(),
+    helpdeskSarpras: (roles.indexOf('Pegawai') !== -1 || roles.indexOf('Pimpinan Tingkat 1') !== -1 || roles.indexOf('Pelaksana TURT') !== -1)
+      ? readTable_('DB_OPERATIONAL', 'HelpdeskSarpras').slice().reverse()
+      : [],
     pengumuman: isPublicOnly ? [] : readPengumumanList_(),
     users: roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM dan Kinerja') !== -1 ? readTable_('DB_CORE', 'Users').map(sanitizeUser_) : [],
     auditLogs: roles.indexOf('Admin') !== -1 ? readTable_('DB_AUDIT', 'AuditLog').slice(-200).reverse() : [],

@@ -1144,6 +1144,10 @@ export class PintuEngine {
         const snap = this.state.snapshot;
         const isAdmin = actor.roles.includes('Admin');
         const isTurt = isAdmin || actor.roles.includes('Pelaksana TURT');
+        const canAccessHelpdesk =
+          actor.roles.includes('Pegawai') ||
+          actor.roles.includes('Pimpinan Tingkat 1') ||
+          actor.roles.includes('Pelaksana TURT');
         return {
           users: structuredClone(snap.users),
           ruangan: structuredClone(snap.ruangan),
@@ -1166,7 +1170,7 @@ export class PintuEngine {
           dataPegawai: structuredClone(snap.dataPegawai || []),
           rumahDinas: structuredClone(snap.rumahDinas),
           hunianRumdin: structuredClone(snap.hunianRumdin),
-          helpdeskSarpras: structuredClone(snap.helpdeskSarpras || []),
+          helpdeskSarpras: canAccessHelpdesk ? structuredClone(snap.helpdeskSarpras || []) : [],
           pengumuman: structuredClone(snap.pengumuman || []),
           auditLogs: isAdmin ? structuredClone(snap.auditLogs) : [],
           authLogs: isAdmin ? structuredClone(snap.authLogs) : [],
@@ -1249,6 +1253,14 @@ export class PintuEngine {
         }
         if (!actor || (!actor.roles.includes('Admin') && !actor.roles.includes('Pelaksana TURT'))) {
           snap.pemeliharaanKendaraan = [];
+        }
+        if (
+          !actor ||
+          (!actor.roles.includes('Pegawai') &&
+            !actor.roles.includes('Pimpinan Tingkat 1') &&
+            !actor.roles.includes('Pelaksana TURT'))
+        ) {
+          snap.helpdeskSarpras = [];
         }
         snap.sessionValid = Boolean(actor);
         snap.sessionUser = actor ? structuredClone(actor) : null;
@@ -1892,6 +1904,7 @@ export class PintuEngine {
         const user = this.requireRoles(actor, [
           'Admin',
           'Pegawai',
+          'Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 2',
           'Pelaksana TURT',
@@ -2421,6 +2434,7 @@ export class PintuEngine {
         const user = this.requireRoles(actor, [
           'Admin',
           'Pegawai',
+          'Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 2',
           'Pelaksana TURT',
@@ -2493,6 +2507,7 @@ export class PintuEngine {
         const user = this.requireRoles(actor, [
           'Admin',
           'Pegawai',
+          'Pimpinan Tingkat 1',
           'Pelaksana TURT',
           'Sekretaris Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 2',
@@ -2668,17 +2683,7 @@ export class PintuEngine {
       }
 
       case 'createHelpdeskSarpras': {
-        const user = this.requireRoles(actor, [
-          'Admin',
-          'Pimpinan Tingkat 1',
-          'Pimpinan Tingkat 2',
-          'Pelaksana TURT',
-          'Pegawai',
-          'Sekretaris Pimpinan Tingkat 1',
-          'Sekretaris Pimpinan Tingkat 2',
-          'Pelaksana SDM dan Kinerja',
-          'Pelaksana Keuangan',
-        ]);
+        const user = this.requireRoles(actor, ['Pegawai', 'Pimpinan Tingkat 1']);
         if (!Array.isArray(this.state.snapshot.helpdeskSarpras)) {
           this.state.snapshot.helpdeskSarpras = [];
         }
@@ -2745,7 +2750,7 @@ export class PintuEngine {
         };
         this.state.snapshot.helpdeskSarpras.unshift(tiket);
         this.addNotification(
-          ['Admin', 'Pelaksana TURT'],
+          ['Pelaksana TURT'],
           `Laporan Helpdesk Sarpras Baru (${prioritas})`,
           `${nomorTiket} · ${kategori} (${lokasi}): ${judul} — oleh ${user.nama}.`,
           'helpdesk-sarpras',
@@ -2763,7 +2768,7 @@ export class PintuEngine {
       }
 
       case 'updateHelpdeskSarprasStatus': {
-        const user = this.requireRoles(actor, ['Admin', 'Pelaksana TURT']);
+        const user = this.requireRoles(actor, ['Pelaksana TURT']);
         if (!Array.isArray(this.state.snapshot.helpdeskSarpras)) {
           this.state.snapshot.helpdeskSarpras = [];
         }
@@ -2824,10 +2829,15 @@ export class PintuEngine {
         const idx = this.state.snapshot.helpdeskSarpras.findIndex((t) => t.tiketId === tiketId);
         if (idx === -1) throw new Error('Tiket Helpdesk Sarpras tidak ditemukan.');
         const target = this.state.snapshot.helpdeskSarpras[idx];
-        const isManager = actor.roles.includes('Admin') || actor.roles.includes('Pelaksana TURT');
-        const isOwnNew = target.pelaporId === actor.userId && target.status === 'Baru';
-        if (!isManager && !isOwnNew) {
-          throw new Error('Hanya Pelaksana TURT/Admin atau pelapor saat status masih Baru yang dapat menghapus tiket.');
+        const isTurt = actor.roles.includes('Pelaksana TURT');
+        const isOwnNew =
+          (actor.roles.includes('Pegawai') || actor.roles.includes('Pimpinan Tingkat 1')) &&
+          target.pelaporId === actor.userId &&
+          target.status === 'Baru';
+        if (!isTurt && !isOwnNew) {
+          throw new Error(
+            'Hanya Pelaksana TURT atau pelapor (Pegawai/Pimpinan Tingkat 1) saat status masih Baru yang dapat menghapus tiket.',
+          );
         }
         this.state.snapshot.helpdeskSarpras.splice(idx, 1);
         this.addAudit(actor, 'HelpdeskSarpras', 'DELETE', tiketId, `Hapus tiket ${target.nomorTiket}`);
@@ -3158,6 +3168,7 @@ export class PintuEngine {
       case 'createLembur': {
         const user = this.requireRoles(actor, [
           'Pegawai',
+          'Pimpinan Tingkat 1',
           'Admin',
           'Pelaksana TURT',
           'Sekretaris Pimpinan Tingkat 1',
@@ -4929,11 +4940,25 @@ export class PintuEngine {
                 (s.peminjamId === actor.userId || (actor.nip && actor.nip !== '-' && s.nipPeminjam === actor.nip)),
             )
           : false;
-        const helpdeskOwnerMatch = actor
-          ? (this.state.snapshot.helpdeskSarpras || []).some(
-              (h) => (h.tiketId === fileId || h.fotoDriveId === fileId) && h.pelaporId === actor.userId,
-            )
-          : false;
+        const helpdeskOwnerMatch =
+          actor && (actor.roles.includes('Pegawai') || actor.roles.includes('Pimpinan Tingkat 1'))
+            ? (this.state.snapshot.helpdeskSarpras || []).some(
+                (h) => (h.tiketId === fileId || h.fotoDriveId === fileId) && h.pelaporId === actor.userId,
+              )
+            : false;
+        const fromHelpdesk = (this.state.snapshot.helpdeskSarpras || []).find(
+          (h) => (h.tiketId === fileId || h.fotoDriveId === fileId) && h.fotoDataUrl,
+        );
+        if (fromHelpdesk?.fotoDataUrl) {
+          if (!helpdeskOwnerMatch) {
+            this.requireRoles(actor, ['Pelaksana TURT']);
+          }
+          return {
+            fileName: fromHelpdesk.fotoNama || `Foto_${fileId}.jpg`,
+            mimeType: 'application/octet-stream',
+            dataUrl: fromHelpdesk.fotoDataUrl,
+          };
+        }
         if (!sipOwnerMatch && !helpdeskOwnerMatch) {
           this.requireRoles(actor, [
             'Admin',
@@ -4941,16 +4966,6 @@ export class PintuEngine {
             'Pelaksana SDM dan Kinerja',
             'Pelaksana TURT',
           ]);
-        }
-        const fromHelpdesk = (this.state.snapshot.helpdeskSarpras || []).find(
-          (h) => (h.tiketId === fileId || h.fotoDriveId === fileId) && h.fotoDataUrl,
-        );
-        if (fromHelpdesk?.fotoDataUrl) {
-          return {
-            fileName: fromHelpdesk.fotoNama || `Foto_${fileId}.jpg`,
-            mimeType: 'application/octet-stream',
-            dataUrl: fromHelpdesk.fotoDataUrl,
-          };
         }
         const fromAbs = this.state.snapshot.ketidakhadiran.find((k) => k.absenId === fileId && k.docDataUrl);
         if (fromAbs?.docDataUrl) {

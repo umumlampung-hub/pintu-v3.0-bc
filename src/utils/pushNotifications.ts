@@ -181,7 +181,7 @@ export async function syncActivePushSubscriptionSilently(token: string | null): 
 export function describePushScopeForRoles(roles: UserRole[]): string {
   const r = roles[0] || 'Pegawai';
   if (r === 'Admin') {
-    return 'Menerima notifikasi pendaftaran akun baru, pengumuman & himbauan kantor, pengajuan peminjaman/ATK/Rumdin, lembur pegawai, laporan Helpdesk Sarpras baru, serta pengingat otomatis masa berlaku dokumen & kendaraan.';
+    return 'Menerima notifikasi pendaftaran akun baru, pengumuman & himbauan kantor, pengajuan peminjaman/ATK/Rumdin, lembur pegawai, serta pengingat otomatis masa berlaku dokumen & kendaraan.';
   }
   if (r === 'Pelaksana TURT' || (r as string) === 'Approver') {
     return 'Menerima notifikasi pengumuman & himbauan, pengajuan dan persetujuan armada, peralatan, ATK, Rumah Dinas, pengingat Agenda Pimpinan, pengingat masa berlaku dokumen & kendaraan, serta laporan & pengingat tiket Helpdesk Sarpras.';
@@ -189,11 +189,14 @@ export function describePushScopeForRoles(roles: UserRole[]): string {
   if (r === 'Pelaksana SDM dan Kinerja' || (r as string) === 'Pelaksana SDM') {
     return 'Menerima notifikasi real-time pengajuan lembur pegawai yang perlu dikonfirmasi serta pengumuman & himbauan kantor.';
   }
-  if (r === 'Pimpinan Tingkat 1' || r === 'Sekretaris Pimpinan Tingkat 1') {
+  if (r === 'Pimpinan Tingkat 1') {
+    return 'Menerima pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan Tingkat 1 dimulai, pengumuman kantor, serta pembaruan status peminjaman, ATK, Rumah Dinas, lembur, dan Helpdesk Sarpras Anda.';
+  }
+  if (r === 'Sekretaris Pimpinan Tingkat 1') {
     return 'Menerima pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan Tingkat 1 dimulai, serta pengumuman & himbauan penting kantor.';
   }
   if (r === 'Pimpinan Tingkat 2' || r === 'Sekretaris Pimpinan Tingkat 2') {
     return 'Menerima pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan unit Anda dimulai, serta pengumuman & himbauan penting kantor.';
   }
-  return 'Menerima notifikasi pengumuman & himbauan kantor, status persetujuan peminjaman armada/peralatan, ATK, Rumah Dinas, dan konfirmasi lembur Anda.';
+  return 'Menerima notifikasi pengumuman & himbauan kantor, status persetujuan peminjaman armada/peralatan, ATK, Rumah Dinas, konfirmasi lembur, serta pembaruan tindak lanjut Helpdesk Sarpras Anda.';
 }

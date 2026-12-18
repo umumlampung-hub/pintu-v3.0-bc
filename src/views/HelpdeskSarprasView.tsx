@@ -82,8 +82,8 @@ export const HelpdeskSarprasView: React.FC = () => {
     pendingFocusRecordId,
     clearPendingFocusRecordId,
   } = usePintu();
-  const isManager = hasRole(currentUser, 'Admin', 'Pelaksana TURT');
-  const isPelaksanaTurt = hasRole(currentUser, 'Pelaksana TURT');
+  const canSubmitHelpdesk = hasRole(currentUser, 'Pegawai', 'Pimpinan Tingkat 1');
+  const canConfirmHelpdesk = hasRole(currentUser, 'Pelaksana TURT');
   const webPush = useWebPush();
 
   const tickets = useMemo(
@@ -464,7 +464,10 @@ export const HelpdeskSarprasView: React.FC = () => {
 
   const canDeleteSelected = Boolean(
     selectedTicket &&
-      (isManager || (selectedTicket.pelaporId === currentUser?.userId && selectedTicket.status === 'Baru')),
+      (canConfirmHelpdesk ||
+        (canSubmitHelpdesk &&
+          selectedTicket.pelaporId === currentUser?.userId &&
+          selectedTicket.status === 'Baru')),
   );
 
   return (
@@ -476,21 +479,23 @@ export const HelpdeskSarprasView: React.FC = () => {
             Helpdesk Perbaikan Sarpras
           </h1>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Pelaporan dan pemantauan perbaikan kerusakan gedung, AC, listrik, air/sanitasi, dan rumah dinas
+            Pelaporan kerusakan sarpras oleh Pegawai / Pimpinan Tingkat 1 serta konfirmasi tindak lanjut perbaikan oleh Pelaksana TURT
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setFormOpen(true)}
-          className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-2 self-start rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold whitespace-nowrap text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-0 sm:self-auto"
-        >
-          <Plus className="h-4 w-4 shrink-0 text-pintu-accent" />
-          Lapor Kerusakan
-        </button>
+        {canSubmitHelpdesk && (
+          <button
+            type="button"
+            onClick={() => setFormOpen(true)}
+            className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-2 self-start rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold whitespace-nowrap text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-0 sm:self-auto"
+          >
+            <Plus className="h-4 w-4 shrink-0 text-pintu-accent" />
+            Lapor Kerusakan
+          </button>
+        )}
       </div>
 
       {/* Pelaksana TURT Push Notification Status & Quick Activation */}
-      {isPelaksanaTurt && webPush.supported && (
+      {canConfirmHelpdesk && webPush.supported && (
         <div className="flex flex-col gap-3 rounded-xl border border-[#E5EAF1] bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557] dark:bg-[#0C1E3A]">
           <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
             <BellRing
@@ -962,20 +967,22 @@ export const HelpdeskSarprasView: React.FC = () => {
             ))}
           </select>
 
-          <button
-            type="button"
-            onClick={() => {
-              setOnlyMine((v) => !v);
-              setPage(1);
-            }}
-            className={`min-h-[40px] rounded-lg border px-3 py-2 text-xs font-medium whitespace-nowrap transition sm:min-h-0 ${
-              onlyMine
-                ? 'border-pintu-primary bg-pintu-primary/10 text-pintu-ink dark:border-pintu-accent dark:bg-pintu-accent/15 dark:text-pintu-accent'
-                : 'border-[#E5EAF1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-slate-800'
-            }`}
-          >
-            Laporan Saya
-          </button>
+          {canSubmitHelpdesk && (
+            <button
+              type="button"
+              onClick={() => {
+                setOnlyMine((v) => !v);
+                setPage(1);
+              }}
+              className={`min-h-[40px] rounded-lg border px-3 py-2 text-xs font-medium whitespace-nowrap transition sm:min-h-0 ${
+                onlyMine
+                  ? 'border-pintu-primary bg-pintu-primary/10 text-pintu-ink dark:border-pintu-accent dark:bg-pintu-accent/15 dark:text-pintu-accent'
+                  : 'border-[#E5EAF1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-slate-800'
+              }`}
+            >
+              Laporan Saya
+            </button>
+          )}
 
           {hasActiveFilter && (
             <button
@@ -998,17 +1005,21 @@ export const HelpdeskSarprasView: React.FC = () => {
                 Belum ada laporan perbaikan sarpras
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Laporkan kerusakan gedung, AC, kelistrikan, air, atau rumah dinas agar segera ditindaklanjuti Bagian Umum.
+                {canSubmitHelpdesk
+                  ? 'Laporkan kerusakan gedung, AC, kelistrikan, air, atau rumah dinas agar segera ditindaklanjuti Pelaksana TURT.'
+                  : 'Menunggu pengajuan laporan kerusakan sarpras dari Pegawai untuk ditindaklanjuti.'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setFormOpen(true)}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-0"
-            >
-              <Plus className="h-3.5 w-3.5 text-pintu-accent" />
-              Buat Laporan Pertama
-            </button>
+            {canSubmitHelpdesk && (
+              <button
+                type="button"
+                onClick={() => setFormOpen(true)}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-0"
+              >
+                <Plus className="h-3.5 w-3.5 text-pintu-accent" />
+                Buat Laporan Pertama
+              </button>
+            )}
           </div>
         ) : filteredTickets.length === 0 ? (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-[#E5EAF1] bg-[#F8FAFC] px-4 py-8 text-center dark:border-[#1E3557] dark:bg-[#091830]">
@@ -1086,7 +1097,7 @@ export const HelpdeskSarprasView: React.FC = () => {
                           className="inline-flex items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#102648]"
                         >
                           <Eye className="h-3.5 w-3.5" />
-                          {isManager ? 'Tindak Lanjuti' : 'Detail'}
+                          {canConfirmHelpdesk ? 'Tindak Lanjuti' : 'Detail'}
                         </button>
                       </td>
                     </tr>
@@ -1124,7 +1135,7 @@ export const HelpdeskSarprasView: React.FC = () => {
                       className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1 text-xs font-semibold text-slate-700 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200"
                     >
                       <Eye className="h-3.5 w-3.5" />
-                      {isManager ? 'Proses' : 'Detail'}
+                      {canConfirmHelpdesk ? 'Proses' : 'Detail'}
                     </button>
                   </div>
                 </div>
@@ -1451,14 +1462,14 @@ export const HelpdeskSarprasView: React.FC = () => {
               </div>
             )}
 
-            {/* Form Tindak Lanjut untuk Admin & Pelaksana TURT */}
-            {isManager && (
+            {/* Form Tindak Lanjut khusus Pelaksana TURT */}
+            {canConfirmHelpdesk && (
               <form
                 onSubmit={handleSaveStatusUpdate}
                 className="space-y-3 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-4 dark:border-[#1E3557] dark:bg-[#091830]"
               >
                 <p className="font-semibold text-slate-900 dark:text-white">
-                  Perbarui Status &amp; Tindak Lanjut (Bagian Umum / TURT)
+                  Konfirmasi &amp; Pembaruan Tindak Lanjut (Pelaksana TURT)
                 </p>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>

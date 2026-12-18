@@ -2502,28 +2502,41 @@ function doPost(e) {
         }
         if (payload.kinerjaLinks !== undefined) {
           var rawKinerjaGas = Array.isArray(payload.kinerjaLinks) ? payload.kinerjaLinks : [];
+          var validKinerjaSubGas = ['dokumen-kinerja', 'laporan', 'mtl-dams', 'mtl-dkro', 'prestasi-unit'];
           var validKinerjaKatGas = [
             'Eviden IKU', 'SKP & e-Kinerja', 'Perjanjian Kinerja',
-            'Laporan Kinerja', 'Dialog Kinerja', 'Referensi & Template', 'Lainnya'
+            'Laporan Kinerja', 'Dialog Kinerja', 'MTL DAMS', 'MTL DKRO',
+            'Prestasi Unit', 'Referensi & Template', 'Lainnya'
           ];
           var cleanKinerjaGas = rawKinerjaGas.map(function (item, idx) {
             var knrNama = String((item && item.nama) || '').trim();
             var knrUrl = String((item && item.url) || '').trim();
             if (!knrNama) throw new Error('Nama kartu tautan pada Manajemen Kinerja wajib diisi.');
             if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(knrUrl)) {
-              throw new Error('Tautan SharePoint/URL untuk "' + knrNama + '" harus diawali https:// atau http://.');
+              throw new Error('Tautan SharePoint/OneDrive/URL untuk "' + knrNama + '" harus diawali https:// atau http://.');
             }
             var knrKatRaw = String((item && item.kategori) || 'Eviden IKU').trim();
-            return {
+            var knrKat = validKinerjaKatGas.indexOf(knrKatRaw) !== -1 ? knrKatRaw : 'Eviden IKU';
+            var knrSubRaw = String((item && item.submenu) || 'dokumen-kinerja').trim();
+            var knrSub = validKinerjaSubGas.indexOf(knrSubRaw) !== -1 ? knrSubRaw : 'dokumen-kinerja';
+            var knrBagRaw = String((item && item.bagian) || '').trim();
+            var knrObj = {
               id: String((item && item.id) || ('KNR-' + Date.now() + '-' + idx)).trim(),
               nama: knrNama.slice(0, 90),
               deskripsi: String((item && item.deskripsi) || '').trim().slice(0, 200),
               url: knrUrl,
-              kategori: validKinerjaKatGas.indexOf(knrKatRaw) !== -1 ? knrKatRaw : 'Eviden IKU',
+              submenu: knrSub,
+              kategori: knrKat,
               ikon: String((item && item.ikon) || 'auto').trim(),
               warna: String((item && item.warna) || 'auto').trim(),
               aktif: item ? item.aktif !== false : true
             };
+            if (knrSub === 'dokumen-kinerja') {
+              knrObj.bagian = (knrBagRaw === 'organisasi' || knrBagRaw === 'pegawai')
+                ? knrBagRaw
+                : (knrKat === 'SKP & e-Kinerja' ? 'pegawai' : 'organisasi');
+            }
+            return knrObj;
           });
           var kinerjaJson = JSON.stringify(cleanKinerjaGas);
           if ('kinerjaLinksJson' in existingCfgValMap) {

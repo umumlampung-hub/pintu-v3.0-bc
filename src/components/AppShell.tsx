@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
+  Award,
   BarChart3,
   Bell,
   BellRing,
@@ -12,13 +13,17 @@ import {
   Car,
   ChevronDown,
   ChevronRight,
+  ClipboardCheck,
   Clock,
   Crown,
   FileSpreadsheet,
+  FileText,
+  FolderOpen,
   Home,
   Layers,
   LayoutDashboard,
   LayoutGrid,
+  ListChecks,
   LogIn,
   Menu,
   Moon,
@@ -94,6 +99,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     layananUmum: false,
     kehadiran: false,
+    kinerja: false,
     belanja: false,
     pengaturan: false,
   });
@@ -105,6 +111,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     const t = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    if (activeMenu === 'manajemen-kinerja' || activeMenu.startsWith('kinerja-')) {
+      setOpenGroups((prev) => (prev.kinerja ? prev : { ...prev, kinerja: true }));
+    }
+  }, [activeMenu]);
 
   const { dateText, timeText } = formatClockWib(now);
   const effectiveRoles = getEffectiveRoles(currentUser);
@@ -163,7 +175,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         openHelpdesk: 0,
         todayAbsences: 0,
         todayPlh: 0,
-        kinerjaCount: 0,
+        kinerjaDokumenCount: 0,
+        kinerjaLaporanCount: 0,
+        kinerjaMtlDamsCount: 0,
+        kinerjaMtlDkroCount: 0,
+        kinerjaPrestasiCount: 0,
         realisasiCount: 0,
       };
     }
@@ -171,6 +187,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     const nowWindow = getQuickAvailabilityWindow('now');
     const physicalRooms = getRoomAvailability(snapshot, nowWindow).filter((r) => r.status !== 'Virtual');
     const vehicles = getVehicleAvailability(snapshot, nowWindow);
+    const activeKinerjaLinks = (snapshot.config.kinerjaLinks || []).filter((k) => k && k.aktif !== false);
+    const countSub = (sub: string) =>
+      activeKinerjaLinks.filter((k) => (k.submenu || 'dokumen-kinerja') === sub).length;
     return {
       freeRooms: physicalRooms.filter((r) => r.status === 'Tersedia').length,
       totalRooms: physicalRooms.length,
@@ -186,7 +205,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       ).length,
       todayAbsences: snapshot.ketidakhadiran.filter((k) => k.tanggalMulai <= today && k.tanggalSelesai >= today).length,
       todayPlh: snapshot.penunjukanPlh.filter((p) => p.tanggalMulai <= today && p.tanggalSelesai >= today).length,
-      kinerjaCount: (snapshot.config.kinerjaLinks || []).filter((k) => k && k.aktif !== false).length,
+      kinerjaDokumenCount: countSub('dokumen-kinerja'),
+      kinerjaLaporanCount: countSub('laporan'),
+      kinerjaMtlDamsCount: countSub('mtl-dams'),
+      kinerjaMtlDkroCount: countSub('mtl-dkro'),
+      kinerjaPrestasiCount: countSub('prestasi-unit'),
       realisasiCount: snapshot.realisasiBelanja.length,
     };
   }, [isSekelik, snapshot]);
@@ -398,20 +421,106 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
         )}
 
-        {canAccessMenu(currentUser, 'manajemen-kinerja') && (
+        {(canAccessMenu(currentUser, 'kinerja-dokumen') ||
+          canAccessMenu(currentUser, 'kinerja-laporan') ||
+          canAccessMenu(currentUser, 'kinerja-mtl-dams') ||
+          canAccessMenu(currentUser, 'kinerja-mtl-dkro') ||
+          canAccessMenu(currentUser, 'kinerja-prestasi') ||
+          canAccessMenu(currentUser, 'manajemen-kinerja')) && (
           <div className="pt-1">
             <button
               type="button"
-              onClick={() => navClick('manajemen-kinerja')}
-              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 transition-colors whitespace-nowrap ${
-                activeMenu === 'manajemen-kinerja'
-                  ? 'bg-pintu-secondary text-pintu-accent'
-                  : 'text-pintu-on-primary-muted hover:bg-pintu-on-primary-surface hover:text-pintu-on-primary'
-              }`}
+              onClick={() => {
+                if (!sidebarOpen && !isMobile) {
+                  setSidebarOpen(true);
+                  setOpenGroups((prev) => ({ ...prev, kinerja: true }));
+                } else {
+                  toggleGroup('kinerja');
+                }
+              }}
+              className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-pintu-on-primary-muted hover:bg-pintu-on-primary-surface hover:text-pintu-on-primary whitespace-nowrap"
             >
-              <Target className="h-4 w-4 shrink-0" />
-              {(sidebarOpen || isMobile) && <span className="truncate">Manajemen Kinerja</span>}
+              <span className="flex items-center gap-3 truncate">
+                <Target className="h-4 w-4 shrink-0" />
+                {(sidebarOpen || isMobile) && <span className="truncate">Manajemen Kinerja</span>}
+              </span>
+              {(sidebarOpen || isMobile) &&
+                (openGroups.kinerja ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />)}
             </button>
+            {(sidebarOpen || isMobile) && openGroups.kinerja && (
+              <div className="mt-1 space-y-1 pl-6">
+                {canAccessMenu(currentUser, 'kinerja-dokumen') && (
+                  <button
+                    type="button"
+                    onClick={() => navClick('kinerja-dokumen')}
+                    className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition ${
+                      activeMenu === 'kinerja-dokumen' || activeMenu === 'manajemen-kinerja'
+                        ? 'bg-pintu-secondary text-pintu-accent'
+                        : 'text-pintu-on-primary-muted hover:bg-pintu-on-primary-surface hover:text-pintu-on-primary'
+                    }`}
+                  >
+                    <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Dokumen Kinerja</span>
+                  </button>
+                )}
+                {canAccessMenu(currentUser, 'kinerja-laporan') && (
+                  <button
+                    type="button"
+                    onClick={() => navClick('kinerja-laporan')}
+                    className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition ${
+                      activeMenu === 'kinerja-laporan'
+                        ? 'bg-pintu-secondary text-pintu-accent'
+                        : 'text-pintu-on-primary-muted hover:bg-pintu-on-primary-surface hover:text-pintu-on-primary'
+                    }`}
+                  >
+                    <FileText className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Laporan</span>
+                  </button>
+                )}
+                {canAccessMenu(currentUser, 'kinerja-mtl-dams') && (
+                  <button
+                    type="button"
+                    onClick={() => navClick('kinerja-mtl-dams')}
+                    className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition ${
+                      activeMenu === 'kinerja-mtl-dams'
+                        ? 'bg-pintu-secondary text-pintu-accent'
+                        : 'text-pintu-on-primary-muted hover:bg-pintu-on-primary-surface hover:text-pintu-on-primary'
+                    }`}
+                  >
+                    <ListChecks className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Monitoring MTL DAMS</span>
+                  </button>
+                )}
+                {canAccessMenu(currentUser, 'kinerja-mtl-dkro') && (
+                  <button
+                    type="button"
+                    onClick={() => navClick('kinerja-mtl-dkro')}
+                    className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition ${
+                      activeMenu === 'kinerja-mtl-dkro'
+                        ? 'bg-pintu-secondary text-pintu-accent'
+                        : 'text-pintu-on-primary-muted hover:bg-pintu-on-primary-surface hover:text-pintu-on-primary'
+                    }`}
+                  >
+                    <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Monitoring MTL DKRO</span>
+                  </button>
+                )}
+                {canAccessMenu(currentUser, 'kinerja-prestasi') && (
+                  <button
+                    type="button"
+                    onClick={() => navClick('kinerja-prestasi')}
+                    className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition ${
+                      activeMenu === 'kinerja-prestasi'
+                        ? 'bg-pintu-secondary text-pintu-accent'
+                        : 'text-pintu-on-primary-muted hover:bg-pintu-on-primary-surface hover:text-pintu-on-primary'
+                    }`}
+                  >
+                    <Award className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Prestasi Unit</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -938,11 +1047,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     canAccessMenu(currentUser, 'kehadiran-lembur') ||
                     canAccessMenu(currentUser, 'kehadiran-cuti') ||
                     canAccessMenu(currentUser, 'kehadiran-plh') ||
-                    canAccessMenu(currentUser, 'kehadiran-pegawai') ||
-                    canAccessMenu(currentUser, 'manajemen-kinerja')) && (
+                    canAccessMenu(currentUser, 'kehadiran-pegawai')) && (
                     <div className="space-y-2">
                       <p className="text-[11px] font-bold tracking-wide text-slate-600 uppercase dark:text-slate-400">
-                        Layanan Umum, Kehadiran &amp; Kinerja
+                        Layanan Umum &amp; Kehadiran
                       </p>
                       <div className="grid grid-cols-2 gap-2">
                         {[
@@ -984,17 +1092,91 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                             icon: UserCheck,
                           },
                           { id: 'kehadiran-pegawai' as MenuId, label: 'Data Pegawai', icon: FileSpreadsheet },
-                          {
-                            id: 'manajemen-kinerja' as MenuId,
-                            label: 'Manajemen Kinerja',
-                            meta: layananSummary.kinerjaCount > 0 ? `${layananSummary.kinerjaCount} tautan` : undefined,
-                            icon: Target,
-                          },
                         ]
                           .filter((item) => canAccessMenu(currentUser, item.id))
                           .map((item) => {
                             const Icon = item.icon;
                             const active = activeMenu === item.id;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => navClick(item.id)}
+                                className={`flex min-h-[52px] items-center gap-2.5 rounded-2xl border px-3.5 py-2 text-left transition ${
+                                  active
+                                    ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
+                                    : 'border-[#E5EAF1] bg-[#F3F5F9] text-slate-800 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-100'
+                                }`}
+                              >
+                                <Icon className="h-4 w-4 shrink-0" />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-xs font-semibold">{item.label}</p>
+                                  {item.meta && (
+                                    <p
+                                      className={`font-mono-tabular truncate text-[10px] ${
+                                        active ? 'opacity-85' : 'text-slate-500 dark:text-slate-400'
+                                      }`}
+                                    >
+                                      {item.meta}
+                                    </p>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Manajemen Kinerja */}
+                  {(canAccessMenu(currentUser, 'kinerja-dokumen') ||
+                    canAccessMenu(currentUser, 'kinerja-laporan') ||
+                    canAccessMenu(currentUser, 'kinerja-mtl-dams') ||
+                    canAccessMenu(currentUser, 'kinerja-mtl-dkro') ||
+                    canAccessMenu(currentUser, 'kinerja-prestasi')) && (
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-bold tracking-wide text-slate-600 uppercase dark:text-slate-400">
+                        Manajemen Kinerja
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        {[
+                          {
+                            id: 'kinerja-dokumen' as MenuId,
+                            label: 'Dokumen Kinerja',
+                            meta: layananSummary.kinerjaDokumenCount > 0 ? `${layananSummary.kinerjaDokumenCount} tautan` : undefined,
+                            icon: FolderOpen,
+                          },
+                          {
+                            id: 'kinerja-laporan' as MenuId,
+                            label: 'Laporan',
+                            meta: layananSummary.kinerjaLaporanCount > 0 ? `${layananSummary.kinerjaLaporanCount} tautan` : undefined,
+                            icon: FileText,
+                          },
+                          {
+                            id: 'kinerja-mtl-dams' as MenuId,
+                            label: 'Monitoring MTL DAMS',
+                            meta: layananSummary.kinerjaMtlDamsCount > 0 ? `${layananSummary.kinerjaMtlDamsCount} tautan` : undefined,
+                            icon: ListChecks,
+                          },
+                          {
+                            id: 'kinerja-mtl-dkro' as MenuId,
+                            label: 'Monitoring MTL DKRO',
+                            meta: layananSummary.kinerjaMtlDkroCount > 0 ? `${layananSummary.kinerjaMtlDkroCount} tautan` : undefined,
+                            icon: ClipboardCheck,
+                          },
+                          {
+                            id: 'kinerja-prestasi' as MenuId,
+                            label: 'Prestasi Unit',
+                            meta: layananSummary.kinerjaPrestasiCount > 0 ? `${layananSummary.kinerjaPrestasiCount} tautan` : undefined,
+                            icon: Award,
+                          },
+                        ]
+                          .filter((item) => canAccessMenu(currentUser, item.id))
+                          .map((item) => {
+                            const Icon = item.icon;
+                            const active =
+                              activeMenu === item.id ||
+                              (item.id === 'kinerja-dokumen' && activeMenu === 'manajemen-kinerja');
                             return (
                               <button
                                 key={item.id}

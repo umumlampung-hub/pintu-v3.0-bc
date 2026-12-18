@@ -136,7 +136,16 @@ const PintuWorkspace: React.FC = () => {
       case 'kehadiran-pegawai':
         return <KehadiranView mode="pegawai" />;
       case 'manajemen-kinerja':
-        return <ManajemenKinerjaView />;
+      case 'kinerja-dokumen':
+        return <ManajemenKinerjaView mode="dokumen-kinerja" />;
+      case 'kinerja-laporan':
+        return <ManajemenKinerjaView mode="laporan" />;
+      case 'kinerja-mtl-dams':
+        return <ManajemenKinerjaView mode="mtl-dams" />;
+      case 'kinerja-mtl-dkro':
+        return <ManajemenKinerjaView mode="mtl-dkro" />;
+      case 'kinerja-prestasi':
+        return <ManajemenKinerjaView mode="prestasi-unit" />;
       case 'belanja-ringkasan':
         return <BelanjaView mode="ringkasan" />;
       case 'belanja-rencana':

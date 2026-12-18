@@ -43,6 +43,11 @@ export type MenuId =
   | 'kehadiran-lembur'
   | 'kehadiran-pegawai'
   | 'manajemen-kinerja'
+  | 'kinerja-dokumen'
+  | 'kinerja-laporan'
+  | 'kinerja-mtl-dams'
+  | 'kinerja-mtl-dkro'
+  | 'kinerja-prestasi'
   | 'belanja-ringkasan'
   | 'belanja-rencana'
   | 'belanja-revisi'
@@ -635,12 +640,24 @@ export interface PortalAppLink {
   aktif: boolean;
 }
 
+export type KinerjaSubmenuKey =
+  | 'dokumen-kinerja'
+  | 'laporan'
+  | 'mtl-dams'
+  | 'mtl-dkro'
+  | 'prestasi-unit';
+
+export type KinerjaDokumenBagian = 'organisasi' | 'pegawai';
+
 export type KinerjaLinkKategori =
   | 'Eviden IKU'
   | 'SKP & e-Kinerja'
   | 'Perjanjian Kinerja'
   | 'Laporan Kinerja'
   | 'Dialog Kinerja'
+  | 'MTL DAMS'
+  | 'MTL DKRO'
+  | 'Prestasi Unit'
   | 'Referensi & Template'
   | 'Lainnya';
 
@@ -649,6 +666,8 @@ export interface KinerjaSharepointLink {
   nama: string;
   deskripsi: string;
   url: string;
+  submenu?: KinerjaSubmenuKey;
+  bagian?: KinerjaDokumenBagian;
   kategori: KinerjaLinkKategori;
   ikon?: PortalAppIconKey;
   warna?: PortalAppColorKey;

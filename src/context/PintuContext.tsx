@@ -4,8 +4,10 @@ import { callPintuApi } from '../services/pintuApi';
 import type {
   AgendaItem,
   HelpdeskSarprasTicket,
+  KinerjaDokumenBagian,
   KinerjaLinkKategori,
   KinerjaSharepointLink,
+  KinerjaSubmenuKey,
   MenuId,
   PengaturanSubmenuId,
   PengumumanItem,
@@ -302,12 +304,23 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     return result;
   };
 
+  const validKinerjaSubmenus: KinerjaSubmenuKey[] = [
+    'dokumen-kinerja',
+    'laporan',
+    'mtl-dams',
+    'mtl-dkro',
+    'prestasi-unit',
+  ];
+
   const validKinerjaCategories: KinerjaLinkKategori[] = [
     'Eviden IKU',
     'SKP & e-Kinerja',
     'Perjanjian Kinerja',
     'Laporan Kinerja',
     'Dialog Kinerja',
+    'MTL DAMS',
+    'MTL DKRO',
+    'Prestasi Unit',
     'Referensi & Template',
     'Lainnya',
   ];
@@ -355,6 +368,20 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
       }
       if (!safeUrl) continue;
       const katRaw = String(item.kategori || '').trim() as KinerjaLinkKategori;
+      const resolvedKategori = validKinerjaCategories.includes(katRaw) ? katRaw : 'Eviden IKU';
+      const subRaw = String(item.submenu || '').trim() as KinerjaSubmenuKey;
+      const resolvedSubmenu: KinerjaSubmenuKey = validKinerjaSubmenus.includes(subRaw)
+        ? subRaw
+        : 'dokumen-kinerja';
+      const bagRaw = String(item.bagian || '').trim() as KinerjaDokumenBagian;
+      const resolvedBagian: KinerjaDokumenBagian | undefined =
+        resolvedSubmenu === 'dokumen-kinerja'
+          ? bagRaw === 'organisasi' || bagRaw === 'pegawai'
+            ? bagRaw
+            : resolvedKategori === 'SKP & e-Kinerja'
+              ? 'pegawai'
+              : 'organisasi'
+          : undefined;
       const iconRaw = String(item.ikon || 'auto').trim() as PortalAppIconKey;
       const colorRaw = String(item.warna || 'auto').trim() as PortalAppColorKey;
       result.push({
@@ -362,7 +389,9 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
         nama,
         deskripsi: String(item.deskripsi || '').trim(),
         url: safeUrl,
-        kategori: validKinerjaCategories.includes(katRaw) ? katRaw : 'Eviden IKU',
+        submenu: resolvedSubmenu,
+        ...(resolvedBagian ? { bagian: resolvedBagian } : {}),
+        kategori: resolvedKategori,
         ikon: validIcons.includes(iconRaw) ? iconRaw : 'auto',
         warna: validColors.includes(colorRaw) ? colorRaw : 'auto',
         aktif: item.aktif !== false,

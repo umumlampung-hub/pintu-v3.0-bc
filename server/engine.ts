@@ -17,8 +17,10 @@ import type {
   HelpdeskSarprasTicket,
   HelpdeskStatus,
   HunianRumdin,
+  KinerjaDokumenBagian,
   KinerjaLinkKategori,
   KinerjaSharepointLink,
+  KinerjaSubmenuKey,
   MenuId,
   PaguBelanjaItem,
   PaguDokumenRecord,
@@ -4738,12 +4740,22 @@ export class PintuEngine {
           });
         }
         if (cfgUpdates.kinerjaLinks !== undefined) {
+          const validKinerjaSubmenus: KinerjaSubmenuKey[] = [
+            'dokumen-kinerja',
+            'laporan',
+            'mtl-dams',
+            'mtl-dkro',
+            'prestasi-unit',
+          ];
           const validKinerjaCategories: KinerjaLinkKategori[] = [
             'Eviden IKU',
             'SKP & e-Kinerja',
             'Perjanjian Kinerja',
             'Laporan Kinerja',
             'Dialog Kinerja',
+            'MTL DAMS',
+            'MTL DKRO',
+            'Prestasi Unit',
             'Referensi & Template',
             'Lainnya',
           ];
@@ -4764,15 +4776,31 @@ export class PintuEngine {
               validUrl = '';
             }
             if (!validUrl) {
-              throw new Error(`Tautan SharePoint/URL untuk "${nama}" harus diawali https:// atau http://.`);
+              throw new Error(`Tautan SharePoint/OneDrive/URL untuk "${nama}" harus diawali https:// atau http://.`);
             }
             const rawKat = String(item?.kategori || '').trim() as KinerjaLinkKategori;
+            const resolvedKat: KinerjaLinkKategori = validKinerjaCategories.includes(rawKat) ? rawKat : 'Eviden IKU';
+            const rawSub = String(item?.submenu || '').trim() as KinerjaSubmenuKey;
+            const resolvedSub: KinerjaSubmenuKey = validKinerjaSubmenus.includes(rawSub)
+              ? rawSub
+              : 'dokumen-kinerja';
+            const rawBag = String(item?.bagian || '').trim() as KinerjaDokumenBagian;
+            const resolvedBag: KinerjaDokumenBagian | undefined =
+              resolvedSub === 'dokumen-kinerja'
+                ? rawBag === 'organisasi' || rawBag === 'pegawai'
+                  ? rawBag
+                  : resolvedKat === 'SKP & e-Kinerja'
+                    ? 'pegawai'
+                    : 'organisasi'
+                : undefined;
             return {
               id: String(item?.id || `KNR-${Date.now()}-${idx}`).trim(),
               nama: nama.slice(0, 90),
               deskripsi: String(item?.deskripsi || '').trim().slice(0, 200),
               url: validUrl,
-              kategori: validKinerjaCategories.includes(rawKat) ? rawKat : 'Eviden IKU',
+              submenu: resolvedSub,
+              ...(resolvedBag ? { bagian: resolvedBag } : {}),
+              kategori: resolvedKat,
               ikon: item?.ikon || 'auto',
               warna: item?.warna || 'auto',
               aktif: item?.aktif !== false,

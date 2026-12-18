@@ -175,7 +175,12 @@ export function resolvePortalAppTheme(
     case 'Laporan Kinerja':
       return PORTAL_APP_THEME_MAP.indigo;
     case 'Dialog Kinerja':
+    case 'MTL DAMS':
       return PORTAL_APP_THEME_MAP.teal;
+    case 'MTL DKRO':
+      return PORTAL_APP_THEME_MAP.blue;
+    case 'Prestasi Unit':
+      return PORTAL_APP_THEME_MAP.rose;
     case 'Referensi & Template':
       return PORTAL_APP_THEME_MAP.slate;
     default:
@@ -201,9 +206,13 @@ export function resolvePortalAppIcon(
     case 'SKP & e-Kinerja':
       return Users;
     case 'Eviden IKU':
+    case 'MTL DAMS':
+    case 'MTL DKRO':
       return BarChart3;
     case 'Laporan Kinerja':
       return Briefcase;
+    case 'Prestasi Unit':
+      return ShieldCheck;
     case 'Dialog Kinerja':
       return Layers;
     case 'Referensi & Template':

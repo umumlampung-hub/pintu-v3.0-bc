@@ -527,7 +527,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     setViewingReport(item);
   };
 
-  // Ringkasan insight lintas seluruh submenu Manajemen Kinerja
+  // Ringkasan jumlah aktif per submenu dan keterisian subkategori pegawai
   const insights = useMemo(() => {
     const counts: Record<KinerjaSubmenuKey, number> = {
       'dokumen-kinerja': 0,
@@ -536,48 +536,20 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
       'mtl-dkro': 0,
       'prestasi-unit': 0,
     };
-    let docOrg = 0;
-    let docPegawai = 0;
     const filledPegawaiSubkats = new Set<KinerjaPegawaiSubkategori>();
-    let latestReportPeriode = '';
-    let oneDriveCount = 0;
-    let gDriveCount = 0;
 
     for (const item of allLinks) {
       if (!item || item.aktif === false) continue;
       const sub = resolveLinkSubmenu(item);
       counts[sub] += 1;
-      if (sub === 'dokumen-kinerja') {
-        if (resolveLinkBagian(item) === 'pegawai') {
-          docPegawai += 1;
-          filledPegawaiSubkats.add(resolveLinkPegawaiSubkategori(item));
-        } else {
-          docOrg += 1;
-        }
-      } else if (sub === 'laporan' && !latestReportPeriode && item.periode) {
-        latestReportPeriode = item.periode;
+      if (sub === 'dokumen-kinerja' && resolveLinkBagian(item) === 'pegawai') {
+        filledPegawaiSubkats.add(resolveLinkPegawaiSubkategori(item));
       }
-      const prov = getStorageProviderInfo(item.url).provider;
-      if (prov === 'OneDrive' || prov === 'SharePoint') oneDriveCount += 1;
-      if (prov === 'Google Drive') gDriveCount += 1;
     }
-
-    const totalActive =
-      counts['dokumen-kinerja'] +
-      counts.laporan +
-      counts['mtl-dams'] +
-      counts['mtl-dkro'] +
-      counts['prestasi-unit'];
 
     return {
       counts,
-      totalActive,
-      docOrg,
-      docPegawai,
       filledPegawaiSubkatCount: filledPegawaiSubkats.size,
-      latestReportPeriode,
-      oneDriveCount,
-      gDriveCount,
     };
   }, [allLinks]);
 
@@ -1596,122 +1568,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
         )}
       </div>
 
-      {/* Insight Overview Strip (4 Kartu Ringkas & Interaktif untuk PWA) */}
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
-        <button
-          type="button"
-          onClick={() => handleSwitchSubmenu(SUBMENU_CONFIGS[0])}
-          className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition active:scale-[0.99] ${
-            mode === 'dokumen-kinerja'
-              ? 'border-pintu-primary/50 bg-[#F4F8FC] dark:border-pintu-accent/60 dark:bg-[#13294B]'
-              : 'border-[#E5EAF1] bg-white hover:border-slate-300 dark:border-[#243B61] dark:bg-[#0F1F38] dark:hover:border-[#36568A]'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-              Dokumen Kinerja
-            </span>
-            <FolderOpen className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
-          </div>
-          <div className="mt-2">
-            <p className="font-mono-tabular text-xl font-bold text-slate-900 dark:text-white">
-              {insights.counts['dokumen-kinerja']}
-              <span className="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">tautan</span>
-            </p>
-            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-              {insights.docOrg} Org · {insights.docPegawai} Pegawai ({insights.filledPegawaiSubkatCount}/6 kat.)
-            </p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleSwitchSubmenu(SUBMENU_CONFIGS[1])}
-          className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition active:scale-[0.99] ${
-            mode === 'laporan'
-              ? 'border-pintu-primary/50 bg-[#F4F8FC] dark:border-pintu-accent/60 dark:bg-[#13294B]'
-              : 'border-[#E5EAF1] bg-white hover:border-slate-300 dark:border-[#243B61] dark:bg-[#0F1F38] dark:hover:border-[#36568A]'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-              Laporan PDF
-            </span>
-            <FileText className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-          </div>
-          <div className="mt-2">
-            <p className="font-mono-tabular text-xl font-bold text-slate-900 dark:text-white">
-              {insights.counts.laporan}
-              <span className="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">dokumen</span>
-            </p>
-            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-              {insights.latestReportPeriode
-                ? `Terbaru: ${insights.latestReportPeriode}`
-                : 'Baca langsung & unduh PDF'}
-            </p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() =>
-            handleSwitchSubmenu(
-              mode === 'mtl-dams' ? SUBMENU_CONFIGS[3] : SUBMENU_CONFIGS[2],
-            )
-          }
-          className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition active:scale-[0.99] ${
-            mode === 'mtl-dams' || mode === 'mtl-dkro'
-              ? 'border-pintu-primary/50 bg-[#F4F8FC] dark:border-pintu-accent/60 dark:bg-[#13294B]'
-              : 'border-[#E5EAF1] bg-white hover:border-slate-300 dark:border-[#243B61] dark:bg-[#0F1F38] dark:hover:border-[#36568A]'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-              Monitoring MTL
-            </span>
-            <ListChecks className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
-          </div>
-          <div className="mt-2">
-            <p className="font-mono-tabular text-xl font-bold text-slate-900 dark:text-white">
-              {insights.counts['mtl-dams'] + insights.counts['mtl-dkro']}
-              <span className="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">panel</span>
-            </p>
-            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-              {insights.counts['mtl-dams']} DAMS · {insights.counts['mtl-dkro']} DKRO
-            </p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleSwitchSubmenu(SUBMENU_CONFIGS[4])}
-          className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition active:scale-[0.99] ${
-            mode === 'prestasi-unit'
-              ? 'border-pintu-primary/50 bg-[#F4F8FC] dark:border-pintu-accent/60 dark:bg-[#13294B]'
-              : 'border-[#E5EAF1] bg-white hover:border-slate-300 dark:border-[#243B61] dark:bg-[#0F1F38] dark:hover:border-[#36568A]'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-              Prestasi &amp; Cloud
-            </span>
-            <Award className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          </div>
-          <div className="mt-2">
-            <p className="font-mono-tabular text-xl font-bold text-slate-900 dark:text-white">
-              {insights.counts['prestasi-unit']}
-              <span className="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">arsip</span>
-            </p>
-            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-              {insights.totalActive === 0
-                ? 'Belum ada repositori aktif'
-                : `${insights.oneDriveCount} OneDrive · ${insights.gDriveCount} GDrive`}
-            </p>
-          </div>
-        </button>
-      </div>
-
-      {/* Submenu Switcher Rail (Single-row horizontal snap scroll di PWA, wrap di layar besar) */}
+      {/* Navigasi Submenu Tunggal (Carousel horizontal di HP/PWA, sejajar rapi di Web) */}
       <div
         role="tablist"
         aria-label="Submenu Manajemen Kinerja"
@@ -1728,19 +1585,19 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               role="tab"
               aria-selected={isActive}
               onClick={() => handleSwitchSubmenu(sub)}
-              className={`inline-flex min-h-[40px] shrink-0 snap-start items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition whitespace-nowrap ${
+              className={`inline-flex min-h-[44px] shrink-0 snap-start items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition whitespace-nowrap sm:min-h-[40px] ${
                 isActive
                   ? 'bg-pintu-primary text-pintu-on-primary shadow-xs dark:bg-pintu-accent dark:text-pintu-on-accent'
                   : 'text-slate-600 hover:bg-[#F3F5F9] hover:text-slate-900 dark:text-slate-300 dark:hover:bg-[#152A4A] dark:hover:text-white'
               }`}
             >
-              <SubIcon className="h-3.5 w-3.5 shrink-0" />
+              <SubIcon className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
               <span className="sm:hidden">{sub.shortLabel}</span>
               <span className="hidden sm:inline">{sub.label}</span>
               {count > 0 && (
                 <span
                   className={`font-mono-tabular text-[11px] ${
-                    isActive ? 'opacity-85' : 'text-slate-600 dark:text-slate-300'
+                    isActive ? 'opacity-90' : 'text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   ({count})

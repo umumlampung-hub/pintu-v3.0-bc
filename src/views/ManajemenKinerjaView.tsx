@@ -1034,7 +1034,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     }
 
     return (
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 lg:gap-3.5">
         {items.map((item, idx) => {
           const Icon = resolvePortalAppIcon(item.ikon, item.kategori);
           const theme = resolvePortalAppTheme(item.warna, item.kategori);
@@ -1077,9 +1077,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               }}
               className="group relative"
             >
-              {/* Card Tautan 4 Baris Vertikal (Cover -> Judul -> Keterangan -> Penyedia & Aksi Buka) */}
+              {/* Card Tautan Rasio 16:9 (2 Card Per Baris di PWA Mobile, 3-4 di Web) */}
               <div
-                className={`flex h-full flex-col overflow-hidden rounded-2xl border text-left shadow-xs transition duration-150 hover:-translate-y-0.5 active:scale-[0.99] ${
+                className={`flex aspect-[16/9] w-full flex-col overflow-hidden rounded-xl border text-left shadow-xs transition duration-150 hover:-translate-y-0.5 active:scale-[0.98] sm:rounded-2xl ${
                   isDragging
                     ? 'border-pintu-primary opacity-45 dark:border-pintu-accent'
                     : isDragTarget
@@ -1096,9 +1096,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                   title={item.deskripsi ? `${item.nama} — ${item.deskripsi}` : item.nama}
                   className="flex min-h-0 flex-1 flex-col"
                 >
-                  {/* Baris 1: Pita Visual Kategori */}
+                  {/* Pita Visual Kategori */}
                   <div
-                    className={`relative h-[44px] w-full shrink-0 overflow-hidden ${pengumumanStyle.coverBgClass}`}
+                    className={`relative h-7 w-full shrink-0 overflow-hidden sm:h-9 lg:h-10 ${pengumumanStyle.coverBgClass}`}
                   >
                     <img
                       src="/assets/kanwil-lampung.webp"
@@ -1110,45 +1110,43 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                     />
                     <div className={`absolute inset-0 bg-gradient-to-r ${pengumumanStyle.overlayClass}`} />
                     <div
-                      className={`relative z-10 flex h-full items-center gap-2 px-3.5 ${
-                        canManage ? 'pr-20' : 'pr-11'
+                      className={`relative z-10 flex h-full items-center gap-1.5 px-2.5 sm:px-3 ${
+                        canManage ? 'pr-14 sm:pr-18' : 'pr-8 sm:pr-10'
                       }`}
                     >
-                      <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] font-bold text-white">
+                      <span className="flex min-w-0 items-center gap-1 text-[10px] font-bold text-white sm:gap-1.5 sm:text-[11px]">
                         {canReorder && (
-                          <GripVertical className="hidden h-3.5 w-3.5 shrink-0 cursor-grab text-white/75 sm:inline-block" />
+                          <GripVertical className="hidden h-3 w-3 shrink-0 cursor-grab text-white/75 lg:inline-block" />
                         )}
-                        <Icon className="h-3.5 w-3.5 shrink-0 text-white/95" />
+                        <Icon className="h-3 w-3 shrink-0 text-white/95 sm:h-3.5 sm:w-3.5" />
                         <span className="truncate">{item.kategori}</span>
                       </span>
                     </div>
                   </div>
 
-                  {/* Baris 2, 3, & 4: Judul -> Deskripsi -> Penyedia & Buka Tautan */}
-                  <div className="flex min-h-0 flex-1 flex-col justify-between gap-3 p-3.5">
-                    <div className="min-w-0 space-y-1.5">
-                      {/* Baris 2: Judul Utama Tautan */}
-                      <h4 className="line-clamp-2 text-[13.5px] font-bold leading-snug text-slate-900 group-hover:underline dark:text-slate-100">
+                  {/* Isi Card Ringkas (Judul, Deskripsi di Desktop, Penyedia & Buka) */}
+                  <div className="flex min-h-0 flex-1 flex-col justify-between px-2.5 py-1.5 sm:px-3 sm:py-2 lg:px-3.5 lg:py-2.5">
+                    <div className="min-w-0 space-y-1">
+                      <h4 className="line-clamp-2 text-[11px] font-bold leading-tight text-slate-900 group-hover:underline sm:text-[12.5px] sm:leading-snug lg:text-[13px] dark:text-slate-100">
                         {item.nama}
                       </h4>
-
-                      {/* Baris 3: Deskripsi / Keterangan Singkat */}
-                      <p className="line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                        {item.deskripsi || `Akses dokumen ${item.kategori} melalui ${storageInfo.provider}.`}
-                      </p>
+                      {item.deskripsi && (
+                        <p className="hidden text-[11px] leading-snug text-slate-600 lg:line-clamp-1 dark:text-slate-300">
+                          {item.deskripsi}
+                        </p>
+                      )}
                     </div>
 
-                    {/* Baris 4: Info Cloud & CTA Buka Tautan */}
-                    <div className="flex items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5 text-[11px] dark:border-white/10">
+                    <div className="flex items-center justify-between gap-1.5 text-[9.5px] sm:text-[10.5px] lg:text-[11px]">
                       <span className="truncate font-medium text-slate-500 dark:text-slate-300">
                         {storageInfo.provider}
                         {isInactive ? ' · Nonaktif' : ''}
                       </span>
                       <span
-                        className={`inline-flex shrink-0 items-center gap-1 font-semibold whitespace-nowrap ${pengumumanStyle.labelClass}`}
+                        className={`inline-flex shrink-0 items-center gap-0.5 font-semibold whitespace-nowrap ${pengumumanStyle.labelClass}`}
                       >
-                        Buka Tautan
-                        <ArrowUpRight className="h-3.5 w-3.5" />
+                        Buka
+                        <ArrowUpRight className="h-3 w-3" />
                       </span>
                     </div>
                   </div>
@@ -1158,16 +1156,16 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               {/* Aksi Pojok Kanan Atas (Favorit & Menu Kelola Terintegrasi) */}
               <div
                 data-kinerja-action-menu
-                className="absolute top-1 right-1.5 z-20 flex items-center gap-0.5"
+                className="absolute top-0 right-1 z-20 flex h-7 items-center sm:top-0.5 sm:right-1.5 sm:h-8 lg:top-1"
               >
                 <button
                   type="button"
                   onClick={(e) => togglePinItem(item.id, e)}
                   aria-label={isPinned ? `Hapus ${item.nama} dari favorit` : `Sematkan ${item.nama} ke favorit`}
                   title={isPinned ? 'Hapus dari favorit' : 'Simpan ke Akses Cepat'}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg text-white/90 transition hover:bg-white/15 hover:text-amber-300 sm:h-8 sm:w-8"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-white/90 transition hover:bg-white/15 hover:text-amber-300 sm:h-8 sm:w-8 sm:rounded-lg"
                 >
-                  <Star className={`h-4 w-4 sm:h-3.5 sm:w-3.5 ${isPinned ? 'fill-amber-400 text-amber-300' : ''}`} />
+                  <Star className={`h-3 w-3 sm:h-3.5 sm:w-3.5 ${isPinned ? 'fill-amber-400 text-amber-300' : ''}`} />
                 </button>
 
                 {canManage && (
@@ -1183,16 +1181,16 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                     aria-haspopup="menu"
                     aria-expanded={isMenuOpen}
                     title="Opsi kelola kartu"
-                    className="flex h-9 w-9 items-center justify-center rounded-lg text-white/90 transition hover:bg-white/15 hover:text-white disabled:opacity-40 sm:h-8 sm:w-8"
+                    className="flex h-7 w-7 items-center justify-center rounded-md text-white/90 transition hover:bg-white/15 hover:text-white disabled:opacity-40 sm:h-8 sm:w-8 sm:rounded-lg"
                   >
-                    <MoreVertical className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                    <MoreVertical className="h-3.5 w-3.5" />
                   </button>
                 )}
 
                 {canManage && isMenuOpen && (
                   <div
                     role="menu"
-                    className="absolute top-10 right-0 z-30 w-48 rounded-xl border border-[#E5EAF1] bg-white p-1.5 shadow-lg dark:border-[#29436E] dark:bg-[#0F1F38]"
+                    className="absolute top-8 right-0 z-30 w-44 rounded-xl border border-[#E5EAF1] bg-white p-1.5 shadow-lg sm:top-9 sm:w-48 dark:border-[#29436E] dark:bg-[#0F1F38]"
                   >
                     <button
                       type="button"

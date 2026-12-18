@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Award,
@@ -51,6 +51,7 @@ import {
   parsePdfReportUrl,
   triggerPdfDownload,
 } from '../utils/pdfSource';
+import { getPengumumanKategoriStyle } from '../utils/pengumuman';
 import {
   PORTAL_APP_COLOR_OPTIONS,
   PORTAL_APP_ICON_OPTIONS,
@@ -376,6 +377,81 @@ function getStorageProviderInfo(rawUrl: string): { provider: string; host: strin
     return { provider: 'Tautan Cloud', host: 'Cloud Drive' };
   }
 }
+
+function resolvePengumumanStyleFromColor(color: Exclude<PortalAppColorKey, 'auto'>) {
+  switch (color) {
+    case 'rose':
+      return getPengumumanKategoriStyle('Urgent');
+    case 'amber':
+      return getPengumumanKategoriStyle('Himbauan');
+    case 'indigo':
+      return getPengumumanKategoriStyle('Agenda Penting');
+    case 'teal':
+      return getPengumumanKategoriStyle('Info Kepegawaian');
+    case 'emerald':
+      return getPengumumanKategoriStyle('Informasi Layanan');
+    case 'slate':
+      return {
+        containerClass:
+          'border-slate-200/90 bg-gradient-to-br from-slate-100/90 via-white to-slate-50/40 dark:border-slate-600/60 dark:from-[#1B2C4A] dark:via-[#142542] dark:to-[#0F1F38]',
+        iconBoxClass:
+          'bg-slate-700 text-white shadow-sm dark:bg-slate-600/50 dark:text-slate-100 dark:ring-1 dark:ring-slate-400/35',
+        labelClass: 'text-slate-700 dark:text-slate-200',
+        dotActiveClass: 'bg-slate-600 dark:bg-slate-400',
+        coverBgClass: 'bg-slate-800',
+        overlayClass: 'from-slate-950/90 via-slate-800/60 to-slate-700/35',
+      };
+    case 'blue':
+    default:
+      return getPengumumanKategoriStyle('Pengumuman Resmi');
+  }
+}
+
+const DokumenKinerjaCarouselRow: React.FC<{
+  itemCount: number;
+  children: React.ReactNode;
+}> = ({ itemCount, children }) => {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollTrack = (direction: -1 | 1) => {
+    const el = trackRef.current;
+    if (!el) return;
+    el.scrollBy({ left: direction * 260, behavior: 'smooth' });
+  };
+
+  return (
+    <div className="space-y-2">
+      {itemCount > 1 && (
+        <div className="hidden items-center justify-end gap-1 sm:flex">
+          <button
+            type="button"
+            onClick={() => scrollTrack(-1)}
+            aria-label="Geser kartu tautan ke kiri"
+            title="Geser ke kiri"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-200 dark:hover:bg-[#1B355C] dark:hover:text-slate-100"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollTrack(1)}
+            aria-label="Geser kartu tautan ke kanan"
+            title="Geser ke kanan"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-200 dark:hover:bg-[#1B355C] dark:hover:text-slate-100"
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+      <div
+        ref={trackRef}
+        className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1 scroll-smooth"
+      >
+        {children}
+      </div>
+    </div>
+  );
+};
 
 export interface ManajemenKinerjaViewProps {
   mode?: KinerjaSubmenuKey;
@@ -925,6 +1001,246 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     setSelectedKategori('Semua');
     setSelectedPegawaiSubkat('Semua');
     setActiveMenu(sub.menuId);
+  };
+
+  const renderPengumumanStyleLinkCarousel = (
+    items: KinerjaSharepointLink[],
+    emptyConfig: {
+      title: string;
+      description: string;
+      buttonLabel: string;
+      bagian?: KinerjaDokumenBagian;
+      presets: PresetTemplate[];
+    },
+  ) => {
+    const groupIds = new Set(items.map((it) => it.id));
+
+    if (items.length === 0) {
+      return (
+        <div className="rounded-xl border border-dashed border-[#D7E0EC] bg-[#F8FAFC] p-5 text-center dark:border-[#243B61] dark:bg-[#0A162B]">
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{emptyConfig.title}</p>
+          <p className="mx-auto mt-1 max-w-lg text-xs leading-relaxed text-slate-500 dark:text-slate-300">
+            {canManage
+              ? emptyConfig.description
+              : 'Daftar tautan OneDrive atau Google Drive pada bagian ini belum ditambahkan oleh Admin atau Pelaksana SDM dan Kinerja.'}
+          </p>
+          {canManage && (
+            <div className="mt-4 flex flex-col items-center gap-3">
+              <button
+                type="button"
+                onClick={() =>
+                  openCreateModal({
+                    submenu: mode,
+                    bagian: emptyConfig.bagian,
+                  })
+                }
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary shadow-xs transition hover:bg-pintu-secondary whitespace-nowrap"
+              >
+                <Plus className="h-4 w-4 text-pintu-accent" />
+                {emptyConfig.buttonLabel}
+              </button>
+              {emptyConfig.presets.length > 0 && (
+                <div className="flex flex-wrap justify-center gap-1.5">
+                  {emptyConfig.presets.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => openCreateModal({ preset })}
+                      className="min-h-[36px] rounded-lg border border-[#E5EAF1] bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:border-pintu-primary hover:text-pintu-ink dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200 dark:hover:border-pintu-accent"
+                    >
+                      + {preset.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <DokumenKinerjaCarouselRow itemCount={items.length}>
+        {items.map((item, idx) => {
+          const Icon = resolvePortalAppIcon(item.ikon, item.kategori);
+          const theme = resolvePortalAppTheme(item.warna, item.kategori);
+          const pengumumanStyle = resolvePengumumanStyleFromColor(theme.resolvedColor);
+          const storageInfo = getStorageProviderInfo(item.url);
+          const isInactive = item.aktif === false;
+          const isPinned = quickPrefs.pinnedIds.includes(item.id);
+          const isDragging = draggingId === item.id;
+          const isDragTarget =
+            dragOverId === item.id && draggingId && draggingId !== item.id && groupIds.has(draggingId);
+
+          return (
+            <div
+              key={item.id}
+              draggable={canReorder}
+              onDragStart={(e) => {
+                if (!canReorder) return;
+                setDraggingId(item.id);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', item.id);
+              }}
+              onDragOver={(e) => {
+                if (!canReorder || !draggingId || !groupIds.has(draggingId)) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (dragOverId !== item.id) setDragOverId(item.id);
+              }}
+              onDragLeave={() => {
+                if (dragOverId === item.id) setDragOverId(null);
+              }}
+              onDrop={(e) => {
+                if (!canReorder) return;
+                e.preventDefault();
+                void handleDropReorder(item.id, groupIds);
+              }}
+              onDragEnd={() => {
+                setDraggingId(null);
+                setDragOverId(null);
+              }}
+              className="flex w-[236px] shrink-0 snap-start flex-col gap-1.5 sm:w-[248px]"
+            >
+              {/* Desain & Ukuran Card Pengumuman/Himbauan (16:9 · w-[236px] sm:w-[248px]) */}
+              <div
+                className={`group relative flex aspect-[16/9] w-full flex-col overflow-hidden rounded-2xl border text-left shadow-xs transition duration-150 hover:-translate-y-0.5 active:scale-[0.98] ${
+                  isDragging
+                    ? 'border-pintu-primary opacity-45 dark:border-pintu-accent'
+                    : isDragTarget
+                      ? 'border-dashed border-pintu-primary bg-[#F4F8FC] dark:border-pintu-accent dark:bg-[#152A4A]'
+                      : pengumumanStyle.containerClass
+                } ${isInactive ? 'opacity-65' : ''}`}
+              >
+                <a
+                  href={item.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  draggable={false}
+                  onClick={() => recordRecentAccess(item.id)}
+                  title={item.deskripsi ? `${item.nama} — ${item.deskripsi}` : item.nama}
+                  className="flex min-h-0 flex-1 flex-col"
+                >
+                  {/* Visual Cover Band (Pengumuman/Himbauan Style) */}
+                  <div
+                    className={`relative h-[46px] w-full shrink-0 overflow-hidden ${pengumumanStyle.coverBgClass}`}
+                  >
+                    <img
+                      src="/assets/kanwil-lampung.webp"
+                      alt={item.nama}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover opacity-55 transition duration-200 group-hover:scale-105"
+                    />
+                    <div className={`absolute inset-0 bg-gradient-to-r ${pengumumanStyle.overlayClass}`} />
+                    <div className="relative z-10 flex h-full items-center justify-between gap-2 px-3 pr-9">
+                      <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-white">
+                        {canReorder && (
+                          <GripVertical className="hidden h-3 w-3 shrink-0 cursor-grab text-white/75 sm:inline-block" />
+                        )}
+                        <Icon className="h-3.5 w-3.5 shrink-0 text-white/95" />
+                        <span className="truncate">{item.kategori}</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Compact Card Body */}
+                  <div className="flex min-h-0 flex-1 flex-col justify-between px-3 py-2">
+                    <h4 className="line-clamp-2 text-[12.5px] font-bold leading-snug text-slate-900 group-hover:underline dark:text-slate-100">
+                      {item.nama}
+                    </h4>
+                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                      <span className="truncate font-medium text-slate-500 dark:text-slate-300">
+                        {storageInfo.provider}
+                        {isInactive ? ' · Nonaktif' : ''}
+                      </span>
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-0.5 font-semibold ${pengumumanStyle.labelClass}`}
+                      >
+                        Buka
+                        <ChevronRight className="h-3 w-3" />
+                      </span>
+                    </div>
+                  </div>
+                </a>
+
+                {/* Tombol Favorit / Semat Akses Cepat */}
+                <button
+                  type="button"
+                  onClick={(e) => togglePinItem(item.id, e)}
+                  aria-label={isPinned ? `Hapus ${item.nama} dari favorit` : `Sematkan ${item.nama} ke favorit`}
+                  title={isPinned ? 'Hapus dari favorit' : 'Simpan ke Akses Cepat'}
+                  className="absolute top-1.5 right-1.5 z-20 flex h-8 w-8 items-center justify-center rounded-lg text-white/85 transition hover:bg-white/15 hover:text-amber-300"
+                >
+                  <Star className={`h-3.5 w-3.5 ${isPinned ? 'fill-amber-400 text-amber-300' : ''}`} />
+                </button>
+              </div>
+
+              {/* Toolbar Kelola Khusus Admin & Pelaksana SDM dan Kinerja */}
+              {canManage && (
+                <div className="flex items-center justify-between gap-1 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] px-1.5 py-1 text-[11px] dark:border-[#243B61] dark:bg-[#0A162B]">
+                  <div className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      disabled={isSaving || idx <= 0}
+                      onClick={() => void handleMoveInGroup(item.id, 'prev', items)}
+                      title="Geser lebih awal"
+                      aria-label={`Geser ${item.nama} ke kiri`}
+                      className="flex h-8 w-8 items-center justify-center rounded-md text-slate-600 transition hover:bg-white disabled:opacity-35 sm:h-7 sm:w-7 dark:text-slate-300 dark:hover:bg-[#152A4A]"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSaving || idx >= items.length - 1}
+                      onClick={() => void handleMoveInGroup(item.id, 'next', items)}
+                      title="Geser lebih akhir"
+                      aria-label={`Geser ${item.nama} ke kanan`}
+                      className="flex h-8 w-8 items-center justify-center rounded-md text-slate-600 transition hover:bg-white disabled:opacity-35 sm:h-7 sm:w-7 dark:text-slate-300 dark:hover:bg-[#152A4A]"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => void handleToggleAktif(item)}
+                      title={isInactive ? 'Aktifkan kartu' : 'Sembunyikan kartu'}
+                      aria-label={isInactive ? `Aktifkan ${item.nama}` : `Sembunyikan ${item.nama}`}
+                      className="flex h-8 w-8 items-center justify-center rounded-md text-slate-600 transition hover:bg-white disabled:opacity-40 sm:h-7 sm:w-7 dark:text-slate-300 dark:hover:bg-[#152A4A]"
+                    >
+                      {isInactive ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => openEditModal(item)}
+                      className="inline-flex h-8 items-center gap-1 rounded-md px-2 font-semibold text-pintu-ink transition hover:bg-white disabled:opacity-40 whitespace-nowrap sm:h-7 dark:text-pintu-accent-dark dark:hover:bg-[#152A4A]"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Ubah
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => setDeleteTarget(item)}
+                      title="Hapus kartu"
+                      aria-label={`Hapus ${item.nama}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-40 sm:h-7 sm:w-7 dark:text-rose-300 dark:hover:bg-rose-950/50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </DokumenKinerjaCarouselRow>
+    );
   };
 
   const renderSmall16x9Grid = (
@@ -1585,12 +1901,12 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               )}
             </div>
 
-            {renderSmall16x9Grid(organisasiLinks, {
+            {renderPengumumanStyleLinkCarousel(organisasiLinks, {
               title: searchText || effectiveSelectedKategori !== 'Semua'
                 ? 'Tidak ada tautan Dokumen Kinerja Organisasi yang cocok'
                 : 'Belum Ada Kartu Tautan Dokumen Kinerja Organisasi',
               description:
-                'Tambahkan kartu 16:9 berisi tautan OneDrive atau Google Drive untuk dokumen kinerja tingkat organisasi.',
+                'Tambahkan kartu tautan berisi link OneDrive atau Google Drive untuk dokumen kinerja tingkat organisasi.',
               buttonLabel: 'Tambah Kartu Organisasi',
               bagian: 'organisasi',
               presets: PRESET_TEMPLATES.filter(
@@ -1804,7 +2120,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                                 )}
                               </div>
                             ) : (
-                              renderSmall16x9Grid(subkatItems, {
+                              renderPengumumanStyleLinkCarousel(subkatItems, {
                                 title: '',
                                 description: '',
                                 buttonLabel: 'Tambah Tautan',

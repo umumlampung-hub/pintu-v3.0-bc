@@ -215,6 +215,16 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
                     : 'kalender',
               ),
           },
+          ...(canAccessMenu(currentUser, 'kinerja-dokumen')
+            ? [
+                {
+                  title: 'Manajemen Kinerja & Laporan',
+                  subtitle: `${(snapshot.config.kinerjaLinks || []).filter((k) => k && k.aktif !== false).length} tautan dokumen kinerja, 6 subkategori pegawai, dan galeri PDF Viewer.`,
+                  ctaLabel: 'Buka Kinerja',
+                  action: () => setActiveMenu('kinerja-dokumen'),
+                },
+              ]
+            : []),
         ];
 
     return baseSlides;
@@ -223,6 +233,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
     todayAgendas.length,
     upcomingAgendas.length,
     activeVehicleLoans.length,
+    snapshot.config.kinerjaLinks,
     currentUser,
     setActiveMenu,
     setAuthModalMode,

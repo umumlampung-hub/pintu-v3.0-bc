@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   Award,
@@ -10,13 +10,13 @@ import {
   ChevronRight,
   ChevronUp,
   ClipboardCheck,
+  Clock,
   Download,
   ExternalLink,
   Eye,
   EyeOff,
   FileText,
   FolderOpen,
-  FolderUp,
   GripVertical,
   ImagePlus,
   Layers,
@@ -26,6 +26,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Star,
   Trash2,
   Upload,
   Users,
@@ -79,8 +80,6 @@ interface SubmenuMeta {
   shortLabel: string;
   title: string;
   subtitle: string;
-  guideTitle: string;
-  guideText: string;
   defaultKategori: KinerjaLinkKategori;
   icon: React.FC<{ className?: string }>;
 }
@@ -90,12 +89,9 @@ const SUBMENU_CONFIGS: SubmenuMeta[] = [
     key: 'dokumen-kinerja',
     menuId: 'kinerja-dokumen',
     label: 'Dokumen Kinerja',
-    shortLabel: 'Dokumen Kinerja',
+    shortLabel: 'Dokumen',
     title: 'Dokumen Kinerja',
-    subtitle: 'Repositori tautan OneDrive dan Google Drive untuk dokumen kinerja organisasi serta dokumen kinerja pegawai.',
-    guideTitle: 'Akses Tautan Dokumen Kinerja Organisasi & Pegawai',
-    guideText:
-      'Pilih kartu 16:9 pada bagian Dokumen Kinerja Organisasi atau Dokumen Kinerja Pegawai untuk langsung membuka folder OneDrive / Google Drive di tab baru.',
+    subtitle: 'Repositori tautan OneDrive & Google Drive untuk dokumen kinerja organisasi dan 6 subkategori pegawai.',
     defaultKategori: 'Eviden IKU',
     icon: FolderOpen,
   },
@@ -103,12 +99,9 @@ const SUBMENU_CONFIGS: SubmenuMeta[] = [
     key: 'laporan',
     menuId: 'kinerja-laporan',
     label: 'Laporan',
-    shortLabel: 'Laporan',
-    title: 'Laporan Kinerja',
-    subtitle: 'Galeri dokumen laporan kinerja berformat PDF yang dapat dilihat langsung di PDF Viewer atau diunduh.',
-    guideTitle: 'Pustaka Laporan Kinerja (Format PDF)',
-    guideText:
-      'Klik cover laporan atau tombol Lihat PDF untuk membaca dokumen langsung di aplikasi melalui PDF Viewer, atau klik Unduh PDF untuk menyimpan dokumen.',
+    shortLabel: 'Laporan PDF',
+    title: 'Laporan Kinerja (PDF)',
+    subtitle: 'Galeri dokumen laporan kinerja dengan Cover Laporan yang dapat dibaca di PDF Viewer atau diunduh.',
     defaultKategori: 'Laporan Kinerja',
     icon: FileText,
   },
@@ -119,9 +112,6 @@ const SUBMENU_CONFIGS: SubmenuMeta[] = [
     shortLabel: 'MTL DAMS',
     title: 'Monitoring MTL DAMS',
     subtitle: 'Pintasan folder kerja OneDrive dan Google Drive untuk pemantauan Matriks Tindak Lanjut (MTL) DAMS.',
-    guideTitle: 'Pemantauan Matriks Tindak Lanjut (MTL) DAMS',
-    guideText:
-      'Gunakan kartu pintasan di bawah ini untuk mengakses lembar kerja pemantauan, progres tindak lanjut, dan bukti dukung DAMS.',
     defaultKategori: 'MTL DAMS',
     icon: ListChecks,
   },
@@ -132,9 +122,6 @@ const SUBMENU_CONFIGS: SubmenuMeta[] = [
     shortLabel: 'MTL DKRO',
     title: 'Monitoring MTL DKRO',
     subtitle: 'Pintasan folder kerja OneDrive dan Google Drive untuk pemantauan Matriks Tindak Lanjut (MTL) DKRO.',
-    guideTitle: 'Pemantauan Matriks Tindak Lanjut (MTL) DKRO',
-    guideText:
-      'Akses direktori pemantauan tindak lanjut hasil Dialog Kinerja dan Risiko Organisasi (DKRO) beserta eviden penyelesaiannya.',
     defaultKategori: 'MTL DKRO',
     icon: ClipboardCheck,
   },
@@ -142,12 +129,9 @@ const SUBMENU_CONFIGS: SubmenuMeta[] = [
     key: 'prestasi-unit',
     menuId: 'kinerja-prestasi',
     label: 'Prestasi Unit',
-    shortLabel: 'Prestasi Unit',
+    shortLabel: 'Prestasi',
     title: 'Prestasi Unit',
     subtitle: 'Dokumentasi tautan piagam penghargaan, capaian kinerja terbaik, serta portofolio prestasi Kanwil DJPb.',
-    guideTitle: 'Etalase Tautan Arsip Prestasi & Penghargaan Unit',
-    guideText:
-      'Buka kartu tautan OneDrive / Google Drive untuk melihat atau mengunggah sertifikat penghargaan, dokumentasi inovasi, dan rekap prestasi unit.',
     defaultKategori: 'Prestasi Unit',
     icon: Award,
   },
@@ -155,61 +139,61 @@ const SUBMENU_CONFIGS: SubmenuMeta[] = [
 
 interface PegawaiSubkategoriMeta {
   key: KinerjaPegawaiSubkategori;
+  shortLabel: string;
   description: string;
   defaultKategori: KinerjaLinkKategori;
   icon: React.FC<{ className?: string }>;
   iconBoxClass: string;
-  borderAccentClass: string;
 }
 
 const PEGAWAI_SUBKATEGORI_CONFIGS: PegawaiSubkategoriMeta[] = [
   {
     key: 'Manual IKU/IKI Utama',
+    shortLabel: 'Manual IKU/IKI',
     description: 'Pedoman definisi operasional, formula, dan target Indikator Kinerja Utama / Individu Utama.',
     defaultKategori: 'Eviden IKU',
     icon: BookOpen,
     iconBoxClass: 'bg-sky-600/10 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300',
-    borderAccentClass: 'border-l-4 border-l-sky-500',
   },
   {
     key: 'Katalog dan Manual IKI Tambahan',
+    shortLabel: 'IKI Tambahan',
     description: 'Katalog dan panduan penyusunan Indikator Kinerja Individu (IKI) tambahan pegawai.',
     defaultKategori: 'Referensi & Template',
     icon: Layers,
     iconBoxClass: 'bg-indigo-600/10 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300',
-    borderAccentClass: 'border-l-4 border-l-indigo-500',
   },
   {
     key: 'SKP',
+    shortLabel: 'SKP',
     description: 'Dokumen perencanaan, kontrak, penilaian, dan eviden Sasaran Kinerja Pegawai (SKP).',
     defaultKategori: 'SKP & e-Kinerja',
     icon: ClipboardCheck,
     iconBoxClass: 'bg-emerald-600/10 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300',
-    borderAccentClass: 'border-l-4 border-l-emerald-500',
   },
   {
     key: 'HEK/DEK',
+    shortLabel: 'HEK/DEK',
     description: 'Arsip Hasil Evaluasi Kinerja (HEK) serta catatan Dialog Evaluasi Kinerja (DEK) pegawai.',
     defaultKategori: 'Dialog Kinerja',
     icon: Users,
     iconBoxClass: 'bg-teal-600/10 text-teal-700 dark:bg-teal-500/20 dark:text-teal-300',
-    borderAccentClass: 'border-l-4 border-l-teal-500',
   },
   {
     key: 'Laporan Capaian Kinerja',
+    shortLabel: 'Lap. Capaian',
     description: 'Tautan folder laporan capaian kinerja pegawai triwulanan, semesteran, dan tahunan.',
     defaultKategori: 'Laporan Kinerja',
     icon: BarChart3,
     iconBoxClass: 'bg-amber-600/10 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300',
-    borderAccentClass: 'border-l-4 border-l-amber-500',
   },
   {
     key: 'Individual Performance Report',
+    shortLabel: 'IPR',
     description: 'Repositori Individual Performance Report (IPR) dan rekap capaian individu pegawai.',
     defaultKategori: 'Prestasi Unit',
     icon: Award,
     iconBoxClass: 'bg-rose-600/10 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300',
-    borderAccentClass: 'border-l-4 border-l-rose-500',
   },
 ];
 
@@ -350,6 +334,11 @@ const PRESET_TEMPLATES: PresetTemplate[] = [
   },
 ];
 
+interface KinerjaQuickPrefs {
+  pinnedIds: string[];
+  recentIds: string[];
+}
+
 function resolveLinkSubmenu(item: KinerjaSharepointLink): KinerjaSubmenuKey {
   return item.submenu || 'dokumen-kinerja';
 }
@@ -398,6 +387,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
   const { snapshot, currentUser, token, performAction, notify, setActiveMenu } = usePintu();
   const canManage = canManageKinerjaLinks(currentUser);
   const allLinks = snapshot.config.kinerjaLinks || [];
+  const quickPrefsKey = `pintu_kinerja_quick_${currentUser?.userId || 'guest'}`;
 
   const activeMeta = useMemo(
     () => SUBMENU_CONFIGS.find((s) => s.key === mode) || SUBMENU_CONFIGS[0],
@@ -406,7 +396,54 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
 
   const [searchText, setSearchText] = useState('');
   const [selectedKategori, setSelectedKategori] = useState<'Semua' | KinerjaLinkKategori>('Semua');
+  const [selectedPegawaiSubkat, setSelectedPegawaiSubkat] = useState<'Semua' | KinerjaPegawaiSubkategori>('Semua');
   const [showInactive, setShowInactive] = useState(false);
+
+  const [quickPrefs, setQuickPrefs] = useState<KinerjaQuickPrefs>({ pinnedIds: [], recentIds: [] });
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(quickPrefsKey);
+      if (!raw) {
+        setQuickPrefs({ pinnedIds: [], recentIds: [] });
+        return;
+      }
+      const parsed = JSON.parse(raw) as Partial<KinerjaQuickPrefs>;
+      setQuickPrefs({
+        pinnedIds: Array.isArray(parsed.pinnedIds) ? parsed.pinnedIds.slice(0, 8) : [],
+        recentIds: Array.isArray(parsed.recentIds) ? parsed.recentIds.slice(0, 6) : [],
+      });
+    } catch {
+      setQuickPrefs({ pinnedIds: [], recentIds: [] });
+    }
+  }, [quickPrefsKey]);
+
+  const persistQuickPrefs = (next: KinerjaQuickPrefs) => {
+    setQuickPrefs(next);
+    try {
+      localStorage.setItem(quickPrefsKey, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+
+  const recordRecentAccess = (id: string) => {
+    if (!id) return;
+    const nextRecent = [id, ...quickPrefs.recentIds.filter((x) => x !== id)].slice(0, 4);
+    persistQuickPrefs({ ...quickPrefs, recentIds: nextRecent });
+  };
+
+  const togglePinItem = (id: string, e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    const exists = quickPrefs.pinnedIds.includes(id);
+    const nextPinned = exists
+      ? quickPrefs.pinnedIds.filter((x) => x !== id)
+      : [id, ...quickPrefs.pinnedIds].slice(0, 6);
+    persistQuickPrefs({ ...quickPrefs, pinnedIds: nextPinned });
+  };
 
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
@@ -432,8 +469,13 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
   const [viewingReport, setViewingReport] = useState<KinerjaSharepointLink | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<KinerjaSharepointLink | null>(null);
 
-  // Hitung jumlah tautan aktif per submenu untuk navigasi tab atas
-  const submenuActiveCounts = useMemo(() => {
+  const openPdfReport = (item: KinerjaSharepointLink) => {
+    recordRecentAccess(item.id);
+    setViewingReport(item);
+  };
+
+  // Ringkasan insight lintas seluruh submenu Manajemen Kinerja
+  const insights = useMemo(() => {
     const counts: Record<KinerjaSubmenuKey, number> = {
       'dokumen-kinerja': 0,
       laporan: 0,
@@ -441,11 +483,49 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
       'mtl-dkro': 0,
       'prestasi-unit': 0,
     };
+    let docOrg = 0;
+    let docPegawai = 0;
+    const filledPegawaiSubkats = new Set<KinerjaPegawaiSubkategori>();
+    let latestReportPeriode = '';
+    let oneDriveCount = 0;
+    let gDriveCount = 0;
+
     for (const item of allLinks) {
       if (!item || item.aktif === false) continue;
-      counts[resolveLinkSubmenu(item)] += 1;
+      const sub = resolveLinkSubmenu(item);
+      counts[sub] += 1;
+      if (sub === 'dokumen-kinerja') {
+        if (resolveLinkBagian(item) === 'pegawai') {
+          docPegawai += 1;
+          filledPegawaiSubkats.add(resolveLinkPegawaiSubkategori(item));
+        } else {
+          docOrg += 1;
+        }
+      } else if (sub === 'laporan' && !latestReportPeriode && item.periode) {
+        latestReportPeriode = item.periode;
+      }
+      const prov = getStorageProviderInfo(item.url).provider;
+      if (prov === 'OneDrive' || prov === 'SharePoint') oneDriveCount += 1;
+      if (prov === 'Google Drive') gDriveCount += 1;
     }
-    return counts;
+
+    const totalActive =
+      counts['dokumen-kinerja'] +
+      counts.laporan +
+      counts['mtl-dams'] +
+      counts['mtl-dkro'] +
+      counts['prestasi-unit'];
+
+    return {
+      counts,
+      totalActive,
+      docOrg,
+      docPegawai,
+      filledPegawaiSubkatCount: filledPegawaiSubkats.size,
+      latestReportPeriode,
+      oneDriveCount,
+      gDriveCount,
+    };
   }, [allLinks]);
 
   const submenuAllLinks = useMemo(
@@ -477,6 +557,14 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
       ? selectedKategori
       : 'Semua';
 
+  const matchesSearchQuery = (item: KinerjaSharepointLink, q: string) =>
+    item.nama.toLowerCase().includes(q) ||
+    item.kategori.toLowerCase().includes(q) ||
+    (item.subkategori || '').toLowerCase().includes(q) ||
+    (item.periode || '').toLowerCase().includes(q) ||
+    item.deskripsi.toLowerCase().includes(q) ||
+    item.url.toLowerCase().includes(q);
+
   const filteredLinks = useMemo(() => {
     const q = searchText.trim().toLowerCase();
     return baseVisibleLinks.filter((item) => {
@@ -484,15 +572,37 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
         return false;
       }
       if (!q) return true;
-      return (
-        item.nama.toLowerCase().includes(q) ||
-        item.kategori.toLowerCase().includes(q) ||
-        (item.subkategori || '').toLowerCase().includes(q) ||
-        item.deskripsi.toLowerCase().includes(q) ||
-        item.url.toLowerCase().includes(q)
-      );
+      return matchesSearchQuery(item, q);
     });
   }, [baseVisibleLinks, effectiveSelectedKategori, searchText]);
+
+  // Pencarian lintas submenu lain agar user PWA tidak perlu berpindah-pindah tab saat mencari
+  const crossSubmenuMatches = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    if (!q) return [];
+    return allLinks
+      .filter((item) => item && item.aktif !== false && resolveLinkSubmenu(item) !== mode)
+      .filter((item) => matchesSearchQuery(item, q))
+      .slice(0, 6);
+  }, [allLinks, mode, searchText]);
+
+  const quickAccessItems = useMemo(() => {
+    const activeMap = new Map<string, KinerjaSharepointLink>();
+    for (const item of allLinks) {
+      if (item && item.aktif !== false) activeMap.set(item.id, item);
+    }
+    const orderedIds = [
+      ...quickPrefs.pinnedIds,
+      ...quickPrefs.recentIds.filter((id) => !quickPrefs.pinnedIds.includes(id)),
+    ];
+    return orderedIds
+      .map((id) => ({
+        item: activeMap.get(id),
+        isPinned: quickPrefs.pinnedIds.includes(id),
+      }))
+      .filter((entry): entry is { item: KinerjaSharepointLink; isPinned: boolean } => Boolean(entry.item))
+      .slice(0, 6);
+  }, [allLinks, quickPrefs]);
 
   const organisasiLinks = useMemo(
     () => filteredLinks.filter((item) => resolveLinkBagian(item) === 'organisasi'),
@@ -813,6 +923,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
   const handleSwitchSubmenu = (sub: SubmenuMeta) => {
     setSearchText('');
     setSelectedKategori('Semua');
+    setSelectedPegawaiSubkat('Semua');
     setActiveMenu(sub.menuId);
   };
 
@@ -847,7 +958,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                     bagian: emptyConfig.bagian,
                   })
                 }
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary shadow-xs transition hover:bg-pintu-secondary whitespace-nowrap"
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary shadow-xs transition hover:bg-pintu-secondary whitespace-nowrap"
               >
                 <Plus className="h-4 w-4 text-pintu-accent" />
                 {emptyConfig.buttonLabel}
@@ -859,7 +970,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       key={preset.label}
                       type="button"
                       onClick={() => openCreateModal({ preset })}
-                      className="min-h-[32px] rounded-lg border border-[#E5EAF1] bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:border-pintu-primary hover:text-pintu-ink dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200 dark:hover:border-pintu-accent"
+                      className="min-h-[36px] rounded-lg border border-[#E5EAF1] bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:border-pintu-primary hover:text-pintu-ink dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200 dark:hover:border-pintu-accent"
                     >
                       + {preset.label}
                     </button>
@@ -873,12 +984,13 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     }
 
     return (
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3">
         {items.map((item, idx) => {
           const Icon = resolvePortalAppIcon(item.ikon, item.kategori);
           const theme = resolvePortalAppTheme(item.warna, item.kategori);
           const storageInfo = getStorageProviderInfo(item.url);
           const isInactive = item.aktif === false;
+          const isPinned = quickPrefs.pinnedIds.includes(item.id);
           const isDragging = draggingId === item.id;
           const isDragTarget =
             dragOverId === item.id && draggingId && draggingId !== item.id && groupIds.has(draggingId);
@@ -911,7 +1023,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                 setDraggingId(null);
                 setDragOverId(null);
               }}
-              className={`group relative flex aspect-video w-full flex-col justify-between overflow-hidden rounded-xl border p-3.5 transition duration-150 motion-safe:hover:-translate-y-0.5 sm:p-4 ${
+              className={`group relative flex min-h-[156px] w-full flex-col justify-between overflow-hidden rounded-xl border p-3.5 transition duration-150 active:scale-[0.99] sm:aspect-video sm:min-h-0 sm:p-4 motion-safe:hover:-translate-y-0.5 ${
                 isDragging
                   ? 'border-pintu-primary opacity-45 dark:border-pintu-accent'
                   : isDragTarget
@@ -924,6 +1036,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 draggable={false}
+                onClick={() => recordRecentAccess(item.id)}
                 title={item.deskripsi ? `${item.nama} — ${item.deskripsi}` : item.nama}
                 className="flex min-h-0 flex-1 flex-col justify-between gap-2"
               >
@@ -938,18 +1051,30 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       </span>
                     )}
                     <div
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-transform duration-150 motion-safe:group-hover:scale-105 sm:h-9 sm:w-9 ${theme.iconBoxClass}`}
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-transform duration-150 motion-safe:group-hover:scale-105 ${theme.iconBoxClass}`}
                     >
-                      <Icon className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
+                      <Icon className="h-4.5 w-4.5" />
                     </div>
                     <p className={`truncate text-[11px] font-semibold ${theme.metaTextClass}`}>
                       {item.kategori} · {storageInfo.provider}
                       {isInactive ? ' · Nonaktif' : ''}
                     </p>
                   </div>
-                  <ExternalLink
-                    className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${theme.externalIconClass}`}
-                  />
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={(e) => togglePinItem(item.id, e)}
+                      aria-label={isPinned ? `Hapus ${item.nama} dari favorit` : `Sematkan ${item.nama} ke favorit`}
+                      title={isPinned ? 'Hapus dari favorit' : 'Simpan ke Akses Cepat'}
+                      className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/70 hover:text-amber-500 sm:h-7 sm:w-7 dark:hover:bg-white/10"
+                    >
+                      <Star className={`h-4 w-4 sm:h-3.5 sm:w-3.5 ${isPinned ? 'fill-amber-400 text-amber-500' : ''}`} />
+                    </button>
+                    <ExternalLink
+                      className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${theme.externalIconClass}`}
+                    />
+                  </div>
                 </div>
 
                 <div className="min-w-0">
@@ -975,9 +1100,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       onClick={() => void handleMoveInGroup(item.id, 'prev', items)}
                       title="Geser lebih awal"
                       aria-label={`Geser ${item.nama} ke kiri`}
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-white/80 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-white/10"
+                      className="flex h-9 w-9 items-center justify-center rounded-md text-slate-600 transition hover:bg-white/80 disabled:opacity-35 sm:h-7 sm:w-7 dark:text-slate-300 dark:hover:bg-white/10"
                     >
-                      <ChevronLeft className="h-3.5 w-3.5" />
+                      <ChevronLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                     </button>
                     <button
                       type="button"
@@ -985,9 +1110,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       onClick={() => void handleMoveInGroup(item.id, 'next', items)}
                       title="Geser lebih akhir"
                       aria-label={`Geser ${item.nama} ke kanan`}
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-white/80 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-white/10"
+                      className="flex h-9 w-9 items-center justify-center rounded-md text-slate-600 transition hover:bg-white/80 disabled:opacity-35 sm:h-7 sm:w-7 dark:text-slate-300 dark:hover:bg-white/10"
                     >
-                      <ChevronRight className="h-3.5 w-3.5" />
+                      <ChevronRight className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                     </button>
                     <button
                       type="button"
@@ -995,9 +1120,13 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       onClick={() => void handleToggleAktif(item)}
                       title={isInactive ? 'Aktifkan kartu' : 'Sembunyikan kartu'}
                       aria-label={isInactive ? `Aktifkan ${item.nama}` : `Sembunyikan ${item.nama}`}
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-white/80 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-white/10"
+                      className="flex h-9 w-9 items-center justify-center rounded-md text-slate-600 transition hover:bg-white/80 disabled:opacity-40 sm:h-7 sm:w-7 dark:text-slate-300 dark:hover:bg-white/10"
                     >
-                      {isInactive ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                      {isInactive ? (
+                        <Eye className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                      ) : (
+                        <EyeOff className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                      )}
                     </button>
                   </div>
 
@@ -1006,9 +1135,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       type="button"
                       disabled={isSaving}
                       onClick={() => openEditModal(item)}
-                      className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-semibold text-pintu-ink transition hover:bg-white/80 disabled:opacity-40 whitespace-nowrap dark:text-pintu-accent-dark dark:hover:bg-white/10"
+                      className="inline-flex h-9 items-center gap-1 rounded-md px-2.5 font-semibold text-pintu-ink transition hover:bg-white/80 disabled:opacity-40 whitespace-nowrap sm:h-7 sm:px-2 dark:text-pintu-accent-dark dark:hover:bg-white/10"
                     >
-                      <Pencil className="h-3 w-3" />
+                      <Pencil className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                       Ubah
                     </button>
                     <button
@@ -1017,9 +1146,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       onClick={() => setDeleteTarget(item)}
                       title="Hapus kartu"
                       aria-label={`Hapus ${item.nama}`}
-                      className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-40 whitespace-nowrap dark:text-rose-300 dark:hover:bg-rose-950/50"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-md font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-40 sm:h-7 sm:w-auto sm:px-2 dark:text-rose-300 dark:hover:bg-rose-950/50"
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <Trash2 className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                     </button>
                   </div>
                 </div>
@@ -1028,12 +1157,13 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                   href={item.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-2 flex shrink-0 items-center justify-between gap-2 border-t border-slate-200/60 pt-1.5 text-[11px] font-medium text-slate-500 transition group-hover:text-slate-800 dark:border-white/10 dark:text-slate-400 dark:group-hover:text-slate-200"
+                  onClick={() => recordRecentAccess(item.id)}
+                  className="mt-2 flex min-h-[34px] shrink-0 items-center justify-between gap-2 border-t border-slate-200/60 pt-1.5 text-[11px] font-medium text-slate-500 transition group-hover:text-slate-800 dark:border-white/10 dark:text-slate-400 dark:group-hover:text-slate-200"
                 >
                   <span className="truncate">{storageInfo.host}</span>
                   <span className="inline-flex shrink-0 items-center gap-1 font-semibold whitespace-nowrap">
                     Buka Tautan
-                    <ArrowUpRight className="h-3 w-3" />
+                    <ArrowUpRight className="h-3.5 w-3.5" />
                   </span>
                 </a>
               )}
@@ -1048,7 +1178,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
   const presetsForCurrentSubmenu = PRESET_TEMPLATES.filter((p) => p.submenu === mode);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* Header Page */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
@@ -1068,7 +1198,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowInactive((v) => !v)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 whitespace-nowrap dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200 dark:hover:bg-[#152A4A]"
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 whitespace-nowrap sm:min-h-[40px] dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200 dark:hover:bg-[#152A4A]"
               >
                 {showInactive ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                 {showInactive ? 'Sembunyikan Nonaktif' : `Nonaktif (${inactiveCount})`}
@@ -1077,7 +1207,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
             <button
               type="button"
               onClick={() => openCreateModal({ submenu: mode })}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary shadow-xs transition hover:bg-pintu-secondary active:scale-[0.98] whitespace-nowrap"
+              className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary shadow-xs transition hover:bg-pintu-secondary active:scale-[0.98] whitespace-nowrap sm:min-h-[40px] sm:flex-none"
             >
               {mode === 'laporan' ? (
                 <Upload className="h-4 w-4 text-pintu-accent" />
@@ -1090,16 +1220,131 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
         )}
       </div>
 
-      {/* Submenu Switcher Bar (5 Submenu Manajemen Kinerja) */}
+      {/* Insight Overview Strip (4 Kartu Ringkas & Interaktif untuk PWA) */}
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
+        <button
+          type="button"
+          onClick={() => handleSwitchSubmenu(SUBMENU_CONFIGS[0])}
+          className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition active:scale-[0.99] ${
+            mode === 'dokumen-kinerja'
+              ? 'border-pintu-primary/50 bg-[#F4F8FC] dark:border-pintu-accent/60 dark:bg-[#13294B]'
+              : 'border-[#E5EAF1] bg-white hover:border-slate-300 dark:border-[#243B61] dark:bg-[#0F1F38] dark:hover:border-[#36568A]'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              Dokumen Kinerja
+            </span>
+            <FolderOpen className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+          </div>
+          <div className="mt-2">
+            <p className="font-mono-tabular text-xl font-bold text-slate-900 dark:text-white">
+              {insights.counts['dokumen-kinerja']}
+              <span className="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">tautan</span>
+            </p>
+            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+              {insights.docOrg} Org · {insights.docPegawai} Pegawai ({insights.filledPegawaiSubkatCount}/6 kat.)
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleSwitchSubmenu(SUBMENU_CONFIGS[1])}
+          className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition active:scale-[0.99] ${
+            mode === 'laporan'
+              ? 'border-pintu-primary/50 bg-[#F4F8FC] dark:border-pintu-accent/60 dark:bg-[#13294B]'
+              : 'border-[#E5EAF1] bg-white hover:border-slate-300 dark:border-[#243B61] dark:bg-[#0F1F38] dark:hover:border-[#36568A]'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              Laporan PDF
+            </span>
+            <FileText className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+          </div>
+          <div className="mt-2">
+            <p className="font-mono-tabular text-xl font-bold text-slate-900 dark:text-white">
+              {insights.counts.laporan}
+              <span className="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">dokumen</span>
+            </p>
+            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+              {insights.latestReportPeriode
+                ? `Terbaru: ${insights.latestReportPeriode}`
+                : 'Baca langsung & unduh PDF'}
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            handleSwitchSubmenu(
+              mode === 'mtl-dams' ? SUBMENU_CONFIGS[3] : SUBMENU_CONFIGS[2],
+            )
+          }
+          className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition active:scale-[0.99] ${
+            mode === 'mtl-dams' || mode === 'mtl-dkro'
+              ? 'border-pintu-primary/50 bg-[#F4F8FC] dark:border-pintu-accent/60 dark:bg-[#13294B]'
+              : 'border-[#E5EAF1] bg-white hover:border-slate-300 dark:border-[#243B61] dark:bg-[#0F1F38] dark:hover:border-[#36568A]'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              Monitoring MTL
+            </span>
+            <ListChecks className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
+          </div>
+          <div className="mt-2">
+            <p className="font-mono-tabular text-xl font-bold text-slate-900 dark:text-white">
+              {insights.counts['mtl-dams'] + insights.counts['mtl-dkro']}
+              <span className="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">panel</span>
+            </p>
+            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+              {insights.counts['mtl-dams']} DAMS · {insights.counts['mtl-dkro']} DKRO
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleSwitchSubmenu(SUBMENU_CONFIGS[4])}
+          className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition active:scale-[0.99] ${
+            mode === 'prestasi-unit'
+              ? 'border-pintu-primary/50 bg-[#F4F8FC] dark:border-pintu-accent/60 dark:bg-[#13294B]'
+              : 'border-[#E5EAF1] bg-white hover:border-slate-300 dark:border-[#243B61] dark:bg-[#0F1F38] dark:hover:border-[#36568A]'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              Prestasi &amp; Cloud
+            </span>
+            <Award className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          </div>
+          <div className="mt-2">
+            <p className="font-mono-tabular text-xl font-bold text-slate-900 dark:text-white">
+              {insights.counts['prestasi-unit']}
+              <span className="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">arsip</span>
+            </p>
+            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+              {insights.totalActive === 0
+                ? 'Belum ada repositori aktif'
+                : `${insights.oneDriveCount} OneDrive · ${insights.gDriveCount} GDrive`}
+            </p>
+          </div>
+        </button>
+      </div>
+
+      {/* Submenu Switcher Rail (Single-row horizontal snap scroll di PWA, wrap di layar besar) */}
       <div
         role="tablist"
         aria-label="Submenu Manajemen Kinerja"
-        className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white p-1.5 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]"
+        className="flex snap-x snap-mandatory items-center gap-1.5 overflow-x-auto rounded-xl border border-[#E5EAF1] bg-white p-1.5 sm:flex-wrap dark:border-[#243B61] dark:bg-[#0F1F38]"
       >
         {SUBMENU_CONFIGS.map((sub) => {
           const SubIcon = sub.icon;
           const isActive = sub.key === mode;
-          const count = submenuActiveCounts[sub.key];
+          const count = insights.counts[sub.key];
           return (
             <button
               key={sub.key}
@@ -1107,14 +1352,15 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               role="tab"
               aria-selected={isActive}
               onClick={() => handleSwitchSubmenu(sub)}
-              className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+              className={`inline-flex min-h-[40px] shrink-0 snap-start items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition whitespace-nowrap ${
                 isActive
                   ? 'bg-pintu-primary text-pintu-on-primary shadow-xs dark:bg-pintu-accent dark:text-pintu-on-accent'
                   : 'text-slate-600 hover:bg-[#F3F5F9] hover:text-slate-900 dark:text-slate-300 dark:hover:bg-[#152A4A] dark:hover:text-white'
               }`}
             >
               <SubIcon className="h-3.5 w-3.5 shrink-0" />
-              <span>{sub.label}</span>
+              <span className="sm:hidden">{sub.shortLabel}</span>
+              <span className="hidden sm:inline">{sub.label}</span>
               {count > 0 && (
                 <span
                   className={`font-mono-tabular text-[11px] ${
@@ -1129,81 +1375,182 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
         })}
       </div>
 
-      {/* Panduan Ringkas & Pencarian */}
-      <div className="flex flex-col gap-3 rounded-xl border border-[#E5EAF1] bg-white p-4 transition-colors duration-200 lg:flex-row lg:items-center lg:justify-between dark:border-[#243B61] dark:bg-[#0F1F38]">
-        <div className="flex items-start gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent-dark">
-            <FolderUp className="h-4.5 w-4.5" />
+      {/* Pencarian Terpadu Lintas Submenu + Filter Kategori */}
+      <div className="space-y-2.5 rounded-xl border border-[#E5EAF1] bg-white p-3.5 sm:p-4 dark:border-[#243B61] dark:bg-[#0F1F38]">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="Cari dokumen kinerja, SKP, LAKIN PDF, MTL, atau tautan OneDrive/GDrive..."
+              aria-label="Cari di seluruh menu Manajemen Kinerja"
+              className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] py-2 pr-9 pl-9 text-xs text-slate-900 outline-none focus:border-pintu-primary sm:min-h-[40px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100 dark:focus:border-pintu-accent"
+            />
+            {searchText && (
+              <button
+                type="button"
+                onClick={() => setSearchText('')}
+                aria-label="Bersihkan pencarian"
+                className="absolute top-1/2 right-2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
-          <div className="min-w-0 text-xs">
-            <p className="font-semibold text-slate-900 dark:text-slate-100">{activeMeta.guideTitle}</p>
-            <p className="mt-0.5 leading-relaxed text-slate-600 dark:text-slate-300">{activeMeta.guideText}</p>
-          </div>
-        </div>
 
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center lg:shrink-0">
-          {baseVisibleLinks.length > 0 && (
-            <div className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                placeholder="Cari tautan OneDrive / GDrive..."
-                aria-label="Cari kartu tautan manajemen kinerja"
-                className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] py-1.5 pr-8 pl-8.5 text-xs text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100 dark:focus:border-pintu-accent"
-              />
-              {searchText && (
+          {availableCategories.length > 1 && (
+            <div className="flex snap-x items-center gap-1.5 overflow-x-auto pb-0.5 sm:max-w-md sm:pb-0">
+              <button
+                type="button"
+                onClick={() => setSelectedKategori('Semua')}
+                className={`min-h-[38px] shrink-0 snap-start rounded-lg px-3 text-xs font-semibold transition whitespace-nowrap ${
+                  effectiveSelectedKategori === 'Semua'
+                    ? 'bg-pintu-primary text-pintu-on-primary dark:bg-pintu-accent dark:text-pintu-on-accent'
+                    : 'bg-[#F3F5F9] text-slate-700 hover:bg-slate-200/70 dark:bg-[#0A162B] dark:text-slate-300 dark:hover:bg-[#152A4A]'
+                }`}
+              >
+                Semua ({baseVisibleLinks.length})
+              </button>
+              {availableCategories.map((kat) => (
                 <button
+                  key={kat}
                   type="button"
-                  onClick={() => setSearchText('')}
-                  aria-label="Bersihkan pencarian"
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  onClick={() => setSelectedKategori(kat)}
+                  className={`min-h-[38px] shrink-0 snap-start rounded-lg px-3 text-xs font-semibold transition whitespace-nowrap ${
+                    effectiveSelectedKategori === kat
+                      ? 'bg-pintu-primary text-pintu-on-primary dark:bg-pintu-accent dark:text-pintu-on-accent'
+                      : 'bg-[#F3F5F9] text-slate-700 hover:bg-slate-200/70 dark:bg-[#0A162B] dark:text-slate-300 dark:hover:bg-[#152A4A]'
+                  }`}
                 >
-                  <X className="h-3.5 w-3.5" />
+                  {kat}
                 </button>
-              )}
+              ))}
             </div>
           )}
         </div>
+
+        {/* Hasil Lintas Submenu saat user mencari kata kunci */}
+        {crossSubmenuMatches.length > 0 && (
+          <div className="border-t border-[#E5EAF1] pt-2.5 dark:border-[#243B61]">
+            <p className="mb-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              Ditemukan juga di submenu lain ({crossSubmenuMatches.length})
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {crossSubmenuMatches.map((match) => {
+                const subMeta = SUBMENU_CONFIGS.find((s) => s.key === resolveLinkSubmenu(match)) || SUBMENU_CONFIGS[0];
+                const isPdfReport = subMeta.key === 'laporan';
+                const provider = getStorageProviderInfo(match.url).provider;
+                return isPdfReport ? (
+                  <button
+                    key={match.id}
+                    type="button"
+                    onClick={() => openPdfReport(match)}
+                    className="flex min-h-[46px] items-center justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 text-left transition hover:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:hover:border-pintu-accent"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-slate-900 dark:text-white">{match.nama}</p>
+                      <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                        {subMeta.label} · PDF Viewer
+                      </p>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent">
+                      <Eye className="h-3.5 w-3.5" />
+                      Baca
+                    </span>
+                  </button>
+                ) : (
+                  <a
+                    key={match.id}
+                    href={match.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => recordRecentAccess(match.id)}
+                    className="flex min-h-[46px] items-center justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 text-left transition hover:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:hover:border-pintu-accent"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-slate-900 dark:text-white">{match.nama}</p>
+                      <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                        {subMeta.label} · {provider}
+                      </p>
+                    </div>
+                    <ArrowUpRight className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent" />
+                  </a>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Filter Kategori (hanya tampil jika ada >1 kategori aktif pada submenu ini) */}
-      {availableCategories.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3.5 py-2.5 dark:border-[#243B61] dark:bg-[#0F1F38]">
-          <button
-            type="button"
-            onClick={() => setSelectedKategori('Semua')}
-            className={`min-h-[34px] rounded-lg px-3 text-xs font-semibold transition whitespace-nowrap ${
-              effectiveSelectedKategori === 'Semua'
-                ? 'bg-pintu-primary text-pintu-on-primary dark:bg-pintu-accent dark:text-pintu-on-accent'
-                : 'bg-[#F3F5F9] text-slate-700 hover:bg-slate-200/70 dark:bg-[#0A162B] dark:text-slate-300 dark:hover:bg-[#152A4A]'
-            }`}
-          >
-            Semua ({baseVisibleLinks.length})
-          </button>
-          {availableCategories.map((kat) => (
-            <button
-              key={kat}
-              type="button"
-              onClick={() => setSelectedKategori(kat)}
-              className={`min-h-[34px] rounded-lg px-3 text-xs font-semibold transition whitespace-nowrap ${
-                effectiveSelectedKategori === kat
-                  ? 'bg-pintu-primary text-pintu-on-primary dark:bg-pintu-accent dark:text-pintu-on-accent'
-                  : 'bg-[#F3F5F9] text-slate-700 hover:bg-slate-200/70 dark:bg-[#0A162B] dark:text-slate-300 dark:hover:bg-[#152A4A]'
-              }`}
-            >
-              {kat}
-            </button>
-          ))}
-        </div>
+      {/* Akses Cepat Saya (Favorit & Baru Dibuka untuk 1-tap PWA Resume) */}
+      {quickAccessItems.length > 0 && !searchText.trim() && (
+        <section className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
+              <Clock className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent" />
+              Akses Cepat Anda (Favorit &amp; Baru Dibuka)
+            </h2>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              Geser untuk lihat semua
+            </span>
+          </div>
+          <div className="-mx-1 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-1 pb-1">
+            {quickAccessItems.map(({ item, isPinned }) => {
+              const subMeta = SUBMENU_CONFIGS.find((s) => s.key === resolveLinkSubmenu(item)) || SUBMENU_CONFIGS[0];
+              const isReport = subMeta.key === 'laporan';
+              const provider = getStorageProviderInfo(item.url).provider;
+
+              if (isReport) {
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openPdfReport(item)}
+                    className="flex min-h-[56px] w-60 shrink-0 snap-start items-center justify-between gap-2.5 rounded-xl border border-[#E5EAF1] bg-white px-3.5 py-2.5 text-left transition hover:border-pintu-primary active:scale-[0.99] dark:border-[#243B61] dark:bg-[#0F1F38] dark:hover:border-pintu-accent"
+                  >
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-1 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                        {isPinned && <Star className="h-3 w-3 shrink-0 fill-amber-400 text-amber-500" />}
+                        <span className="truncate">{subMeta.shortLabel} · PDF</span>
+                      </p>
+                      <p className="truncate text-xs font-bold text-slate-900 dark:text-white">{item.nama}</p>
+                    </div>
+                    <Eye className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent" />
+                  </button>
+                );
+              }
+
+              return (
+                <a
+                  key={item.id}
+                  href={item.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => recordRecentAccess(item.id)}
+                  className="flex min-h-[56px] w-60 shrink-0 snap-start items-center justify-between gap-2.5 rounded-xl border border-[#E5EAF1] bg-white px-3.5 py-2.5 text-left transition hover:border-pintu-primary active:scale-[0.99] dark:border-[#243B61] dark:bg-[#0F1F38] dark:hover:border-pintu-accent"
+                >
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                      {isPinned && <Star className="h-3 w-3 shrink-0 fill-amber-400 text-amber-500" />}
+                      <span className="truncate">{subMeta.shortLabel} · {provider}</span>
+                    </p>
+                    <p className="truncate text-xs font-bold text-slate-900 dark:text-white">{item.nama}</p>
+                  </div>
+                  <ExternalLink className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent" />
+                </a>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* KONTEN UTAMA BERDASARKAN SUBMENU */}
       {mode === 'dokumen-kinerja' ? (
         <div className="space-y-6">
           {/* Card Besar 1: Dokumen Kinerja Organisasi */}
-          <section className="rounded-2xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 sm:p-6 dark:border-[#243B61] dark:bg-[#0F1F38]">
+          <section className="rounded-2xl border border-[#E5EAF1] bg-white p-4 transition-colors duration-200 sm:p-6 dark:border-[#243B61] dark:bg-[#0F1F38]">
             <div className="mb-4 flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
               <div className="flex min-w-0 items-start gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-600/10 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
@@ -1230,7 +1577,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                   onClick={() =>
                     openCreateModal({ submenu: 'dokumen-kinerja', bagian: 'organisasi' })
                   }
-                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 text-xs font-semibold text-pintu-ink transition hover:border-pintu-primary hover:bg-white whitespace-nowrap dark:border-[#243B61] dark:bg-[#0A162B] dark:text-pintu-accent-dark dark:hover:border-pintu-accent"
+                  className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 text-xs font-semibold text-pintu-ink transition hover:border-pintu-primary hover:bg-white whitespace-nowrap dark:border-[#243B61] dark:bg-[#0A162B] dark:text-pintu-accent-dark dark:hover:border-pintu-accent"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Tambah Tautan Organisasi
@@ -1252,9 +1599,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
             })}
           </section>
 
-          {/* Card Besar 2: Dokumen Kinerja Pegawai (berisi 6 Card Subkategori) */}
-          <section className="rounded-2xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 sm:p-6 dark:border-[#243B61] dark:bg-[#0F1F38]">
-            <div className="mb-5 flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
+          {/* Card Besar 2: Dokumen Kinerja Pegawai (6 Card Subkategori + Filter Fokus Cepat PWA) */}
+          <section className="rounded-2xl border border-[#E5EAF1] bg-white p-4 transition-colors duration-200 sm:p-6 dark:border-[#243B61] dark:bg-[#0F1F38]">
+            <div className="mb-4 flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
               <div className="flex min-w-0 items-start gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600/10 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
                   <Users className="h-5 w-5" />
@@ -1265,7 +1612,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       Dokumen Kinerja Pegawai
                     </h2>
                     <span className="font-mono-tabular text-xs font-medium text-slate-500 dark:text-slate-400">
-                      · 6 subkategori · {pegawaiLinks.length} tautan
+                      · {insights.filledPegawaiSubkatCount}/6 subkategori terisi · {pegawaiLinks.length} tautan
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
@@ -1280,7 +1627,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                   onClick={() =>
                     openCreateModal({ submenu: 'dokumen-kinerja', bagian: 'pegawai' })
                   }
-                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 text-xs font-semibold text-pintu-ink transition hover:border-pintu-primary hover:bg-white whitespace-nowrap dark:border-[#243B61] dark:bg-[#0A162B] dark:text-pintu-accent-dark dark:hover:border-pintu-accent"
+                  className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 text-xs font-semibold text-pintu-ink transition hover:border-pintu-primary hover:bg-white whitespace-nowrap dark:border-[#243B61] dark:bg-[#0A162B] dark:text-pintu-accent-dark dark:hover:border-pintu-accent"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Tambah Tautan Pegawai
@@ -1288,13 +1635,53 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               )}
             </div>
 
+            {/* Segmented Quick-Focus Strip untuk 6 Subkategori Pegawai (Thumb-friendly di PWA) */}
+            <div className="mb-4 flex snap-x snap-mandatory items-center gap-1.5 overflow-x-auto pb-1">
+              <button
+                type="button"
+                onClick={() => setSelectedPegawaiSubkat('Semua')}
+                className={`min-h-[38px] shrink-0 snap-start rounded-lg px-3 text-xs font-semibold transition whitespace-nowrap ${
+                  selectedPegawaiSubkat === 'Semua'
+                    ? 'bg-pintu-primary text-pintu-on-primary dark:bg-pintu-accent dark:text-pintu-on-accent'
+                    : 'bg-[#F3F5F9] text-slate-700 hover:bg-slate-200/70 dark:bg-[#0A162B] dark:text-slate-300 dark:hover:bg-[#152A4A]'
+                }`}
+              >
+                Semua Subkategori (6)
+              </button>
+              {PEGAWAI_SUBKATEGORI_CONFIGS.map((subkat) => {
+                const count = pegawaiLinksBySubkategori.get(subkat.key)?.length || 0;
+                const active = selectedPegawaiSubkat === subkat.key;
+                return (
+                  <button
+                    key={subkat.key}
+                    type="button"
+                    onClick={() => setSelectedPegawaiSubkat(subkat.key)}
+                    className={`min-h-[38px] shrink-0 snap-start rounded-lg px-3 text-xs font-semibold transition whitespace-nowrap ${
+                      active
+                        ? 'bg-pintu-primary text-pintu-on-primary dark:bg-pintu-accent dark:text-pintu-on-accent'
+                        : 'bg-[#F3F5F9] text-slate-700 hover:bg-slate-200/70 dark:bg-[#0A162B] dark:text-slate-300 dark:hover:bg-[#152A4A]'
+                    }`}
+                  >
+                    <span className="sm:hidden">{subkat.shortLabel}</span>
+                    <span className="hidden sm:inline">{subkat.key}</span>
+                    <span className={`font-mono-tabular ml-1 ${active ? 'opacity-85' : 'text-slate-400'}`}>
+                      ({count})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
             {(() => {
               const hasActiveFilter = Boolean(searchText.trim() || effectiveSelectedKategori !== 'Semua');
+              const baseSubkats =
+                selectedPegawaiSubkat === 'Semua'
+                  ? PEGAWAI_SUBKATEGORI_CONFIGS
+                  : PEGAWAI_SUBKATEGORI_CONFIGS.filter((cfg) => cfg.key === selectedPegawaiSubkat);
+
               const subkatsToShow = hasActiveFilter
-                ? PEGAWAI_SUBKATEGORI_CONFIGS.filter(
-                    (cfg) => (pegawaiLinksBySubkategori.get(cfg.key)?.length || 0) > 0,
-                  )
-                : PEGAWAI_SUBKATEGORI_CONFIGS;
+                ? baseSubkats.filter((cfg) => (pegawaiLinksBySubkategori.get(cfg.key)?.length || 0) > 0)
+                : baseSubkats;
 
               if (subkatsToShow.length === 0) {
                 return (
@@ -1310,17 +1697,14 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               }
 
               return (
-                <div className="space-y-4">
+                <div className="divide-y divide-[#E5EAF1] dark:divide-[#243B61]">
                   {subkatsToShow.map((subkat) => {
                     const SubkatIcon = subkat.icon;
                     const subkatItems = pegawaiLinksBySubkategori.get(subkat.key) || [];
                     const isCollapsed = Boolean(collapsedPegawaiSubkats[subkat.key]);
 
                     return (
-                      <div
-                        key={subkat.key}
-                        className={`rounded-xl border border-[#E5EAF1] bg-[#F8FAFC]/80 p-4 transition-colors dark:border-[#243B61] dark:bg-[#0A162B]/80 ${subkat.borderAccentClass}`}
-                      >
+                      <div key={subkat.key} className="py-4 first:pt-1 last:pb-0">
                         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                           <button
                             type="button"
@@ -1331,7 +1715,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                               }))
                             }
                             aria-expanded={!isCollapsed}
-                            className="flex min-w-0 flex-1 items-start gap-3 text-left"
+                            className="flex min-h-[44px] min-w-0 flex-1 items-start gap-3 text-left"
                           >
                             <div
                               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${subkat.iconBoxClass}`}
@@ -1364,7 +1748,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                                     subkategori: subkat.key,
                                   })
                                 }
-                                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-[11px] font-semibold text-pintu-ink transition hover:border-pintu-primary whitespace-nowrap dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-pintu-accent-dark dark:hover:border-pintu-accent"
+                                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 text-[11px] font-semibold text-pintu-ink transition hover:border-pintu-primary hover:bg-white whitespace-nowrap sm:min-h-[32px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-pintu-accent-dark dark:hover:border-pintu-accent"
                               >
                                 <Plus className="h-3.5 w-3.5" />
                                 Tambah Tautan
@@ -1382,7 +1766,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                                 isCollapsed ? `Tampilkan ${subkat.key}` : `Ciutkan ${subkat.key}`
                               }
                               title={isCollapsed ? 'Tampilkan kartu tautan' : 'Ciutkan'}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5EAF1] bg-white text-slate-500 transition hover:text-slate-800 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-300 dark:hover:text-white"
+                              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] text-slate-500 transition hover:text-slate-800 sm:h-8 sm:w-8 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-300 dark:hover:text-white"
                             >
                               {isCollapsed ? (
                                 <ChevronDown className="h-4 w-4" />
@@ -1394,9 +1778,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                         </div>
 
                         {!isCollapsed && (
-                          <div className="mt-3.5 border-t border-[#E5EAF1]/90 pt-3.5 dark:border-[#243B61]/80">
+                          <div className="mt-3">
                             {subkatItems.length === 0 ? (
-                              <div className="flex flex-col items-start justify-between gap-2 rounded-lg border border-dashed border-[#D7E0EC] bg-white/80 px-4 py-3 sm:flex-row sm:items-center dark:border-[#243B61] dark:bg-[#0F1F38]/70">
+                              <div className="flex flex-col items-start justify-between gap-2 rounded-xl border border-dashed border-[#D7E0EC] bg-[#F8FAFC] px-3.5 py-2.5 sm:flex-row sm:items-center dark:border-[#243B61] dark:bg-[#0A162B]">
                                 <p className="text-xs text-slate-500 dark:text-slate-400">
                                   {canManage
                                     ? `Belum ada kartu tautan OneDrive / Google Drive untuk subkategori ${subkat.key}.`
@@ -1412,10 +1796,10 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                                         subkategori: subkat.key,
                                       })
                                     }
-                                    className="inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-md bg-pintu-primary px-3 text-[11px] font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary whitespace-nowrap"
+                                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg bg-pintu-primary px-3 text-[11px] font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary whitespace-nowrap"
                                   >
-                                    <Plus className="h-3 w-3 text-pintu-accent" />
-                                    Tambah ke {subkat.key}
+                                    <Plus className="h-3.5 w-3.5 text-pintu-accent" />
+                                    Tambah ke {subkat.shortLabel}
                                   </button>
                                 )}
                               </div>
@@ -1439,8 +1823,8 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
           </section>
         </div>
       ) : mode === 'laporan' ? (
-        <section className="rounded-2xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 sm:p-6 dark:border-[#243B61] dark:bg-[#0F1F38]">
-          <div className="mb-5 flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
+        <section className="rounded-2xl border border-[#E5EAF1] bg-white p-4 transition-colors duration-200 sm:p-6 dark:border-[#243B61] dark:bg-[#0F1F38]">
+          <div className="mb-4 flex flex-col gap-2 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
             <div className="flex min-w-0 items-center gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent-dark">
                 <FileText className="h-5 w-5" />
@@ -1455,7 +1839,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  Klik cover laporan untuk membaca di PDF Viewer, atau unduh file PDF secara langsung
+                  Ketuk cover laporan atau Lihat PDF untuk membaca di aplikasi, atau Unduh untuk menyimpan PDF
                 </p>
               </div>
             </div>
@@ -1484,7 +1868,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                   <button
                     type="button"
                     onClick={() => openCreateModal({ submenu: 'laporan' })}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary shadow-xs transition hover:bg-pintu-secondary whitespace-nowrap"
+                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary shadow-xs transition hover:bg-pintu-secondary whitespace-nowrap"
                   >
                     <Upload className="h-4 w-4 text-pintu-accent" />
                     Unggah Laporan PDF Pertama
@@ -1493,10 +1877,11 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
               {filteredLinks.map((item, idx) => {
                 const parsedSource = parsePdfReportUrl(item.url);
                 const isInactive = item.aktif === false;
+                const isPinned = quickPrefs.pinnedIds.includes(item.id);
                 const groupIds = new Set(filteredLinks.map((it) => it.id));
                 const isDragging = draggingId === item.id;
                 const isDragTarget =
@@ -1530,7 +1915,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       setDraggingId(null);
                       setDragOverId(null);
                     }}
-                    className={`group flex flex-col overflow-hidden rounded-xl border bg-white transition duration-150 motion-safe:hover:-translate-y-0.5 dark:bg-[#0A162B] ${
+                    className={`group flex flex-row gap-3 overflow-hidden rounded-xl border bg-white p-3 transition duration-150 sm:flex-col sm:gap-0 sm:p-0 motion-safe:hover:-translate-y-0.5 dark:bg-[#0A162B] ${
                       isDragging
                         ? 'border-pintu-primary opacity-45 dark:border-pintu-accent'
                         : isDragTarget
@@ -1538,14 +1923,19 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                           : 'border-[#E5EAF1] hover:border-pintu-primary/50 hover:shadow-md dark:border-[#243B61] dark:hover:border-pintu-accent/55'
                     } ${isInactive ? 'opacity-65' : ''}`}
                   >
-                    {/* Thumbnail Cover Laporan */}
+                    {/* Thumbnail Cover Laporan: Compact side thumbnail di mobile PWA, portrait A4 di tablet/desktop */}
                     <button
                       type="button"
-                      onClick={() => setViewingReport(item)}
-                      className="relative aspect-[3/4] w-full overflow-hidden border-b border-[#E5EAF1] text-left focus-visible:outline-2 focus-visible:outline-pintu-primary dark:border-[#243B61]"
+                      onClick={() => openPdfReport(item)}
+                      className="relative aspect-[3/4] w-24 shrink-0 overflow-hidden rounded-lg border border-[#E5EAF1] text-left focus-visible:outline-2 focus-visible:outline-pintu-primary sm:w-full sm:rounded-none sm:border-0 sm:border-b dark:border-[#243B61]"
                     >
-                      <ReportCoverThumbnail item={item} token={token} />
-                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-950/0 opacity-0 transition duration-200 group-hover:bg-slate-950/35 group-hover:opacity-100">
+                      <span className="block h-full w-full sm:hidden">
+                        <ReportCoverThumbnail item={item} token={token} compact />
+                      </span>
+                      <span className="hidden h-full w-full sm:block">
+                        <ReportCoverThumbnail item={item} token={token} />
+                      </span>
+                      <span className="pointer-events-none absolute inset-0 hidden items-center justify-center bg-slate-950/0 opacity-0 transition duration-200 sm:flex group-hover:bg-slate-950/35 group-hover:opacity-100">
                         <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/95 px-3 py-1.5 text-xs font-bold text-slate-900 shadow-md">
                           <Eye className="h-3.5 w-3.5 text-pintu-primary" />
                           Buka PDF Viewer
@@ -1554,32 +1944,43 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                     </button>
 
                     {/* Info & Aksi Laporan */}
-                    <div className="flex flex-1 flex-col justify-between p-4">
+                    <div className="flex min-w-0 flex-1 flex-col justify-between sm:p-4">
                       <div>
-                        <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                          {item.kategori}
-                          {item.periode ? ` · ${item.periode}` : ''} · {parsedSource.providerLabel}
-                          {isInactive ? ' · Nonaktif' : ''}
-                        </p>
+                        <div className="flex items-start justify-between gap-1.5">
+                          <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            {item.kategori}
+                            {item.periode ? ` · ${item.periode}` : ''} · {parsedSource.providerLabel}
+                            {isInactive ? ' · Nonaktif' : ''}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={(e) => togglePinItem(item.id, e)}
+                            aria-label={isPinned ? `Hapus ${item.nama} dari favorit` : `Sematkan ${item.nama} ke favorit`}
+                            title={isPinned ? 'Hapus dari favorit' : 'Simpan ke Akses Cepat'}
+                            className="-mt-1 -mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-amber-500 dark:hover:bg-[#152A4A]"
+                          >
+                            <Star className={`h-3.5 w-3.5 ${isPinned ? 'fill-amber-400 text-amber-500' : ''}`} />
+                          </button>
+                        </div>
                         <h3
                           title={item.nama}
-                          className="mt-1 line-clamp-2 text-sm font-bold leading-snug text-slate-900 dark:text-white"
+                          className="mt-0.5 line-clamp-2 text-sm font-bold leading-snug text-slate-900 dark:text-white"
                         >
                           {item.nama}
                         </h3>
                         {item.deskripsi && (
-                          <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                             {item.deskripsi}
                           </p>
                         )}
                       </div>
 
-                      <div className="mt-3.5 space-y-2">
+                      <div className="mt-3 space-y-2">
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => setViewingReport(item)}
-                            className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-3 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary whitespace-nowrap"
+                            onClick={() => openPdfReport(item)}
+                            className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-3 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary active:scale-[0.98] whitespace-nowrap sm:min-h-[36px]"
                           >
                             <Eye className="h-3.5 w-3.5 text-pintu-accent" />
                             Lihat PDF
@@ -1589,7 +1990,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                             onClick={() => triggerPdfDownload(item.url, item.nama)}
                             title="Unduh PDF"
                             aria-label={`Unduh PDF ${item.nama}`}
-                            className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 text-xs font-semibold text-slate-700 transition hover:border-pintu-primary hover:bg-white whitespace-nowrap dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200 dark:hover:border-pintu-accent"
+                            className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 text-xs font-semibold text-slate-700 transition hover:border-pintu-primary hover:bg-white whitespace-nowrap sm:min-h-[36px] dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200 dark:hover:border-pintu-accent"
                           >
                             <Download className="h-3.5 w-3.5" />
                             Unduh
@@ -1605,9 +2006,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                                 onClick={() => void handleMoveInGroup(item.id, 'prev', filteredLinks)}
                                 title="Geser lebih awal"
                                 aria-label={`Geser ${item.nama} ke kiri`}
-                                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-[#152A4A]"
+                                className="flex h-9 w-9 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 disabled:opacity-35 sm:h-7 sm:w-7 dark:text-slate-300 dark:hover:bg-[#152A4A]"
                               >
-                                <ChevronLeft className="h-3.5 w-3.5" />
+                                <ChevronLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                               </button>
                               <button
                                 type="button"
@@ -1615,9 +2016,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                                 onClick={() => void handleMoveInGroup(item.id, 'next', filteredLinks)}
                                 title="Geser lebih akhir"
                                 aria-label={`Geser ${item.nama} ke kanan`}
-                                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-[#152A4A]"
+                                className="flex h-9 w-9 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 disabled:opacity-35 sm:h-7 sm:w-7 dark:text-slate-300 dark:hover:bg-[#152A4A]"
                               >
-                                <ChevronRight className="h-3.5 w-3.5" />
+                                <ChevronRight className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                               </button>
                               <button
                                 type="button"
@@ -1625,9 +2026,13 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                                 onClick={() => void handleToggleAktif(item)}
                                 title={isInactive ? 'Aktifkan laporan' : 'Sembunyikan laporan'}
                                 aria-label={isInactive ? `Aktifkan ${item.nama}` : `Sembunyikan ${item.nama}`}
-                                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-[#152A4A]"
+                                className="flex h-9 w-9 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 sm:h-7 sm:w-7 dark:text-slate-300 dark:hover:bg-[#152A4A]"
                               >
-                                {isInactive ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                                {isInactive ? (
+                                  <Eye className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                                ) : (
+                                  <EyeOff className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                                )}
                               </button>
                             </div>
 
@@ -1636,9 +2041,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                                 type="button"
                                 disabled={isSaving}
                                 onClick={() => openEditModal(item)}
-                                className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-semibold text-pintu-ink transition hover:bg-slate-100 disabled:opacity-40 whitespace-nowrap dark:text-pintu-accent-dark dark:hover:bg-[#152A4A]"
+                                className="inline-flex h-9 items-center gap-1 rounded-md px-2.5 font-semibold text-pintu-ink transition hover:bg-slate-100 disabled:opacity-40 whitespace-nowrap sm:h-7 sm:px-2 dark:text-pintu-accent-dark dark:hover:bg-[#152A4A]"
                               >
-                                <Pencil className="h-3 w-3" />
+                                <Pencil className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                                 Ubah
                               </button>
                               <button
@@ -1647,9 +2052,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                                 onClick={() => setDeleteTarget(item)}
                                 title="Hapus laporan"
                                 aria-label={`Hapus ${item.nama}`}
-                                className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-40 whitespace-nowrap dark:text-rose-300 dark:hover:bg-rose-950/50"
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-md font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-40 sm:h-7 sm:w-auto sm:px-2 dark:text-rose-300 dark:hover:bg-rose-950/50"
                               >
-                                <Trash2 className="h-3 w-3" />
+                                <Trash2 className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                               </button>
                             </div>
                           </div>
@@ -1663,8 +2068,8 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
           )}
         </section>
       ) : (
-        <section className="rounded-2xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 sm:p-6 dark:border-[#243B61] dark:bg-[#0F1F38]">
-          <div className="mb-4 flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
+        <section className="rounded-2xl border border-[#E5EAF1] bg-white p-4 transition-colors duration-200 sm:p-6 dark:border-[#243B61] dark:bg-[#0F1F38]">
+          <div className="mb-4 flex flex-col gap-2 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
             <div className="flex min-w-0 items-center gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent-dark">
                 <ActiveSubmenuIcon className="h-5 w-5" />
@@ -1679,7 +2084,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  Klik kartu 16:9 untuk menuju folder OneDrive, Google Drive, atau SharePoint terkait
+                  Ketuk kartu untuk langsung menuju folder OneDrive, Google Drive, atau SharePoint terkait
                 </p>
               </div>
             </div>
@@ -1741,7 +2146,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       setFormWarna(preset.warna);
                       setFormDeskripsi(preset.deskripsi);
                     }}
-                    className="rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-200"
+                    className="rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition hover:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-200"
                   >
                     {preset.label}
                   </button>
@@ -1765,7 +2170,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                     setFormKategori(foundMeta.defaultKategori);
                   }
                 }}
-                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
+                className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
               >
                 {SUBMENU_CONFIGS.map((sub) => (
                   <option key={sub.key} value={sub.key}>
@@ -1783,7 +2188,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                 <select
                   value={formBagian}
                   onChange={(e) => setFormBagian(e.target.value as KinerjaDokumenBagian)}
-                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
+                  className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
                 >
                   <option value="organisasi">Dokumen Kinerja Organisasi</option>
                   <option value="pegawai">Dokumen Kinerja Pegawai</option>
@@ -1797,7 +2202,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                 <select
                   value={formKategori}
                   onChange={(e) => setFormKategori(e.target.value as KinerjaLinkKategori)}
-                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
+                  className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
                 >
                   {KINERJA_KATEGORI_LIST.map((kat) => (
                     <option key={kat} value={kat}>
@@ -1824,7 +2229,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                     setFormKategori(foundMeta.defaultKategori);
                   }
                 }}
-                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
+                className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
               >
                 {PEGAWAI_SUBKATEGORI_CONFIGS.map((subkat) => (
                   <option key={subkat.key} value={subkat.key}>
@@ -1852,7 +2257,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                     ? 'Contoh: Laporan Kinerja (LAKIN) Kanwil DJPb Lampung 2026'
                     : 'Contoh: Folder Eviden IKU Triwulan I'
                 }
-                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
+                className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
               />
             </div>
 
@@ -1867,7 +2272,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                   value={formPeriode}
                   onChange={(e) => setFormPeriode(e.target.value)}
                   placeholder="Contoh: TA 2026 / TW I"
-                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
+                  className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
                 />
               </div>
             )}
@@ -1897,7 +2302,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                   ? 'https://drive.google.com/file/d/.../view atau https://.../laporan.pdf'
                   : 'https://onedrive.live.com/... atau https://drive.google.com/...'
               }
-              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
+              className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
             />
           </div>
 
@@ -1920,7 +2325,6 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               </div>
 
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-                {/* Pratinjau Thumbnail A4 */}
                 <div className="mx-auto aspect-[3/4] w-28 shrink-0 overflow-hidden rounded-lg border border-[#E5EAF1] bg-white shadow-xs sm:mx-0 dark:border-[#243B61] dark:bg-[#0F1F38]">
                   <ReportCoverThumbnail
                     token={token}
@@ -1939,10 +2343,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                   />
                 </div>
 
-                {/* Kontrol Unggah / Ekstrak Cover */}
                 <div className="min-w-0 flex-1 space-y-2.5">
                   <div className="flex flex-wrap gap-2">
-                    <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:border-pintu-primary dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200">
+                    <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:border-pintu-primary dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200">
                       <ImagePlus className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent" />
                       <span>Unggah Gambar Cover</span>
                       <input
@@ -1954,7 +2357,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       />
                     </label>
 
-                    <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:border-pintu-primary dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200">
+                    <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:border-pintu-primary dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200">
                       {isExtractingCover ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
@@ -1975,7 +2378,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                         type="button"
                         disabled={isExtractingCover}
                         onClick={() => void handleExtractCoverFromUrl()}
-                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:border-pintu-primary disabled:opacity-50 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200"
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:border-pintu-primary disabled:opacity-50 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200"
                       >
                         <Sparkles className="h-3.5 w-3.5 text-amber-500" />
                         <span>Ambil Cover dari URL PDF</span>
@@ -1993,7 +2396,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       }}
                       readOnly={formCoverUrl.startsWith('data:image/')}
                       placeholder="Atau tempel URL gambar cover (https://...) — opsional"
-                      className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-white dark:focus:border-pintu-accent"
+                      className="min-h-[36px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-white dark:focus:border-pintu-accent"
                     />
                     <p className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
                       Jika dikosongkan, tautan Google Drive otomatis memakai thumbnail PDF Drive atau cover standar Kanwil DJPb.
@@ -2013,7 +2416,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                 <select
                   value={formKategori}
                   onChange={(e) => setFormKategori(e.target.value as KinerjaLinkKategori)}
-                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
+                  className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
                 >
                   {KINERJA_KATEGORI_LIST.map((kat) => (
                     <option key={kat} value={kat}>
@@ -2029,7 +2432,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               <select
                 value={formIkon}
                 onChange={(e) => setFormIkon(e.target.value as PortalAppIconKey)}
-                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
+                className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
               >
                 {PORTAL_APP_ICON_OPTIONS.map((opt) => (
                   <option key={opt.key} value={opt.key}>
@@ -2050,7 +2453,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                     key={c.key}
                     type="button"
                     onClick={() => setFormWarna(c.key)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition ${
                       selected
                         ? 'border-pintu-primary bg-pintu-primary/10 text-pintu-ink dark:border-pintu-accent dark:bg-pintu-accent/20 dark:text-pintu-accent-dark'
                         : 'border-[#E5EAF1] bg-[#F8FAFC] text-slate-600 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-300'
@@ -2082,7 +2485,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
             />
           </div>
 
-          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2.5 dark:border-[#243B61] dark:bg-[#0A162B]">
+          <label className="flex min-h-[42px] cursor-pointer items-center gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2.5 dark:border-[#243B61] dark:bg-[#0A162B]">
             <input
               type="checkbox"
               checked={formAktif}
@@ -2099,14 +2502,14 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               type="button"
               disabled={isSaving || isExtractingCover}
               onClick={() => setFormModalOpen(false)}
-              className="min-h-[38px] rounded-lg border border-[#E5EAF1] px-4 font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-[#243B61] dark:text-slate-300 dark:hover:bg-[#152A4A]"
+              className="min-h-[40px] rounded-lg border border-[#E5EAF1] px-4 font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-[#243B61] dark:text-slate-300 dark:hover:bg-[#152A4A]"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={isSaving || isExtractingCover}
-              className="min-h-[38px] rounded-lg bg-pintu-primary px-4 font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50"
+              className="min-h-[40px] rounded-lg bg-pintu-primary px-4 font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50"
             >
               {isSaving
                 ? 'Menyimpan...'
@@ -2141,7 +2544,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               type="button"
               disabled={isSaving}
               onClick={() => setDeleteTarget(null)}
-              className="min-h-[38px] rounded-lg border border-[#E5EAF1] px-4 font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-[#243B61] dark:text-slate-300 dark:hover:bg-[#152A4A]"
+              className="min-h-[40px] rounded-lg border border-[#E5EAF1] px-4 font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-[#243B61] dark:text-slate-300 dark:hover:bg-[#152A4A]"
             >
               Batal
             </button>
@@ -2149,7 +2552,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               type="button"
               disabled={isSaving}
               onClick={() => void handleConfirmDelete()}
-              className="min-h-[38px] rounded-lg bg-rose-600 px-4 font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50"
+              className="min-h-[40px] rounded-lg bg-rose-600 px-4 font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50"
             >
               {isSaving ? 'Menghapus...' : 'Ya, Hapus'}
             </button>

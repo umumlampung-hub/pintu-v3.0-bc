@@ -2,9 +2,13 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   Award,
+  BarChart3,
+  BookOpen,
   Building2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   ClipboardCheck,
   Download,
   ExternalLink,
@@ -15,6 +19,7 @@ import {
   FolderUp,
   GripVertical,
   ImagePlus,
+  Layers,
   ListChecks,
   Loader2,
   Pencil,
@@ -32,6 +37,7 @@ import { usePintu } from '../context/PintuContext';
 import type {
   KinerjaDokumenBagian,
   KinerjaLinkKategori,
+  KinerjaPegawaiSubkategori,
   KinerjaSharepointLink,
   KinerjaSubmenuKey,
   MenuId,
@@ -147,11 +153,72 @@ const SUBMENU_CONFIGS: SubmenuMeta[] = [
   },
 ];
 
+interface PegawaiSubkategoriMeta {
+  key: KinerjaPegawaiSubkategori;
+  description: string;
+  defaultKategori: KinerjaLinkKategori;
+  icon: React.FC<{ className?: string }>;
+  iconBoxClass: string;
+  borderAccentClass: string;
+}
+
+const PEGAWAI_SUBKATEGORI_CONFIGS: PegawaiSubkategoriMeta[] = [
+  {
+    key: 'Manual IKU/IKI Utama',
+    description: 'Pedoman definisi operasional, formula, dan target Indikator Kinerja Utama / Individu Utama.',
+    defaultKategori: 'Eviden IKU',
+    icon: BookOpen,
+    iconBoxClass: 'bg-sky-600/10 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300',
+    borderAccentClass: 'border-l-4 border-l-sky-500',
+  },
+  {
+    key: 'Katalog dan Manual IKI Tambahan',
+    description: 'Katalog dan panduan penyusunan Indikator Kinerja Individu (IKI) tambahan pegawai.',
+    defaultKategori: 'Referensi & Template',
+    icon: Layers,
+    iconBoxClass: 'bg-indigo-600/10 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300',
+    borderAccentClass: 'border-l-4 border-l-indigo-500',
+  },
+  {
+    key: 'SKP',
+    description: 'Dokumen perencanaan, kontrak, penilaian, dan eviden Sasaran Kinerja Pegawai (SKP).',
+    defaultKategori: 'SKP & e-Kinerja',
+    icon: ClipboardCheck,
+    iconBoxClass: 'bg-emerald-600/10 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300',
+    borderAccentClass: 'border-l-4 border-l-emerald-500',
+  },
+  {
+    key: 'HEK/DEK',
+    description: 'Arsip Hasil Evaluasi Kinerja (HEK) serta catatan Dialog Evaluasi Kinerja (DEK) pegawai.',
+    defaultKategori: 'Dialog Kinerja',
+    icon: Users,
+    iconBoxClass: 'bg-teal-600/10 text-teal-700 dark:bg-teal-500/20 dark:text-teal-300',
+    borderAccentClass: 'border-l-4 border-l-teal-500',
+  },
+  {
+    key: 'Laporan Capaian Kinerja',
+    description: 'Tautan folder laporan capaian kinerja pegawai triwulanan, semesteran, dan tahunan.',
+    defaultKategori: 'Laporan Kinerja',
+    icon: BarChart3,
+    iconBoxClass: 'bg-amber-600/10 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300',
+    borderAccentClass: 'border-l-4 border-l-amber-500',
+  },
+  {
+    key: 'Individual Performance Report',
+    description: 'Repositori Individual Performance Report (IPR) dan rekap capaian individu pegawai.',
+    defaultKategori: 'Prestasi Unit',
+    icon: Award,
+    iconBoxClass: 'bg-rose-600/10 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300',
+    borderAccentClass: 'border-l-4 border-l-rose-500',
+  },
+];
+
 interface PresetTemplate {
   label: string;
   nama: string;
   submenu: KinerjaSubmenuKey;
   bagian?: KinerjaDokumenBagian;
+  subkategori?: KinerjaPegawaiSubkategori;
   kategori: KinerjaLinkKategori;
   ikon: PortalAppIconKey;
   warna: PortalAppColorKey;
@@ -180,24 +247,70 @@ const PRESET_TEMPLATES: PresetTemplate[] = [
     deskripsi: 'Arsip Perjanjian Kinerja organisasi dan dokumen adendum tahun berjalan.',
   },
   {
-    label: 'Dokumen SKP Pegawai',
+    label: 'Manual IKU/IKI Utama',
+    nama: 'Manual IKU & IKI Utama Pegawai',
+    submenu: 'dokumen-kinerja',
+    bagian: 'pegawai',
+    subkategori: 'Manual IKU/IKI Utama',
+    kategori: 'Eviden IKU',
+    ikon: 'book-open',
+    warna: 'blue',
+    deskripsi: 'Tautan OneDrive / Google Drive manual indikator kinerja utama pegawai.',
+  },
+  {
+    label: 'Manual IKI Tambahan',
+    nama: 'Katalog & Manual IKI Tambahan',
+    submenu: 'dokumen-kinerja',
+    bagian: 'pegawai',
+    subkategori: 'Katalog dan Manual IKI Tambahan',
+    kategori: 'Referensi & Template',
+    ikon: 'layers',
+    warna: 'indigo',
+    deskripsi: 'Folder katalog dan manual Indikator Kinerja Individu tambahan pegawai.',
+  },
+  {
+    label: 'Dokumen SKP',
     nama: 'Folder SKP & e-Kinerja Pegawai',
     submenu: 'dokumen-kinerja',
     bagian: 'pegawai',
+    subkategori: 'SKP',
     kategori: 'SKP & e-Kinerja',
     ikon: 'users',
     warna: 'emerald',
-    deskripsi: 'Folder unggah SKP, evaluasi kinerja berkala, dan eviden kinerja individu pegawai.',
+    deskripsi: 'Folder unggah SKP dan eviden kinerja individu pegawai pada OneDrive / GDrive.',
   },
   {
-    label: 'Dialog Kinerja Individu',
-    nama: 'Arsip Dialog Kinerja Pegawai',
+    label: 'Arsip HEK/DEK',
+    nama: 'Folder HEK & DEK Pegawai',
     submenu: 'dokumen-kinerja',
     bagian: 'pegawai',
+    subkategori: 'HEK/DEK',
     kategori: 'Dialog Kinerja',
     ikon: 'briefcase',
     warna: 'teal',
-    deskripsi: 'Dokumentasi catatan pembinaan dan dialog kinerja individu pada OneDrive / GDrive.',
+    deskripsi: 'Dokumentasi Hasil Evaluasi Kinerja dan Dialog Evaluasi Kinerja pegawai.',
+  },
+  {
+    label: 'Laporan Capaian Kinerja',
+    nama: 'Laporan Capaian Kinerja Pegawai',
+    submenu: 'dokumen-kinerja',
+    bagian: 'pegawai',
+    subkategori: 'Laporan Capaian Kinerja',
+    kategori: 'Laporan Kinerja',
+    ikon: 'bar-chart',
+    warna: 'amber',
+    deskripsi: 'Folder laporan capaian kinerja pegawai per periode pada OneDrive / GDrive.',
+  },
+  {
+    label: 'Individual Performance Report',
+    nama: 'Arsip Individual Performance Report (IPR)',
+    submenu: 'dokumen-kinerja',
+    bagian: 'pegawai',
+    subkategori: 'Individual Performance Report',
+    kategori: 'Prestasi Unit',
+    ikon: 'file-text',
+    warna: 'rose',
+    deskripsi: 'Tautan direktori Individual Performance Report pegawai Kanwil DJPb.',
   },
   {
     label: 'Laporan Kinerja (LAKIN)',
@@ -244,6 +357,15 @@ function resolveLinkSubmenu(item: KinerjaSharepointLink): KinerjaSubmenuKey {
 function resolveLinkBagian(item: KinerjaSharepointLink): KinerjaDokumenBagian {
   if (item.bagian === 'organisasi' || item.bagian === 'pegawai') return item.bagian;
   return item.kategori === 'SKP & e-Kinerja' ? 'pegawai' : 'organisasi';
+}
+
+function resolveLinkPegawaiSubkategori(item: KinerjaSharepointLink): KinerjaPegawaiSubkategori {
+  if (item.subkategori && PEGAWAI_SUBKATEGORI_CONFIGS.some((s) => s.key === item.subkategori)) {
+    return item.subkategori;
+  }
+  if (item.kategori === 'Dialog Kinerja') return 'HEK/DEK';
+  if (item.kategori === 'Laporan Kinerja') return 'Laporan Capaian Kinerja';
+  return 'SKP';
 }
 
 function getStorageProviderInfo(rawUrl: string): { provider: string; host: string } {
@@ -295,6 +417,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
   const [formUrl, setFormUrl] = useState('');
   const [formSubmenu, setFormSubmenu] = useState<KinerjaSubmenuKey>(mode);
   const [formBagian, setFormBagian] = useState<KinerjaDokumenBagian>('organisasi');
+  const [formSubkategori, setFormSubkategori] = useState<KinerjaPegawaiSubkategori>('Manual IKU/IKI Utama');
   const [formCoverUrl, setFormCoverUrl] = useState('');
   const [formPeriode, setFormPeriode] = useState('');
   const [formKategori, setFormKategori] = useState<KinerjaLinkKategori>(activeMeta.defaultKategori);
@@ -304,6 +427,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
   const [formAktif, setFormAktif] = useState(true);
   const [isExtractingCover, setIsExtractingCover] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [collapsedPegawaiSubkats, setCollapsedPegawaiSubkats] = useState<Record<string, boolean>>({});
 
   const [viewingReport, setViewingReport] = useState<KinerjaSharepointLink | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<KinerjaSharepointLink | null>(null);
@@ -363,6 +487,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
       return (
         item.nama.toLowerCase().includes(q) ||
         item.kategori.toLowerCase().includes(q) ||
+        (item.subkategori || '').toLowerCase().includes(q) ||
         item.deskripsi.toLowerCase().includes(q) ||
         item.url.toLowerCase().includes(q)
       );
@@ -378,6 +503,18 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     () => filteredLinks.filter((item) => resolveLinkBagian(item) === 'pegawai'),
     [filteredLinks],
   );
+
+  const pegawaiLinksBySubkategori = useMemo(() => {
+    const grouped = new Map<KinerjaPegawaiSubkategori, KinerjaSharepointLink[]>();
+    for (const cfg of PEGAWAI_SUBKATEGORI_CONFIGS) {
+      grouped.set(cfg.key, []);
+    }
+    for (const item of pegawaiLinks) {
+      const key = resolveLinkPegawaiSubkategori(item);
+      grouped.get(key)?.push(item);
+    }
+    return grouped;
+  }, [pegawaiLinks]);
 
   const canReorder = Boolean(
     canManage && !searchText.trim() && effectiveSelectedKategori === 'Semua' && submenuAllLinks.length > 1,
@@ -400,25 +537,30 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     preset?: PresetTemplate;
     submenu?: KinerjaSubmenuKey;
     bagian?: KinerjaDokumenBagian;
+    subkategori?: KinerjaPegawaiSubkategori;
   }) => {
     const preset = options?.preset;
     const targetSubmenu = preset?.submenu || options?.submenu || mode;
     const targetMeta = SUBMENU_CONFIGS.find((s) => s.key === targetSubmenu) || activeMeta;
     const targetBagian: KinerjaDokumenBagian =
       preset?.bagian || options?.bagian || 'organisasi';
+    const targetSubkategori: KinerjaPegawaiSubkategori =
+      preset?.subkategori || options?.subkategori || 'Manual IKU/IKI Utama';
+    const targetSubkatMeta = PEGAWAI_SUBKATEGORI_CONFIGS.find((s) => s.key === targetSubkategori);
 
     setEditingItem(null);
     setFormNama(preset ? preset.nama : '');
     setFormUrl('');
     setFormSubmenu(targetSubmenu);
     setFormBagian(targetBagian);
+    setFormSubkategori(targetSubkategori);
     setFormCoverUrl('');
     setFormPeriode('');
     setFormKategori(
       preset
         ? preset.kategori
         : targetSubmenu === 'dokumen-kinerja' && targetBagian === 'pegawai'
-          ? 'SKP & e-Kinerja'
+          ? (targetSubkatMeta?.defaultKategori || 'SKP & e-Kinerja')
           : targetMeta.defaultKategori,
     );
     setFormDeskripsi(preset ? preset.deskripsi : '');
@@ -434,6 +576,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     setFormUrl(item.url);
     setFormSubmenu(resolveLinkSubmenu(item));
     setFormBagian(resolveLinkBagian(item));
+    setFormSubkategori(resolveLinkPegawaiSubkategori(item));
     setFormCoverUrl(item.coverUrl || '');
     setFormPeriode(item.periode || '');
     setFormKategori(item.kategori);
@@ -563,6 +706,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
       url: validatedUrl,
       submenu: formSubmenu,
       ...(formSubmenu === 'dokumen-kinerja' ? { bagian: formBagian } : {}),
+      ...(formSubmenu === 'dokumen-kinerja' && formBagian === 'pegawai'
+        ? { subkategori: formSubkategori }
+        : {}),
       ...(validatedCover ? { coverUrl: validatedCover } : {}),
       ...(cleanPeriode ? { periode: cleanPeriode } : {}),
       kategori: formKategori,
@@ -1106,9 +1252,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
             })}
           </section>
 
-          {/* Card Besar 2: Dokumen Kinerja Pegawai */}
+          {/* Card Besar 2: Dokumen Kinerja Pegawai (berisi 6 Card Subkategori) */}
           <section className="rounded-2xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 sm:p-6 dark:border-[#243B61] dark:bg-[#0F1F38]">
-            <div className="mb-4 flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
+            <div className="mb-5 flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
               <div className="flex min-w-0 items-start gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600/10 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
                   <Users className="h-5 w-5" />
@@ -1119,11 +1265,11 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       Dokumen Kinerja Pegawai
                     </h2>
                     <span className="font-mono-tabular text-xs font-medium text-slate-500 dark:text-slate-400">
-                      · {pegawaiLinks.length} tautan
+                      · 6 subkategori · {pegawaiLinks.length} tautan
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Folder SKP, e-Kinerja, evaluasi berkala, eviden capaian individu, dan dialog kinerja pegawai
+                    Pilih subkategori dokumen kinerja individu untuk mengakses kartu tautan menuju OneDrive / Google Drive
                   </p>
                 </div>
               </div>
@@ -1142,18 +1288,154 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               )}
             </div>
 
-            {renderSmall16x9Grid(pegawaiLinks, {
-              title: searchText || effectiveSelectedKategori !== 'Semua'
-                ? 'Tidak ada tautan Dokumen Kinerja Pegawai yang cocok'
-                : 'Belum Ada Kartu Tautan Dokumen Kinerja Pegawai',
-              description:
-                'Tambahkan kartu 16:9 berisi tautan OneDrive atau Google Drive agar pegawai dapat langsung mengunggah SKP dan eviden kinerja individu.',
-              buttonLabel: 'Tambah Kartu Pegawai',
-              bagian: 'pegawai',
-              presets: PRESET_TEMPLATES.filter(
-                (p) => p.submenu === 'dokumen-kinerja' && p.bagian === 'pegawai',
-              ),
-            })}
+            {(() => {
+              const hasActiveFilter = Boolean(searchText.trim() || effectiveSelectedKategori !== 'Semua');
+              const subkatsToShow = hasActiveFilter
+                ? PEGAWAI_SUBKATEGORI_CONFIGS.filter(
+                    (cfg) => (pegawaiLinksBySubkategori.get(cfg.key)?.length || 0) > 0,
+                  )
+                : PEGAWAI_SUBKATEGORI_CONFIGS;
+
+              if (subkatsToShow.length === 0) {
+                return (
+                  <div className="rounded-xl border border-dashed border-[#D7E0EC] bg-[#F8FAFC] p-5 text-center dark:border-[#243B61] dark:bg-[#0A162B]">
+                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      Tidak ada tautan Dokumen Kinerja Pegawai yang cocok
+                    </p>
+                    <p className="mx-auto mt-1 max-w-lg text-xs leading-relaxed text-slate-500 dark:text-slate-300">
+                      Ubah kata kunci pencarian atau pilih kategori lain untuk menampilkan subkategori dokumen kinerja pegawai.
+                    </p>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="space-y-4">
+                  {subkatsToShow.map((subkat) => {
+                    const SubkatIcon = subkat.icon;
+                    const subkatItems = pegawaiLinksBySubkategori.get(subkat.key) || [];
+                    const isCollapsed = Boolean(collapsedPegawaiSubkats[subkat.key]);
+
+                    return (
+                      <div
+                        key={subkat.key}
+                        className={`rounded-xl border border-[#E5EAF1] bg-[#F8FAFC]/80 p-4 transition-colors dark:border-[#243B61] dark:bg-[#0A162B]/80 ${subkat.borderAccentClass}`}
+                      >
+                        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCollapsedPegawaiSubkats((prev) => ({
+                                ...prev,
+                                [subkat.key]: !prev[subkat.key],
+                              }))
+                            }
+                            aria-expanded={!isCollapsed}
+                            className="flex min-w-0 flex-1 items-start gap-3 text-left"
+                          >
+                            <div
+                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${subkat.iconBoxClass}`}
+                            >
+                              <SubkatIcon className="h-4.5 w-4.5" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                                  {subkat.key}
+                                </h3>
+                                <span className="font-mono-tabular text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                  · {subkatItems.length} tautan
+                                </span>
+                              </div>
+                              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                                {subkat.description}
+                              </p>
+                            </div>
+                          </button>
+
+                          <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-center">
+                            {canManage && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openCreateModal({
+                                    submenu: 'dokumen-kinerja',
+                                    bagian: 'pegawai',
+                                    subkategori: subkat.key,
+                                  })
+                                }
+                                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-[11px] font-semibold text-pintu-ink transition hover:border-pintu-primary whitespace-nowrap dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-pintu-accent-dark dark:hover:border-pintu-accent"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                                Tambah Tautan
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCollapsedPegawaiSubkats((prev) => ({
+                                  ...prev,
+                                  [subkat.key]: !prev[subkat.key],
+                                }))
+                              }
+                              aria-label={
+                                isCollapsed ? `Tampilkan ${subkat.key}` : `Ciutkan ${subkat.key}`
+                              }
+                              title={isCollapsed ? 'Tampilkan kartu tautan' : 'Ciutkan'}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5EAF1] bg-white text-slate-500 transition hover:text-slate-800 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-300 dark:hover:text-white"
+                            >
+                              {isCollapsed ? (
+                                <ChevronDown className="h-4 w-4" />
+                              ) : (
+                                <ChevronUp className="h-4 w-4" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {!isCollapsed && (
+                          <div className="mt-3.5 border-t border-[#E5EAF1]/90 pt-3.5 dark:border-[#243B61]/80">
+                            {subkatItems.length === 0 ? (
+                              <div className="flex flex-col items-start justify-between gap-2 rounded-lg border border-dashed border-[#D7E0EC] bg-white/80 px-4 py-3 sm:flex-row sm:items-center dark:border-[#243B61] dark:bg-[#0F1F38]/70">
+                                <p className="text-xs text-slate-500 dark:text-slate-400">
+                                  {canManage
+                                    ? `Belum ada kartu tautan OneDrive / Google Drive untuk subkategori ${subkat.key}.`
+                                    : `Tautan ${subkat.key} belum tersedia saat ini.`}
+                                </p>
+                                {canManage && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openCreateModal({
+                                        submenu: 'dokumen-kinerja',
+                                        bagian: 'pegawai',
+                                        subkategori: subkat.key,
+                                      })
+                                    }
+                                    className="inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-md bg-pintu-primary px-3 text-[11px] font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary whitespace-nowrap"
+                                  >
+                                    <Plus className="h-3 w-3 text-pintu-accent" />
+                                    Tambah ke {subkat.key}
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              renderSmall16x9Grid(subkatItems, {
+                                title: '',
+                                description: '',
+                                buttonLabel: 'Tambah Tautan',
+                                bagian: 'pegawai',
+                                presets: [],
+                              })
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </section>
         </div>
       ) : mode === 'laporan' ? (
@@ -1453,6 +1735,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       setFormNama(preset.nama);
                       setFormSubmenu(preset.submenu);
                       if (preset.bagian) setFormBagian(preset.bagian);
+                      if (preset.subkategori) setFormSubkategori(preset.subkategori);
                       setFormKategori(preset.kategori);
                       setFormIkon(preset.ikon);
                       setFormWarna(preset.warna);
@@ -1525,6 +1808,32 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               </div>
             )}
           </div>
+
+          {formSubmenu === 'dokumen-kinerja' && formBagian === 'pegawai' && (
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
+                Subkategori Dokumen Kinerja Pegawai <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={formSubkategori}
+                onChange={(e) => {
+                  const nextSubkat = e.target.value as KinerjaPegawaiSubkategori;
+                  setFormSubkategori(nextSubkat);
+                  const foundMeta = PEGAWAI_SUBKATEGORI_CONFIGS.find((s) => s.key === nextSubkat);
+                  if (foundMeta && !editingItem) {
+                    setFormKategori(foundMeta.defaultKategori);
+                  }
+                }}
+                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
+              >
+                {PEGAWAI_SUBKATEGORI_CONFIGS.map((subkat) => (
+                  <option key={subkat.key} value={subkat.key}>
+                    {subkat.key}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className={formSubmenu === 'laporan' ? 'grid grid-cols-1 gap-3 sm:grid-cols-3' : ''}>
             <div className={formSubmenu === 'laporan' ? 'sm:col-span-2' : ''}>

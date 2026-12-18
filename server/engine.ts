@@ -4759,6 +4759,14 @@ export class PintuEngine {
             'Referensi & Template',
             'Lainnya',
           ];
+          const validPegawaiSubkategori = [
+            'Manual IKU/IKI Utama',
+            'Katalog dan Manual IKI Tambahan',
+            'SKP',
+            'HEK/DEK',
+            'Laporan Capaian Kinerja',
+            'Individual Performance Report',
+          ] as const;
           const rawLinks = Array.isArray(cfgUpdates.kinerjaLinks) ? cfgUpdates.kinerjaLinks : [];
           cfgUpdates.kinerjaLinks = rawLinks.map((item, idx) => {
             const nama = String(item?.nama || '').trim();
@@ -4793,6 +4801,17 @@ export class PintuEngine {
                     ? 'pegawai'
                     : 'organisasi'
                 : undefined;
+            const rawSubkat = String(item?.subkategori || '').trim();
+            const resolvedSubkat =
+              resolvedSub === 'dokumen-kinerja' && resolvedBag === 'pegawai'
+                ? (validPegawaiSubkategori as readonly string[]).includes(rawSubkat)
+                  ? (rawSubkat as (typeof validPegawaiSubkategori)[number])
+                  : resolvedKat === 'Dialog Kinerja'
+                    ? 'HEK/DEK'
+                    : resolvedKat === 'Laporan Kinerja'
+                      ? 'Laporan Capaian Kinerja'
+                      : 'SKP'
+                : undefined;
             const rawCover = String(item?.coverUrl || '').trim();
             let validCover: string | undefined;
             if (rawCover) {
@@ -4821,6 +4840,7 @@ export class PintuEngine {
               url: validUrl,
               submenu: resolvedSub,
               ...(resolvedBag ? { bagian: resolvedBag } : {}),
+              ...(resolvedSubkat ? { subkategori: resolvedSubkat } : {}),
               ...(validCover ? { coverUrl: validCover } : {}),
               ...(cleanPeriode ? { periode: cleanPeriode } : {}),
               kategori: resolvedKat,

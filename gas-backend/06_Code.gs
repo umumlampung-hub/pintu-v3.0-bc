@@ -2509,6 +2509,14 @@ function doPost(e) {
             'Laporan Kinerja', 'Dialog Kinerja', 'MTL DAMS', 'MTL DKRO',
             'Prestasi Unit', 'Referensi & Template', 'Lainnya'
           ];
+          var validPegawaiSubkatGas = [
+            'Manual IKU/IKI Utama',
+            'Katalog dan Manual IKI Tambahan',
+            'SKP',
+            'HEK/DEK',
+            'Laporan Capaian Kinerja',
+            'Individual Performance Report'
+          ];
           var cleanKinerjaGas = rawKinerjaGas.map(function (item, idx) {
             var knrId = String((item && item.id) || ('KNR-' + Date.now() + '-' + idx)).trim();
             var knrNama = String((item && item.nama) || '').trim();
@@ -2522,6 +2530,7 @@ function doPost(e) {
             var knrSubRaw = String((item && item.submenu) || 'dokumen-kinerja').trim();
             var knrSub = validKinerjaSubGas.indexOf(knrSubRaw) !== -1 ? knrSubRaw : 'dokumen-kinerja';
             var knrBagRaw = String((item && item.bagian) || '').trim();
+            var knrSubkatRaw = String((item && item.subkategori) || '').trim();
             var knrCoverRaw = String((item && item.coverUrl) || '').trim();
             var knrCover = '';
             if (knrCoverRaw) {
@@ -2552,6 +2561,11 @@ function doPost(e) {
               knrObj.bagian = (knrBagRaw === 'organisasi' || knrBagRaw === 'pegawai')
                 ? knrBagRaw
                 : (knrKat === 'SKP & e-Kinerja' ? 'pegawai' : 'organisasi');
+              if (knrObj.bagian === 'pegawai') {
+                knrObj.subkategori = validPegawaiSubkatGas.indexOf(knrSubkatRaw) !== -1
+                  ? knrSubkatRaw
+                  : (knrKat === 'Dialog Kinerja' ? 'HEK/DEK' : (knrKat === 'Laporan Kinerja' ? 'Laporan Capaian Kinerja' : 'SKP'));
+              }
             }
             if (knrCover) knrObj.coverUrl = knrCover;
             if (knrPeriode) knrObj.periode = knrPeriode;

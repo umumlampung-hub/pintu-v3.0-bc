@@ -649,6 +649,14 @@ export type KinerjaSubmenuKey =
 
 export type KinerjaDokumenBagian = 'organisasi' | 'pegawai';
 
+export type KinerjaPegawaiSubkategori =
+  | 'Manual IKU/IKI Utama'
+  | 'Katalog dan Manual IKI Tambahan'
+  | 'SKP'
+  | 'HEK/DEK'
+  | 'Laporan Capaian Kinerja'
+  | 'Individual Performance Report';
+
 export type KinerjaLinkKategori =
   | 'Eviden IKU'
   | 'SKP & e-Kinerja'
@@ -668,6 +676,7 @@ export interface KinerjaSharepointLink {
   url: string;
   submenu?: KinerjaSubmenuKey;
   bagian?: KinerjaDokumenBagian;
+  subkategori?: KinerjaPegawaiSubkategori;
   coverUrl?: string;
   periode?: string;
   kategori: KinerjaLinkKategori;

@@ -6,6 +6,7 @@ import type {
   HelpdeskSarprasTicket,
   KinerjaDokumenBagian,
   KinerjaLinkKategori,
+  KinerjaPegawaiSubkategori,
   KinerjaSharepointLink,
   KinerjaSubmenuKey,
   MenuId,
@@ -325,6 +326,15 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     'Lainnya',
   ];
 
+  const validPegawaiSubkategori: KinerjaPegawaiSubkategori[] = [
+    'Manual IKU/IKI Utama',
+    'Katalog dan Manual IKI Tambahan',
+    'SKP',
+    'HEK/DEK',
+    'Laporan Capaian Kinerja',
+    'Individual Performance Report',
+  ];
+
   const sanitizeKinerjaLinks = (list: unknown): KinerjaSharepointLink[] => {
     if (!Array.isArray(list)) return [];
     const validIcons: PortalAppIconKey[] = [
@@ -382,6 +392,17 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
               ? 'pegawai'
               : 'organisasi'
           : undefined;
+      const subkatRaw = String(item.subkategori || '').trim() as KinerjaPegawaiSubkategori;
+      const resolvedSubkategori: KinerjaPegawaiSubkategori | undefined =
+        resolvedSubmenu === 'dokumen-kinerja' && resolvedBagian === 'pegawai'
+          ? validPegawaiSubkategori.includes(subkatRaw)
+            ? subkatRaw
+            : resolvedKategori === 'Dialog Kinerja'
+              ? 'HEK/DEK'
+              : resolvedKategori === 'Laporan Kinerja'
+                ? 'Laporan Capaian Kinerja'
+                : 'SKP'
+          : undefined;
       const rawCover = String(item.coverUrl || '').trim();
       let safeCover: string | undefined;
       if (rawCover) {
@@ -412,6 +433,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
         url: safeUrl,
         submenu: resolvedSubmenu,
         ...(resolvedBagian ? { bagian: resolvedBagian } : {}),
+        ...(resolvedSubkategori ? { subkategori: resolvedSubkategori } : {}),
         ...(safeCover ? { coverUrl: safeCover } : {}),
         ...(periodeVal ? { periode: periodeVal } : {}),
         kategori: resolvedKategori,

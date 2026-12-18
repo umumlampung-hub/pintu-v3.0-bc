@@ -200,11 +200,14 @@ function readPengumumanList_() {
 function getBootstrapCoreSnapshot_(actor) {
   var roles = actor && actor.roles ? actor.roles : ['Sekelik'];
   var isPublicOnly = roles.length === 0 || (roles.length === 1 && roles[0] === 'Sekelik');
+  var canAccessKinerja = roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM dan Kinerja') !== -1;
   var cfgObj = buildGasConfigObject_();
   if (isPublicOnly) {
     cfgObj.portalAplikasi = Array.isArray(cfgObj.portalAplikasi)
       ? cfgObj.portalAplikasi.filter(function (app) { return app && app.aktif !== false && Boolean(app.tampilUntukTamu); })
       : [];
+  }
+  if (!canAccessKinerja) {
     cfgObj.kinerjaLinks = [];
   }
   return {
@@ -236,11 +239,14 @@ function getBootstrapRestSnapshot_(actor) {
 function getBootstrapSnapshot_(actor) {
   var roles = actor && actor.roles ? actor.roles : ['Sekelik'];
   var isPublicOnly = roles.length === 0 || (roles.length === 1 && roles[0] === 'Sekelik');
+  var canAccessKinerja = roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM dan Kinerja') !== -1;
   var cfgObj = buildGasConfigObject_();
   if (isPublicOnly) {
     cfgObj.portalAplikasi = Array.isArray(cfgObj.portalAplikasi)
       ? cfgObj.portalAplikasi.filter(function (app) { return app && app.aktif !== false && Boolean(app.tampilUntukTamu); })
       : [];
+  }
+  if (!canAccessKinerja) {
     cfgObj.kinerjaLinks = [];
   }
   var core = {

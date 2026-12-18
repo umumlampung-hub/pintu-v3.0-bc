@@ -1078,10 +1078,14 @@ export class PintuEngine {
           : rawAgenda;
 
         const cfgClone = structuredClone(this.state.snapshot.config);
+        const canAccessKinerja =
+          actorRoles.includes('Admin') || actorRoles.includes('Pelaksana SDM dan Kinerja');
         if (isPublic) {
           cfgClone.portalAplikasi = Array.isArray(cfgClone.portalAplikasi)
             ? cfgClone.portalAplikasi.filter((app) => app.aktif !== false && Boolean(app.tampilUntukTamu))
             : [];
+        }
+        if (!canAccessKinerja) {
           cfgClone.kinerjaLinks = [];
         }
 
@@ -1187,6 +1191,11 @@ export class PintuEngine {
             fullUserNameMap.get(a.createdBy) ||
             (a.createdBy === 'SYSTEM' ? 'Sistem' : undefined),
         }));
+        const canAccessKinerjaFull =
+          actorRoles.includes('Admin') || actorRoles.includes('Pelaksana SDM dan Kinerja');
+        if (!canAccessKinerjaFull) {
+          snap.config.kinerjaLinks = [];
+        }
         if (isPublic) {
           const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
           const maxUpcomingDate = new Date(new Date(`${todayWib}T00:00:00Z`).getTime() + 7 * 86400000)

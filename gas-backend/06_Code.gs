@@ -2649,7 +2649,7 @@ function doPost(e) {
             }
           } catch (eHlpFile) {}
         }
-        var isInternalUserForCover = roles.length > 0 && !(roles.length === 1 && roles[0] === 'Sekelik');
+        var isInternalUserForCover = roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM dan Kinerja') !== -1;
         var isKinerjaCoverFile = false;
         if (!isOwnAvatarFile && !isOwnSipFile && !isOwnHelpdeskFile && isInternalUserForCover) {
           try {

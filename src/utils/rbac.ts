@@ -79,7 +79,6 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'kalender',
     'ruang-pimpinan',
     'analitik',
-    ...KINERJA_SUBMENUS,
     'helpdesk-sarpras',
   ],
   'Pimpinan Tingkat 2': [
@@ -87,7 +86,6 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'kalender',
     'ruang-pimpinan',
     'analitik',
-    ...KINERJA_SUBMENUS,
     'helpdesk-sarpras',
   ],
   'Sekretaris Pimpinan Tingkat 1': [
@@ -101,7 +99,6 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'rumah-dinas',
     'helpdesk-sarpras',
     'kehadiran-lembur',
-    ...KINERJA_SUBMENUS,
     'laporan',
   ],
   'Sekretaris Pimpinan Tingkat 2': [
@@ -117,7 +114,6 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'rumah-dinas',
     'helpdesk-sarpras',
     'kehadiran-lembur',
-    ...KINERJA_SUBMENUS,
     'laporan',
   ],
   'Pelaksana TURT': [
@@ -129,7 +125,6 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'rumah-dinas',
     'helpdesk-sarpras',
     'kehadiran-lembur',
-    ...KINERJA_SUBMENUS,
     'laporan',
   ],
   'Pelaksana SDM dan Kinerja': [
@@ -147,7 +142,6 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'dashboard',
     'kalender',
     'helpdesk-sarpras',
-    ...KINERJA_SUBMENUS,
     'belanja-ringkasan',
     'belanja-rencana',
     'belanja-revisi',
@@ -162,7 +156,6 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'rumah-dinas',
     'helpdesk-sarpras',
     'kehadiran-lembur',
-    ...KINERJA_SUBMENUS,
   ],
   Sekelik: ['dashboard'],
 };

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   Award,
@@ -22,6 +22,7 @@ import {
   Layers,
   ListChecks,
   Loader2,
+  MoreVertical,
   Pencil,
   Plus,
   Search,
@@ -407,52 +408,6 @@ function resolvePengumumanStyleFromColor(color: Exclude<PortalAppColorKey, 'auto
   }
 }
 
-const DokumenKinerjaCarouselRow: React.FC<{
-  itemCount: number;
-  children: React.ReactNode;
-}> = ({ itemCount, children }) => {
-  const trackRef = useRef<HTMLDivElement | null>(null);
-
-  const scrollTrack = (direction: -1 | 1) => {
-    const el = trackRef.current;
-    if (!el) return;
-    el.scrollBy({ left: direction * 260, behavior: 'smooth' });
-  };
-
-  return (
-    <div className="space-y-2">
-      {itemCount > 1 && (
-        <div className="hidden items-center justify-end gap-1 sm:flex">
-          <button
-            type="button"
-            onClick={() => scrollTrack(-1)}
-            aria-label="Geser kartu tautan ke kiri"
-            title="Geser ke kiri"
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-200 dark:hover:bg-[#1B355C] dark:hover:text-slate-100"
-          >
-            <ChevronLeft className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => scrollTrack(1)}
-            aria-label="Geser kartu tautan ke kanan"
-            title="Geser ke kanan"
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-200 dark:hover:bg-[#1B355C] dark:hover:text-slate-100"
-          >
-            <ChevronRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-      <div
-        ref={trackRef}
-        className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1 scroll-smooth"
-      >
-        {children}
-      </div>
-    </div>
-  );
-};
-
 export interface ManajemenKinerjaViewProps {
   mode?: KinerjaSubmenuKey;
 }
@@ -544,6 +499,25 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
 
   const [viewingReport, setViewingReport] = useState<KinerjaSharepointLink | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<KinerjaSharepointLink | null>(null);
+  const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openActionMenuId) return;
+    const handleOutside = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-kinerja-action-menu]')) return;
+      setOpenActionMenuId(null);
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenActionMenuId(null);
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [openActionMenuId]);
 
   const openPdfReport = (item: KinerjaSharepointLink) => {
     recordRecentAccess(item.id);
@@ -1003,7 +977,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     setActiveMenu(sub.menuId);
   };
 
-  const renderPengumumanStyleLinkCarousel = (
+  const renderDokumenKinerjaGrid = (
     items: KinerjaSharepointLink[],
     emptyConfig: {
       title: string;
@@ -1060,7 +1034,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     }
 
     return (
-      <DokumenKinerjaCarouselRow itemCount={items.length}>
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {items.map((item, idx) => {
           const Icon = resolvePortalAppIcon(item.ikon, item.kategori);
           const theme = resolvePortalAppTheme(item.warna, item.kategori);
@@ -1068,6 +1042,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
           const storageInfo = getStorageProviderInfo(item.url);
           const isInactive = item.aktif === false;
           const isPinned = quickPrefs.pinnedIds.includes(item.id);
+          const isMenuOpen = openActionMenuId === item.id;
           const isDragging = draggingId === item.id;
           const isDragTarget =
             dragOverId === item.id && draggingId && draggingId !== item.id && groupIds.has(draggingId);
@@ -1100,11 +1075,11 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                 setDraggingId(null);
                 setDragOverId(null);
               }}
-              className="flex w-[236px] shrink-0 snap-start flex-col gap-1.5 sm:w-[248px]"
+              className="group relative"
             >
-              {/* Desain & Ukuran Card Pengumuman/Himbauan (16:9 · w-[236px] sm:w-[248px]) */}
+              {/* Card Tautan 4 Baris Vertikal (Cover -> Judul -> Keterangan -> Penyedia & Aksi Buka) */}
               <div
-                className={`group relative flex aspect-[16/9] w-full flex-col overflow-hidden rounded-2xl border text-left shadow-xs transition duration-150 hover:-translate-y-0.5 active:scale-[0.98] ${
+                className={`flex h-full flex-col overflow-hidden rounded-2xl border text-left shadow-xs transition duration-150 hover:-translate-y-0.5 active:scale-[0.99] ${
                   isDragging
                     ? 'border-pintu-primary opacity-45 dark:border-pintu-accent'
                     : isDragTarget
@@ -1121,9 +1096,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                   title={item.deskripsi ? `${item.nama} — ${item.deskripsi}` : item.nama}
                   className="flex min-h-0 flex-1 flex-col"
                 >
-                  {/* Visual Cover Band (Pengumuman/Himbauan Style) */}
+                  {/* Baris 1: Pita Visual Kategori */}
                   <div
-                    className={`relative h-[46px] w-full shrink-0 overflow-hidden ${pengumumanStyle.coverBgClass}`}
+                    className={`relative h-[44px] w-full shrink-0 overflow-hidden ${pengumumanStyle.coverBgClass}`}
                   >
                     <img
                       src="/assets/kanwil-lampung.webp"
@@ -1134,10 +1109,14 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       className="h-full w-full object-cover opacity-55 transition duration-200 group-hover:scale-105"
                     />
                     <div className={`absolute inset-0 bg-gradient-to-r ${pengumumanStyle.overlayClass}`} />
-                    <div className="relative z-10 flex h-full items-center justify-between gap-2 px-3 pr-9">
-                      <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-white">
+                    <div
+                      className={`relative z-10 flex h-full items-center gap-2 px-3.5 ${
+                        canManage ? 'pr-20' : 'pr-11'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] font-bold text-white">
                         {canReorder && (
-                          <GripVertical className="hidden h-3 w-3 shrink-0 cursor-grab text-white/75 sm:inline-block" />
+                          <GripVertical className="hidden h-3.5 w-3.5 shrink-0 cursor-grab text-white/75 sm:inline-block" />
                         )}
                         <Icon className="h-3.5 w-3.5 shrink-0 text-white/95" />
                         <span className="truncate">{item.kategori}</span>
@@ -1145,101 +1124,166 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Compact Card Body */}
-                  <div className="flex min-h-0 flex-1 flex-col justify-between px-3 py-2">
-                    <h4 className="line-clamp-2 text-[12.5px] font-bold leading-snug text-slate-900 group-hover:underline dark:text-slate-100">
-                      {item.nama}
-                    </h4>
-                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                  {/* Baris 2, 3, & 4: Judul -> Deskripsi -> Penyedia & Buka Tautan */}
+                  <div className="flex min-h-0 flex-1 flex-col justify-between gap-3 p-3.5">
+                    <div className="min-w-0 space-y-1.5">
+                      {/* Baris 2: Judul Utama Tautan */}
+                      <h4 className="line-clamp-2 text-[13.5px] font-bold leading-snug text-slate-900 group-hover:underline dark:text-slate-100">
+                        {item.nama}
+                      </h4>
+
+                      {/* Baris 3: Deskripsi / Keterangan Singkat */}
+                      <p className="line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                        {item.deskripsi || `Akses dokumen ${item.kategori} melalui ${storageInfo.provider}.`}
+                      </p>
+                    </div>
+
+                    {/* Baris 4: Info Cloud & CTA Buka Tautan */}
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5 text-[11px] dark:border-white/10">
                       <span className="truncate font-medium text-slate-500 dark:text-slate-300">
                         {storageInfo.provider}
                         {isInactive ? ' · Nonaktif' : ''}
                       </span>
                       <span
-                        className={`inline-flex shrink-0 items-center gap-0.5 font-semibold ${pengumumanStyle.labelClass}`}
+                        className={`inline-flex shrink-0 items-center gap-1 font-semibold whitespace-nowrap ${pengumumanStyle.labelClass}`}
                       >
-                        Buka
-                        <ChevronRight className="h-3 w-3" />
+                        Buka Tautan
+                        <ArrowUpRight className="h-3.5 w-3.5" />
                       </span>
                     </div>
                   </div>
                 </a>
+              </div>
 
-                {/* Tombol Favorit / Semat Akses Cepat */}
+              {/* Aksi Pojok Kanan Atas (Favorit & Menu Kelola Terintegrasi) */}
+              <div
+                data-kinerja-action-menu
+                className="absolute top-1 right-1.5 z-20 flex items-center gap-0.5"
+              >
                 <button
                   type="button"
                   onClick={(e) => togglePinItem(item.id, e)}
                   aria-label={isPinned ? `Hapus ${item.nama} dari favorit` : `Sematkan ${item.nama} ke favorit`}
                   title={isPinned ? 'Hapus dari favorit' : 'Simpan ke Akses Cepat'}
-                  className="absolute top-1.5 right-1.5 z-20 flex h-8 w-8 items-center justify-center rounded-lg text-white/85 transition hover:bg-white/15 hover:text-amber-300"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg text-white/90 transition hover:bg-white/15 hover:text-amber-300 sm:h-8 sm:w-8"
                 >
-                  <Star className={`h-3.5 w-3.5 ${isPinned ? 'fill-amber-400 text-amber-300' : ''}`} />
+                  <Star className={`h-4 w-4 sm:h-3.5 sm:w-3.5 ${isPinned ? 'fill-amber-400 text-amber-300' : ''}`} />
                 </button>
+
+                {canManage && (
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setOpenActionMenuId((prev) => (prev === item.id ? null : item.id));
+                    }}
+                    aria-label={`Kelola ${item.nama}`}
+                    aria-haspopup="menu"
+                    aria-expanded={isMenuOpen}
+                    title="Opsi kelola kartu"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg text-white/90 transition hover:bg-white/15 hover:text-white disabled:opacity-40 sm:h-8 sm:w-8"
+                  >
+                    <MoreVertical className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                  </button>
+                )}
+
+                {canManage && isMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute top-10 right-0 z-30 w-48 rounded-xl border border-[#E5EAF1] bg-white p-1.5 shadow-lg dark:border-[#29436E] dark:bg-[#0F1F38]"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={isSaving}
+                      onClick={() => {
+                        setOpenActionMenuId(null);
+                        openEditModal(item);
+                      }}
+                      className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs font-semibold text-slate-700 transition hover:bg-[#F3F5F9] whitespace-nowrap sm:min-h-[34px] dark:text-slate-100 dark:hover:bg-[#152A4A]"
+                    >
+                      <Pencil className="h-3.5 w-3.5 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                      Ubah Tautan
+                    </button>
+
+                    {items.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={isSaving || idx <= 0}
+                          onClick={() => {
+                            setOpenActionMenuId(null);
+                            void handleMoveInGroup(item.id, 'prev', items);
+                          }}
+                          className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs font-medium text-slate-700 transition hover:bg-[#F3F5F9] disabled:opacity-40 whitespace-nowrap sm:min-h-[34px] dark:text-slate-200 dark:hover:bg-[#152A4A]"
+                        >
+                          <ChevronLeft className="h-3.5 w-3.5 shrink-0" />
+                          Geser Lebih Awal
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={isSaving || idx >= items.length - 1}
+                          onClick={() => {
+                            setOpenActionMenuId(null);
+                            void handleMoveInGroup(item.id, 'next', items);
+                          }}
+                          className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs font-medium text-slate-700 transition hover:bg-[#F3F5F9] disabled:opacity-40 whitespace-nowrap sm:min-h-[34px] dark:text-slate-200 dark:hover:bg-[#152A4A]"
+                        >
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                          Geser Lebih Akhir
+                        </button>
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={isSaving}
+                      onClick={() => {
+                        setOpenActionMenuId(null);
+                        void handleToggleAktif(item);
+                      }}
+                      className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs font-medium text-slate-700 transition hover:bg-[#F3F5F9] whitespace-nowrap sm:min-h-[34px] dark:text-slate-200 dark:hover:bg-[#152A4A]"
+                    >
+                      {isInactive ? (
+                        <>
+                          <Eye className="h-3.5 w-3.5 shrink-0" />
+                          Tampilkan Kartu
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="h-3.5 w-3.5 shrink-0" />
+                          Sembunyikan Kartu
+                        </>
+                      )}
+                    </button>
+
+                    <div className="my-1 border-t border-[#E5EAF1] dark:border-[#243B61]" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={isSaving}
+                      onClick={() => {
+                        setOpenActionMenuId(null);
+                        setDeleteTarget(item);
+                      }}
+                      className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs font-semibold text-rose-600 transition hover:bg-rose-50 whitespace-nowrap sm:min-h-[34px] dark:text-rose-300 dark:hover:bg-rose-950/50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                      Hapus Kartu
+                    </button>
+                  </div>
+                )}
               </div>
-
-              {/* Toolbar Kelola Khusus Admin & Pelaksana SDM dan Kinerja */}
-              {canManage && (
-                <div className="flex items-center justify-between gap-1 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] px-1.5 py-1 text-[11px] dark:border-[#243B61] dark:bg-[#0A162B]">
-                  <div className="flex items-center gap-0.5">
-                    <button
-                      type="button"
-                      disabled={isSaving || idx <= 0}
-                      onClick={() => void handleMoveInGroup(item.id, 'prev', items)}
-                      title="Geser lebih awal"
-                      aria-label={`Geser ${item.nama} ke kiri`}
-                      className="flex h-8 w-8 items-center justify-center rounded-md text-slate-600 transition hover:bg-white disabled:opacity-35 sm:h-7 sm:w-7 dark:text-slate-300 dark:hover:bg-[#152A4A]"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isSaving || idx >= items.length - 1}
-                      onClick={() => void handleMoveInGroup(item.id, 'next', items)}
-                      title="Geser lebih akhir"
-                      aria-label={`Geser ${item.nama} ke kanan`}
-                      className="flex h-8 w-8 items-center justify-center rounded-md text-slate-600 transition hover:bg-white disabled:opacity-35 sm:h-7 sm:w-7 dark:text-slate-300 dark:hover:bg-[#152A4A]"
-                    >
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isSaving}
-                      onClick={() => void handleToggleAktif(item)}
-                      title={isInactive ? 'Aktifkan kartu' : 'Sembunyikan kartu'}
-                      aria-label={isInactive ? `Aktifkan ${item.nama}` : `Sembunyikan ${item.nama}`}
-                      className="flex h-8 w-8 items-center justify-center rounded-md text-slate-600 transition hover:bg-white disabled:opacity-40 sm:h-7 sm:w-7 dark:text-slate-300 dark:hover:bg-[#152A4A]"
-                    >
-                      {isInactive ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-0.5">
-                    <button
-                      type="button"
-                      disabled={isSaving}
-                      onClick={() => openEditModal(item)}
-                      className="inline-flex h-8 items-center gap-1 rounded-md px-2 font-semibold text-pintu-ink transition hover:bg-white disabled:opacity-40 whitespace-nowrap sm:h-7 dark:text-pintu-accent-dark dark:hover:bg-[#152A4A]"
-                    >
-                      <Pencil className="h-3 w-3" />
-                      Ubah
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isSaving}
-                      onClick={() => setDeleteTarget(item)}
-                      title="Hapus kartu"
-                      aria-label={`Hapus ${item.nama}`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-md font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-40 sm:h-7 sm:w-7 dark:text-rose-300 dark:hover:bg-rose-950/50"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
           );
         })}
-      </DokumenKinerjaCarouselRow>
+      </div>
     );
   };
 
@@ -1901,7 +1945,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               )}
             </div>
 
-            {renderPengumumanStyleLinkCarousel(organisasiLinks, {
+            {renderDokumenKinerjaGrid(organisasiLinks, {
               title: searchText || effectiveSelectedKategori !== 'Semua'
                 ? 'Tidak ada tautan Dokumen Kinerja Organisasi yang cocok'
                 : 'Belum Ada Kartu Tautan Dokumen Kinerja Organisasi',
@@ -2120,7 +2164,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                                 )}
                               </div>
                             ) : (
-                              renderPengumumanStyleLinkCarousel(subkatItems, {
+                              renderDokumenKinerjaGrid(subkatItems, {
                                 title: '',
                                 description: '',
                                 buttonLabel: 'Tambah Tautan',

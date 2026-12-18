@@ -33,7 +33,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ModalShell } from '../components/CommonUI';
+import { MenuLoadingFallback, ModalShell, PaginationControls } from '../components/CommonUI';
 import { PdfReportViewerModal, ReportCoverThumbnail } from '../components/PdfReportViewerModal';
 import { usePintu } from '../context/PintuContext';
 import type {
@@ -46,6 +46,7 @@ import type {
   PortalAppColorKey,
   PortalAppIconKey,
 } from '../types/pintu';
+import { paginateList } from '../utils/formatters';
 import {
   compressCoverImageFile,
   extractPdfFirstPageThumbnail,
@@ -415,7 +416,7 @@ export interface ManajemenKinerjaViewProps {
 export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
   mode = 'dokumen-kinerja',
 }) => {
-  const { snapshot, currentUser, token, performAction, notify, setActiveMenu } = usePintu();
+  const { snapshot, currentUser, token, isLoading, performAction, notify, setActiveMenu } = usePintu();
   const canManage = canManageKinerjaLinks(currentUser);
   const allLinks = snapshot.config.kinerjaLinks || [];
   const quickPrefsKey = `pintu_kinerja_quick_${currentUser?.userId || 'guest'}`;
@@ -429,6 +430,8 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
   const [selectedKategori, setSelectedKategori] = useState<'Semua' | KinerjaLinkKategori>('Semua');
   const [selectedPegawaiSubkat, setSelectedPegawaiSubkat] = useState<'Semua' | KinerjaPegawaiSubkategori>('Semua');
   const [showInactive, setShowInactive] = useState(false);
+  const [listPage, setListPage] = useState(1);
+  const [orgPage, setOrgPage] = useState(1);
 
   const [quickPrefs, setQuickPrefs] = useState<KinerjaQuickPrefs>({ pinnedIds: [], recentIds: [] });
 
@@ -626,6 +629,13 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     });
   }, [baseVisibleLinks, effectiveSelectedKategori, searchText]);
 
+  useEffect(() => {
+    setListPage(1);
+    setOrgPage(1);
+  }, [mode, searchText, effectiveSelectedKategori, showInactive]);
+
+  const pagedFilteredLinks = paginateList(filteredLinks, listPage, 10);
+
   // Pencarian lintas submenu lain agar user PWA tidak perlu berpindah-pindah tab saat mencari
   const crossSubmenuMatches = useMemo(() => {
     const q = searchText.trim().toLowerCase();
@@ -658,6 +668,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     () => filteredLinks.filter((item) => resolveLinkBagian(item) === 'organisasi'),
     [filteredLinks],
   );
+  const pagedOrganisasiLinks = paginateList(organisasiLinks, orgPage, 10);
 
   const pegawaiLinks = useMemo(
     () => filteredLinks.filter((item) => resolveLinkBagian(item) === 'pegawai'),
@@ -840,11 +851,14 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     let validatedCover: string | undefined;
     if (cleanCover) {
       if (
-        cleanCover.startsWith('data:image/') ||
+        /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(cleanCover) ||
         cleanCover.startsWith('drive:') ||
-        cleanCover.startsWith('/')
+        (cleanCover.startsWith('/') && !cleanCover.startsWith('//'))
       ) {
         validatedCover = cleanCover;
+      } else if (cleanCover.startsWith('data:')) {
+        notify('error', 'Gambar cover harus berformat JPG, PNG, WebP, atau GIF.');
+        return;
       } else {
         try {
           const parsedCover = new URL(cleanCover);
@@ -1535,6 +1549,10 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
   const ActiveSubmenuIcon = activeMeta.icon;
   const presetsForCurrentSubmenu = PRESET_TEMPLATES.filter((p) => p.submenu === mode);
 
+  if (isLoading && allLinks.length === 0) {
+    return <MenuLoadingFallback />;
+  }
+
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Header Page */}
@@ -1722,7 +1740,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               {count > 0 && (
                 <span
                   className={`font-mono-tabular text-[11px] ${
-                    isActive ? 'opacity-85' : 'text-slate-400 dark:text-slate-400'
+                    isActive ? 'opacity-85' : 'text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   ({count})
@@ -1943,7 +1961,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               )}
             </div>
 
-            {renderDokumenKinerjaGrid(organisasiLinks, {
+            {renderDokumenKinerjaGrid(pagedOrganisasiLinks.rows, {
               title: searchText || effectiveSelectedKategori !== 'Semua'
                 ? 'Tidak ada tautan Dokumen Kinerja Organisasi yang cocok'
                 : 'Belum Ada Kartu Tautan Dokumen Kinerja Organisasi',
@@ -1955,6 +1973,16 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                 (p) => p.submenu === 'dokumen-kinerja' && p.bagian === 'organisasi',
               ),
             })}
+            {organisasiLinks.length > 10 && (
+              <div className="mt-4">
+                <PaginationControls
+                  page={pagedOrganisasiLinks.safePage}
+                  totalPages={pagedOrganisasiLinks.totalPages}
+                  totalItems={organisasiLinks.length}
+                  onPageChange={setOrgPage}
+                />
+              </div>
+            )}
           </section>
 
           {/* Card Besar 2: Dokumen Kinerja Pegawai (6 Card Subkategori + Filter Fokus Cepat PWA) */}
@@ -2022,7 +2050,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                   >
                     <span className="sm:hidden">{subkat.shortLabel}</span>
                     <span className="hidden sm:inline">{subkat.key}</span>
-                    <span className={`font-mono-tabular ml-1 ${active ? 'opacity-85' : 'text-slate-400'}`}>
+                    <span className={`font-mono-tabular ml-1 ${active ? 'opacity-85' : 'text-slate-600 dark:text-slate-300'}`}>
                       ({count})
                     </span>
                   </button>
@@ -2181,29 +2209,29 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
           </section>
         </div>
       ) : mode === 'laporan' ? (
-        <section className="rounded-2xl border border-[#E5EAF1] bg-white p-4 transition-colors duration-200 sm:p-6 dark:border-[#243B61] dark:bg-[#0F1F38]">
-          <div className="mb-4 flex flex-col gap-2 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
-            <div className="flex min-w-0 items-center gap-3">
+        <section className="rounded-2xl border border-[#E5EAF1] bg-white p-3.5 transition-colors duration-200 sm:p-6 dark:border-[#243B61] dark:bg-[#0F1F38]">
+          <div className="mb-4 flex flex-col gap-2 border-b border-[#E5EAF1] pb-3.5 sm:flex-row sm:items-center sm:justify-between sm:pb-4 dark:border-[#243B61]">
+            <div className="flex min-w-0 items-start gap-3 sm:items-center">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent-dark">
                 <FileText className="h-5 w-5" />
               </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-baseline gap-x-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 sm:justify-start">
                   <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-                    Galeri Laporan Kinerja (PDF)
+                    Galeri Laporan Kinerja
                   </h2>
-                  <span className="font-mono-tabular text-xs font-medium text-slate-500 dark:text-slate-400">
-                    · {filteredLinks.length} laporan
+                  <span className="font-mono-tabular text-xs font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                    {filteredLinks.length} laporan PDF
                   </span>
                 </div>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  Ketuk cover laporan atau Lihat PDF untuk membaca di aplikasi, atau Unduh untuk menyimpan PDF
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  Ketuk sampul atau Baca PDF untuk pratinjau langsung, atau ikon unduh untuk menyimpan dokumen
                 </p>
               </div>
             </div>
 
             {canManage && (
-              <p className="shrink-0 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              <p className="shrink-0 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                 Pengelola: Admin &amp; Pelaksana SDM dan Kinerja
               </p>
             )}
@@ -2216,7 +2244,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                   ? 'Tidak ada laporan PDF yang sesuai pencarian'
                   : 'Belum Ada Laporan Kinerja (PDF) yang Diunggah'}
               </p>
-              <p className="mx-auto mt-1 max-w-lg text-xs leading-relaxed text-slate-500 dark:text-slate-300">
+              <p className="mx-auto mt-1 max-w-lg text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                 {canManage
                   ? 'Unggah dokumen laporan dengan memasukkan URL lokasi file PDF (Google Drive, OneDrive, SharePoint, atau URL PDF langsung) beserta thumbnail cover laporan.'
                   : 'Daftar laporan kinerja berformat PDF belum ditambahkan oleh Admin atau Pelaksana SDM dan Kinerja.'}
@@ -2235,11 +2263,13 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
-              {filteredLinks.map((item, idx) => {
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
+              {pagedFilteredLinks.rows.map((item, idx) => {
+                const globalIdx = (pagedFilteredLinks.safePage - 1) * 10 + idx;
                 const parsedSource = parsePdfReportUrl(item.url);
                 const isInactive = item.aktif === false;
                 const isPinned = quickPrefs.pinnedIds.includes(item.id);
+                const isMenuOpen = openActionMenuId === item.id;
                 const groupIds = new Set(filteredLinks.map((it) => it.id));
                 const isDragging = draggingId === item.id;
                 const isDragTarget =
@@ -2273,7 +2303,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       setDraggingId(null);
                       setDragOverId(null);
                     }}
-                    className={`group flex flex-row gap-3 overflow-hidden rounded-xl border bg-white p-3 transition duration-150 sm:flex-col sm:gap-0 sm:p-0 motion-safe:hover:-translate-y-0.5 dark:bg-[#0A162B] ${
+                    className={`group relative flex flex-col rounded-xl border bg-white transition duration-150 motion-safe:hover:-translate-y-0.5 dark:bg-[#0A162B] ${
+                      isMenuOpen ? 'z-20' : ''
+                    } ${
                       isDragging
                         ? 'border-pintu-primary opacity-45 dark:border-pintu-accent'
                         : isDragTarget
@@ -2281,18 +2313,13 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                           : 'border-[#E5EAF1] hover:border-pintu-primary/50 hover:shadow-md dark:border-[#243B61] dark:hover:border-pintu-accent/55'
                     } ${isInactive ? 'opacity-65' : ''}`}
                   >
-                    {/* Thumbnail Cover Laporan: Compact side thumbnail di mobile PWA, portrait A4 di tablet/desktop */}
+                    {/* Sampul Laporan Rasio 4:5 (2 kolom di PWA, 3-4 kolom di Web) */}
                     <button
                       type="button"
                       onClick={() => openPdfReport(item)}
-                      className="relative aspect-[3/4] w-24 shrink-0 overflow-hidden rounded-lg border border-[#E5EAF1] text-left focus-visible:outline-2 focus-visible:outline-pintu-primary sm:w-full sm:rounded-none sm:border-0 sm:border-b dark:border-[#243B61]"
+                      className="relative aspect-[4/5] w-full shrink-0 overflow-hidden rounded-t-[11px] border-b border-[#E5EAF1] text-left focus-visible:outline-2 focus-visible:outline-pintu-primary dark:border-[#243B61]"
                     >
-                      <span className="block h-full w-full sm:hidden">
-                        <ReportCoverThumbnail item={item} token={token} compact />
-                      </span>
-                      <span className="hidden h-full w-full sm:block">
-                        <ReportCoverThumbnail item={item} token={token} />
-                      </span>
+                      <ReportCoverThumbnail item={item} token={token} />
                       <span className="pointer-events-none absolute inset-0 hidden items-center justify-center bg-slate-950/0 opacity-0 transition duration-200 sm:flex group-hover:bg-slate-950/35 group-hover:opacity-100">
                         <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/95 px-3 py-1.5 text-xs font-bold text-slate-900 shadow-md">
                           <Eye className="h-3.5 w-3.5 text-pintu-primary" />
@@ -2301,82 +2328,205 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                       </span>
                     </button>
 
-                    {/* Info & Aksi Laporan */}
-                    <div className="flex min-w-0 flex-1 flex-col justify-between sm:p-4">
+                    {/* Info, Insight & Aksi Laporan */}
+                    <div className="flex min-w-0 flex-1 flex-col justify-between p-2.5 sm:p-4">
                       <div>
-                        <div className="flex items-start justify-between gap-1.5">
-                          <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                            {item.kategori}
-                            {item.periode ? ` · ${item.periode}` : ''} · {parsedSource.providerLabel}
-                            {isInactive ? ' · Nonaktif' : ''}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={(e) => togglePinItem(item.id, e)}
-                            aria-label={isPinned ? `Hapus ${item.nama} dari favorit` : `Sematkan ${item.nama} ke favorit`}
-                            title={isPinned ? 'Hapus dari favorit' : 'Simpan ke Akses Cepat'}
-                            className="-mt-1 -mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-amber-500 dark:hover:bg-[#152A4A]"
+                        <div className="flex items-start justify-between gap-1">
+                          <div className="min-w-0">
+                            <p className="truncate text-[10.5px] font-semibold text-pintu-ink sm:text-[11px] dark:text-pintu-accent-dark">
+                              {item.periode || item.kategori}
+                              {isInactive ? ' · Nonaktif' : ''}
+                            </p>
+                          </div>
+
+                          <div
+                            data-kinerja-action-menu
+                            className="relative -mt-1 -mr-1 flex shrink-0 items-center"
                           >
-                            <Star className={`h-3.5 w-3.5 ${isPinned ? 'fill-amber-400 text-amber-500' : ''}`} />
-                          </button>
+                            <button
+                              type="button"
+                              onClick={(e) => togglePinItem(item.id, e)}
+                              aria-label={isPinned ? `Hapus ${item.nama} dari favorit` : `Sematkan ${item.nama} ke favorit`}
+                              title={isPinned ? 'Hapus dari favorit' : 'Simpan ke Akses Cepat'}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-amber-500 sm:h-7 sm:w-7 dark:text-slate-400 dark:hover:bg-[#152A4A]"
+                            >
+                              <Star className={`h-3.5 w-3.5 ${isPinned ? 'fill-amber-400 text-amber-500' : ''}`} />
+                            </button>
+
+                            {canManage && (
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setOpenActionMenuId((prev) => (prev === item.id ? null : item.id));
+                                }}
+                                aria-label={`Kelola ${item.nama}`}
+                                aria-haspopup="menu"
+                                aria-expanded={isMenuOpen}
+                                title="Kelola laporan"
+                                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40 sm:hidden dark:text-slate-300 dark:hover:bg-[#152A4A] dark:hover:text-white"
+                              >
+                                <MoreVertical className="h-4 w-4" />
+                              </button>
+                            )}
+
+                            {canManage && isMenuOpen && (
+                              <div
+                                role="menu"
+                                className="absolute top-9 right-0 z-30 w-44 rounded-xl border border-[#E5EAF1] bg-white p-1.5 shadow-xl sm:hidden dark:border-[#29436E] dark:bg-[#0F1F38]"
+                              >
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  disabled={isSaving}
+                                  onClick={() => {
+                                    setOpenActionMenuId(null);
+                                    openEditModal(item);
+                                  }}
+                                  className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs font-semibold text-slate-700 transition hover:bg-[#F3F5F9] whitespace-nowrap dark:text-slate-100 dark:hover:bg-[#152A4A]"
+                                >
+                                  <Pencil className="h-3.5 w-3.5 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                                  Ubah Laporan
+                                </button>
+
+                                {filteredLinks.length > 1 && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      disabled={isSaving || globalIdx <= 0}
+                                      onClick={() => {
+                                        setOpenActionMenuId(null);
+                                        void handleMoveInGroup(item.id, 'prev', filteredLinks);
+                                      }}
+                                      className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs font-medium text-slate-700 transition hover:bg-[#F3F5F9] disabled:opacity-40 whitespace-nowrap dark:text-slate-200 dark:hover:bg-[#152A4A]"
+                                    >
+                                      <ChevronLeft className="h-3.5 w-3.5 shrink-0" />
+                                      Geser Lebih Awal
+                                    </button>
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      disabled={isSaving || globalIdx >= filteredLinks.length - 1}
+                                      onClick={() => {
+                                        setOpenActionMenuId(null);
+                                        void handleMoveInGroup(item.id, 'next', filteredLinks);
+                                      }}
+                                      className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs font-medium text-slate-700 transition hover:bg-[#F3F5F9] disabled:opacity-40 whitespace-nowrap dark:text-slate-200 dark:hover:bg-[#152A4A]"
+                                    >
+                                      <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                                      Geser Lebih Akhir
+                                    </button>
+                                  </>
+                                )}
+
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  disabled={isSaving}
+                                  onClick={() => {
+                                    setOpenActionMenuId(null);
+                                    void handleToggleAktif(item);
+                                  }}
+                                  className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs font-medium text-slate-700 transition hover:bg-[#F3F5F9] whitespace-nowrap dark:text-slate-200 dark:hover:bg-[#152A4A]"
+                                >
+                                  {isInactive ? (
+                                    <>
+                                      <Eye className="h-3.5 w-3.5 shrink-0" />
+                                      Aktifkan Laporan
+                                    </>
+                                  ) : (
+                                    <>
+                                      <EyeOff className="h-3.5 w-3.5 shrink-0" />
+                                      Sembunyikan Laporan
+                                    </>
+                                  )}
+                                </button>
+
+                                <div className="my-1 border-t border-[#E5EAF1] dark:border-[#243B61]" />
+
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  disabled={isSaving}
+                                  onClick={() => {
+                                    setOpenActionMenuId(null);
+                                    setDeleteTarget(item);
+                                  }}
+                                  className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs font-semibold text-rose-600 transition hover:bg-rose-50 whitespace-nowrap dark:text-rose-300 dark:hover:bg-rose-950/50"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                                  Hapus Laporan
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         </div>
+
                         <h3
                           title={item.nama}
-                          className="mt-0.5 line-clamp-2 text-sm font-bold leading-snug text-slate-900 dark:text-white"
+                          className="mt-0.5 line-clamp-2 text-[13px] font-bold leading-snug text-slate-900 sm:text-sm dark:text-white"
                         >
                           {item.nama}
                         </h3>
+
+                        <p className="mt-1 truncate text-[10.5px] font-medium text-slate-600 sm:text-[11px] dark:text-slate-400">
+                          {item.kategori} · {parsedSource.providerLabel}
+                        </p>
+
                         {item.deskripsi && (
-                          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                          <p className="mt-1 line-clamp-1 text-[11px] leading-relaxed text-slate-600 sm:line-clamp-2 sm:text-xs dark:text-slate-300">
                             {item.deskripsi}
                           </p>
                         )}
                       </div>
 
-                      <div className="mt-3 space-y-2">
-                        <div className="flex items-center gap-2">
+                      <div className="mt-2.5 space-y-2 sm:mt-3">
+                        <div className="flex items-center gap-1.5 sm:gap-2">
                           <button
                             type="button"
                             onClick={() => openPdfReport(item)}
-                            className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-3 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary active:scale-[0.98] whitespace-nowrap sm:min-h-[36px]"
+                            className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-2 text-[11.5px] font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary active:scale-[0.98] whitespace-nowrap sm:min-h-[36px] sm:px-3 sm:text-xs"
                           >
-                            <Eye className="h-3.5 w-3.5 text-pintu-accent" />
-                            Lihat PDF
+                            <Eye className="h-3.5 w-3.5 shrink-0 text-pintu-accent" />
+                            <span>Baca PDF</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => triggerPdfDownload(item.url, item.nama)}
                             title="Unduh PDF"
                             aria-label={`Unduh PDF ${item.nama}`}
-                            className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 text-xs font-semibold text-slate-700 transition hover:border-pintu-primary hover:bg-white whitespace-nowrap sm:min-h-[36px] dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200 dark:hover:border-pintu-accent"
+                            className="inline-flex min-h-[42px] w-11 shrink-0 items-center justify-center gap-1 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] text-xs font-semibold text-slate-700 transition hover:border-pintu-primary hover:bg-white whitespace-nowrap sm:min-h-[36px] sm:w-auto sm:px-3 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200 dark:hover:border-pintu-accent"
                           >
-                            <Download className="h-3.5 w-3.5" />
-                            Unduh
+                            <Download className="h-3.5 w-3.5 shrink-0" />
+                            <span className="hidden sm:inline">Unduh</span>
                           </button>
                         </div>
 
                         {canManage && (
-                          <div className="flex items-center justify-between gap-1 border-t border-[#E5EAF1] pt-2 text-[11px] dark:border-[#243B61]">
+                          <div className="hidden items-center justify-between gap-1 border-t border-[#E5EAF1] pt-2 text-[11px] sm:flex dark:border-[#243B61]">
                             <div className="flex items-center gap-0.5">
                               <button
                                 type="button"
-                                disabled={isSaving || idx <= 0}
+                                disabled={isSaving || globalIdx <= 0}
                                 onClick={() => void handleMoveInGroup(item.id, 'prev', filteredLinks)}
                                 title="Geser lebih awal"
                                 aria-label={`Geser ${item.nama} ke kiri`}
-                                className="flex h-9 w-9 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 disabled:opacity-35 sm:h-7 sm:w-7 dark:text-slate-300 dark:hover:bg-[#152A4A]"
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-[#152A4A]"
                               >
-                                <ChevronLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                                <ChevronLeft className="h-3.5 w-3.5" />
                               </button>
                               <button
                                 type="button"
-                                disabled={isSaving || idx >= filteredLinks.length - 1}
+                                disabled={isSaving || globalIdx >= filteredLinks.length - 1}
                                 onClick={() => void handleMoveInGroup(item.id, 'next', filteredLinks)}
                                 title="Geser lebih akhir"
                                 aria-label={`Geser ${item.nama} ke kanan`}
-                                className="flex h-9 w-9 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 disabled:opacity-35 sm:h-7 sm:w-7 dark:text-slate-300 dark:hover:bg-[#152A4A]"
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-[#152A4A]"
                               >
-                                <ChevronRight className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                                <ChevronRight className="h-3.5 w-3.5" />
                               </button>
                               <button
                                 type="button"
@@ -2384,12 +2534,12 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                                 onClick={() => void handleToggleAktif(item)}
                                 title={isInactive ? 'Aktifkan laporan' : 'Sembunyikan laporan'}
                                 aria-label={isInactive ? `Aktifkan ${item.nama}` : `Sembunyikan ${item.nama}`}
-                                className="flex h-9 w-9 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 sm:h-7 sm:w-7 dark:text-slate-300 dark:hover:bg-[#152A4A]"
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-[#152A4A]"
                               >
                                 {isInactive ? (
-                                  <Eye className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                                  <Eye className="h-3.5 w-3.5" />
                                 ) : (
-                                  <EyeOff className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                                  <EyeOff className="h-3.5 w-3.5" />
                                 )}
                               </button>
                             </div>
@@ -2399,9 +2549,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                                 type="button"
                                 disabled={isSaving}
                                 onClick={() => openEditModal(item)}
-                                className="inline-flex h-9 items-center gap-1 rounded-md px-2.5 font-semibold text-pintu-ink transition hover:bg-slate-100 disabled:opacity-40 whitespace-nowrap sm:h-7 sm:px-2 dark:text-pintu-accent-dark dark:hover:bg-[#152A4A]"
+                                className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-semibold text-pintu-ink transition hover:bg-slate-100 disabled:opacity-40 whitespace-nowrap dark:text-pintu-accent-dark dark:hover:bg-[#152A4A]"
                               >
-                                <Pencil className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+                                <Pencil className="h-3 w-3" />
                                 Ubah
                               </button>
                               <button
@@ -2410,9 +2560,9 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                                 onClick={() => setDeleteTarget(item)}
                                 title="Hapus laporan"
                                 aria-label={`Hapus ${item.nama}`}
-                                className="inline-flex h-9 w-9 items-center justify-center rounded-md font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-40 sm:h-7 sm:w-auto sm:px-2 dark:text-rose-300 dark:hover:bg-rose-950/50"
+                                className="inline-flex h-7 items-center justify-center rounded-md px-2 font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-40 dark:text-rose-300 dark:hover:bg-rose-950/50"
                               >
-                                <Trash2 className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+                                <Trash2 className="h-3 w-3" />
                               </button>
                             </div>
                           </div>
@@ -2422,6 +2572,16 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                   </article>
                 );
               })}
+            </div>
+          )}
+          {filteredLinks.length > 10 && (
+            <div className="mt-4">
+              <PaginationControls
+                page={pagedFilteredLinks.safePage}
+                totalPages={pagedFilteredLinks.totalPages}
+                totalItems={filteredLinks.length}
+                onPageChange={setListPage}
+              />
             </div>
           )}
         </section>
@@ -2454,7 +2614,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
             )}
           </div>
 
-          {renderSmall16x9Grid(filteredLinks, {
+          {renderSmall16x9Grid(pagedFilteredLinks.rows, {
             title: searchText || effectiveSelectedKategori !== 'Semua'
               ? `Tidak ada tautan ${activeMeta.label} yang sesuai pencarian`
               : `Belum Ada Kartu Tautan ${activeMeta.label}`,
@@ -2462,6 +2622,16 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
             buttonLabel: `Tambah Tautan ${activeMeta.shortLabel}`,
             presets: presetsForCurrentSubmenu,
           })}
+          {filteredLinks.length > 10 && (
+            <div className="mt-4">
+              <PaginationControls
+                page={pagedFilteredLinks.safePage}
+                totalPages={pagedFilteredLinks.totalPages}
+                totalItems={filteredLinks.length}
+                onPageChange={setListPage}
+              />
+            </div>
+          )}
         </section>
       )}
 

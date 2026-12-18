@@ -1,47 +1,96 @@
-# Audit Aplikasi & Verifikasi Keamanan — PINTU v3.0
-
 # Security Summary
 
-**Reviewed Files:** `api/gas.ts`, `api/gas-bundle.ts`, `api/gas/test.ts`, `api/push-cron.ts`, `server.ts`, `server/engine.ts`, `server/pushService.ts`, `gas-backend/02_DatabaseRepo.gs`, `gas-backend/03_AuthService.gs`, `gas-backend/04_ConflictAndBusiness.gs`, `gas-backend/05_WorkflowAndAudit.gs`, `gas-backend/06_Code.gs`, `src/context/PintuContext.tsx`, `src/components/AgendaDetailModal.tsx`, `src/components/CommonUI.tsx`, `src/components/AppShell.tsx`, `src/components/AuthModals.tsx`, `src/components/MobileDashboardView.tsx`, `src/utils/formatters.ts`, `src/views/DashboardView.tsx`, `src/views/PeminjamanView.tsx`, `src/views/PengaturanView.tsx`, `src/views/KalenderView.tsx`, `src/views/BelanjaView.tsx`, `.env.example`, `vite.config.ts`.
-
-**Issues Resolved:** 3 issues fixed across the GAS backend, sandbox engine, and Vercel endpoint proxy (plus UI/UX contrast, WebP image optimization, and user list pagination improvements).
+**Reviewed Files:** 34 (`api/gas.ts`, `api/gas-bundle.ts`, `api/gas/test.ts`, `api/push-cron.ts`, `server.ts`, `server/engine.ts`, `server/pushService.ts`, `gas-backend/02_DatabaseRepo.gs`, `gas-backend/03_AuthService.gs`, `gas-backend/04_ConflictAndBusiness.gs`, `gas-backend/05_WorkflowAndAudit.gs`, `gas-backend/06_Code.gs`, `src/App.tsx`, `src/context/PintuContext.tsx`, `src/components/AppShell.tsx`, `src/components/AuthModals.tsx`, `src/components/AvatarCropModal.tsx`, `src/components/CommonUI.tsx`, `src/components/MonthlyRealisasiSummary.tsx`, `src/components/PdfReportViewerModal.tsx`, `src/components/PengumumanCard.tsx`, `src/components/UserAvatar.tsx`, `src/utils/formatters.ts`, `src/utils/pdfSource.ts`, `src/views/BelanjaView.tsx`, `src/views/DashboardView.tsx`, `src/views/HelpdeskSarprasView.tsx`, `src/views/KalenderView.tsx`, `src/views/ManajemenKinerjaView.tsx`, `src/views/PeminjamanView.tsx`, `src/views/PengaturanView.tsx`, `src/views/RuangPimpinanView.tsx`, `src/views/RumahDinasView.tsx`, `.env.example`)
+**Issues Resolved:** 6
 
 ### Issues Resolved
-
-| Category | Location | Resolution |
-| --- | --- | --- |
-| Fail-Open Internal Push Endpoints | `gas-backend/06_Code.gs` (`deactivatePushEndpointsInternal`, `collectAgendaPushReminders`) | Enforced fail-closed verification requiring a configured and matching `API_SECRET` or `PUSH_CRON_SECRET` on all external `doPost` requests; unauthenticated requests are rejected even when Script Properties are not yet configured. Internal time-driven triggers continue calling `collectPendingAgendaReminders_()` directly without going through `doPost`. |
-| Unbounded Agenda Link Schemes | `server/engine.ts` (`saveAgenda`) & `gas-backend/04_ConflictAndBusiness.gs` (`saveAgendaWithValidation_`) | Added `sanitizeOptionalHttpUrl` / `sanitizeOptionalHttpUrl_` validation on both create and update paths to restrict `linkMeeting` and `linkBahan` strictly to `http://` and `https://` URLs, rejecting `javascript:` and `data:` payloads before persistence. |
-| Missing Outbound Fetch Timeout | `api/gas/test.ts` | Added `AbortSignal.timeout(15000)` to outbound Apps Script ping requests, matching `server.ts` so stalled remote responses cannot hang serverless invocations. |
+| Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
+|---|---|---|---|---|---|---|
+| Fail-Open Internal Push Endpoints | `gas-backend/06_Code.gs` | 107 | `deactivatePushEndpointsInternal` and `collectAgendaPushReminders` bypassed secret checks when Script Properties were unset. | High | Fixed | Enforced fail-closed verification requiring configured, matching secrets on external `doPost` calls while keeping time-driven triggers internal. |
+| Unbounded Agenda Link Schemes | `server/engine.ts` / `gas-backend/04_ConflictAndBusiness.gs` | 1599 | `linkMeeting` and `linkBahan` accepted arbitrary URL schemes such as `javascript:` or `data:`. | High | Fixed | Added `sanitizeOptionalHttpUrl` / `sanitizeOptionalHttpUrl_` validation on create and update flows to allow only `http://` and `https://`. |
+| Missing Outbound Fetch Timeout | `api/gas/test.ts` | 30 | Outbound Apps Script ping requests had no timeout limit. | Medium | Fixed | Added `AbortSignal.timeout(15000)` to match the Express gateway and prevent stalled serverless requests. |
+| SVG & Protocol-Relative Image Payloads | `server/engine.ts`, `gas-backend/06_Code.gs`, `gas-backend/03_AuthService.gs`, `src/views/ManajemenKinerjaView.tsx` | 2717, 4830, 5009 | Helpdesk attachments (`fotoDataUrl`), report covers (`coverUrl`), and profile avatars (`avatarUrl`) could accept SVG `data:image/svg+xml` data URIs or protocol-relative `//` URLs. | High | Fixed | Enforced strict raster MIME regex (`image/jpeg`, `jpg`, `png`, `webp`, `gif`) with size limits and rejected protocol-relative `//` URLs across Node engine, GAS backend, and client form validation. |
+| Fallback GAS Role Alignment | `server.ts`, `api/gas.ts` | 489 | Fallback `updateConfig` role guard checked `'Pelaksana SDM'` without `'Pelaksana SDM dan Kinerja'`, risking false 403 rejections against legacy GAS deployments. | Medium | Fixed | Updated fallback authorization check and 403 error message to accept both `'Pelaksana SDM dan Kinerja'` and `'Pelaksana SDM'` alongside `'Admin'`. |
 
 ### Safeguards Verified
-
-| Safeguard | Mechanism | Scope |
-| --- | --- | --- |
-| Secrets & Environment Hygiene | `.env.example` contains placeholders only; VAPID private key, `SESSION_SECRET`, `GAS_API_SECRET`, and `PUSH_CRON_SECRET` are read exclusively from server environment variables or Apps Script Properties and never exposed to client bundles. | Backend proxies & client build |
-| Role-Based Access Control (RBAC) | Signed HMAC-SHA256 session tokens (`server/engine.ts`, `gas-backend/03_AuthService.gs`), self-registration forced to least-privilege `['Pegawai']` + `'Menunggu Persetujuan'`, guest `bootstrapCore` strips user accounts/emails, and `getPrivateFile` enforces staff/approver roles or explicit owner match. | All API routes & GAS actions |
-| SSRF & Formula Injection Defense | `isValidGasWebAppUrl` restricts GAS proxy targets strictly to `https://script.google.com/macros/s/...` without embedded credentials; `isValidPushEndpointUrl` requires HTTPS push endpoints; `downloadCsv` in `src/utils/formatters.ts` neutralizes spreadsheet formula prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`). | Proxy routes & CSV exports |
-| Dependency Advisories Check | Executed `bun audit`: `glob@11.1.0` & `minimatch` (build-time `vite-plugin-pwa > workbox-build`) and `xlsx@0.18.5` (client-side authenticated admin/SDM spreadsheet parser; latest available npm version is `0.18.5`). No server-side or anonymous exposure of `xlsx`. | `package.json` / `bun.lock` |
+| Area | File | How It's Protected |
+|---|---|---|
+| Secrets & Environment Hygiene | `.env.example`, `server.ts`, `api/gas.ts` | Private secrets (`SESSION_SECRET`, `GAS_API_SECRET`, `PUSH_CRON_SECRET`, `VAPID_PRIVATE_KEY`) are loaded solely from server environment variables or GAS Script Properties and never bundled into client assets. |
+| Role-Based Access Control (RBAC) | `server/engine.ts`, `gas-backend/03_AuthService.gs`, `gas-backend/06_Code.gs` | HMAC-SHA256 signed tokens validate identity server-side; self-registration coerces accounts to `['Pegawai']` and `'Menunggu Persetujuan'`; guest `bootstrapCore` strips `users`, internal logs, and `kinerjaLinks`. |
+| SSRF & Formula Injection Defense | `server/engine.ts`, `server.ts`, `src/utils/formatters.ts` | `isValidGasWebAppUrl` restricts GAS targets strictly to `https://script.google.com/macros/s/...`; `isValidPushEndpointUrl` requires HTTPS push endpoints; `downloadCsv` neutralizes spreadsheet formula prefixes. |
+| Dependency Audit Scope | `package.json`, `bun.lock` | Executed `bun audit`: build-time `glob@11.1.0`/`minimatch` (`vite-plugin-pwa > workbox-build`) and client-side `xlsx@0.18.5` (latest upstream npm release, scoped strictly to authenticated Admin/SDM/Keuangan spreadsheet tools with no anonymous or server-side exposure). |
 
 ## PoC Verification
 
-Each vulnerability fix and core negative path was exercised through automated runtime verification against `PintuEngine` (with `.pintu-store.json` snapshot backup/restore) and direct validation against the patched GAS ES5 logic:
+### Unauthenticated, Privilege Escalation & RBAC Enforcement
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Missing Authentication / Role Escalation / Authorization Bypass |
+| Impact | High |
+| Affected File | `server/engine.ts:1022-1433`, `server.ts:489`, `api/gas.ts` |
+| Test Scenario | Unauthenticated `saveAgenda`/`updateConfig`, self-registration with `roles: ['Admin']`, and `Pegawai` role attempting `updateConfig` and `savePegawaiBatch` |
 
-1. **Unauthenticated & Cross-Role Rejection (`Pegawai` vs `Admin`):**
-   - Verified `dispatch('saveAgenda', ..., null)` throws an authentication error.
-   - Verified `register` with client-supplied `roles: ['Admin'], statusAkun: 'Aktif'` ignores client claims and assigns `roles: ['Pegawai']` and `statusAkun: 'Menunggu Persetujuan'`.
-   - Verified an active `Pegawai` session calling `saveAgenda`, `updateConfig`, or `getPrivateFile` on another record fails with an authorization error.
-2. **Agenda Link & SSRF URL Rejection:**
-   - Submitted `saveAgenda` with `linkMeeting: 'javascript:alert(1)'`; confirmed backend validation throws `Tautan Meeting harus diawali https:// atau http://.` before saving.
-   - Tested `sanitizeOptionalHttpUrl_` extracted from `gas-backend/04_ConflictAndBusiness.gs` against `javascript:alert(1)` and `data:text/html,...`; confirmed both throw before writing to Google Sheets, while valid `https://zoom.us/j/123` succeeds.
-   - Submitted `updateConfig` with `gasWebAppUrl: 'http://169.254.169.254/latest'`; confirmed rejection.
-3. **Fail-Closed GAS Internal Push Endpoints:**
-   - Inspected and verified `gas-backend/06_Code.gs` lines 107–131: removed the conditional `&& ids.API_SECRET` and `storedCronSec &&` skip guards so both `deactivatePushEndpointsInternal` and `collectAgendaPushReminders` always reject external `doPost` requests unless `hasServerTrust` / `hasCronTrust` is explicitly `true`.
-4. **Business Conflict & Negative Path Checks:**
-   - Verified `saveAgenda` rejects inverted time ranges (`jamSelesai <= jamMulai`) and overlapping leader/room slots (`Bentrok...`).
-   - Verified `createLoan` rejects overlapping vehicle schedules on the same date/time window.
+#### How It Was Fixed
+Session verification runs before action dispatch (`requireRoles`), self-registration hardcodes `['Pegawai']` + `'Menunggu Persetujuan'`, and fallback proxies recognize `'Pelaksana SDM dan Kinerja'`.
 
-## Additional Audit Fixes Applied
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Unauthenticated `saveAgenda` / `updateConfig` enters `dispatch` | Rejected with `Silakan login terlebih dahulu...` |
+| 2 | `register` called with `{ roles: ['Admin'] }` | Client role ignored; user saved with `['Pegawai']` and `Menunggu Persetujuan` |
+| 3 | `Pegawai` session calls `updateConfig` (`kinerjaLinks`) or `savePegawaiBatch` | Blocked at `requireRoles` with `Akses ditolak: peran Anda tidak memiliki kewenangan untuk aksi ini.` |
+| 4 | `Pelaksana SDM dan Kinerja` session updates `kinerjaLinks` and imports `Pegawai` batch | **Authorized & Saved** |
 
-- **UI/UX (WCAG 2.1 AA Contrast):** Upgraded readable light-mode secondary labels using `text-slate-400` on white/`#F3F5F9` backgrounds to `text-slate-600 dark:text-slate-400` in `DashboardView.tsx`, `AppShell.tsx`, `PeminjamanView.tsx`, `KalenderView.tsx`, `BelanjaView.tsx`, and `PengaturanView.tsx`.
-- **Performa (WebP, Lazy Loading & Paginasi):** Converted UI showcase/logo raster images to optimized WebP (`public/assets/emblem-pintu.webp` at `5.6 KB` vs `93 KB` PNG; `public/assets/kanwil-lampung.webp` at `157 KB` vs `348 KB` JPG), added `loading="lazy"` and `decoding="async"` on offscreen/modal/card images plus `webp` precaching in `vite.config.ts`, and added 10-row `PaginationControls` to the user management table in `PengaturanView.tsx`.
+#### Conclusion
+**Fix Verified** - Privileged configuration, Kinerja curation, and employee data actions are accessible only to authorized roles.
+
+### XSS, SVG Data URI & Protocol-Relative URL Rejection
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Unsafe URL Schemes, SVG Script Injection & Protocol-Relative URLs |
+| Impact | High |
+| Affected File | `server/engine.ts:2717, 4830, 5009`, `gas-backend/06_Code.gs`, `gas-backend/03_AuthService.gs` |
+| Test Scenario | `javascript:alert(1)` in `kinerjaLinks.url`; `data:image/svg+xml;base64,...` and `//evil.com/x.png` in `coverUrl`, `fotoDataUrl`, and `avatarUrl` |
+
+#### How It Was Fixed
+Strict URL scheme parsers and raster-only `data:image/(jpeg|jpg|png|webp|gif);base64,` regex checks validate all uploaded media and external URLs before persistence.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | `updateConfig` receives `url: "javascript:alert(1)"` in `kinerjaLinks` | Rejected with explicit HTTPS/HTTP scheme error |
+| 2 | `updateConfig` receives `svg+xml` data URI and `//evil.com/x.png` in `coverUrl` | Both stripped (`coverUrl` set to `undefined`) |
+| 3 | `createHelpdeskSarpras` & `updateProfile` receive `svg+xml` data URI or `//evil.com/...` | Rejected with explicit Indonesian image/URL format error |
+| 4 | Valid `https://onedrive.live.com/...` URL and `data:image/webp;base64,...` cover/photo | **Accepted & Persisted** |
+
+#### Conclusion
+**Fix Verified** - Executable URL schemes, inline SVG payloads, and protocol-relative image URLs cannot be stored or rendered.
+
+### SSRF Guard & Business Conflict Validation
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | SSRF Target Validation & Schedule Conflict Integrity |
+| Impact | Medium |
+| Affected File | `server/engine.ts:86-101, 1557-1597`, `api/gas/test.ts:30` |
+| Test Scenario | `http://127.0.0.1:3000/macros/s/abc/exec`, `https://evil.com/...`, wrong login password, and overlapping leader/room agenda times |
+
+#### How It Was Fixed
+`isValidGasWebAppUrl` restricts GAS endpoints to `https://script.google.com/macros/s/...` without credentials, outbound tests enforce a 15-second timeout, and schedule handlers validate overlapping dates/times.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Private/loopback or non-GAS domains passed to `isValidGasWebAppUrl` | Rejected (`false`); only `https://script.google.com/macros/s/...` passes |
+| 2 | Wrong password submitted to `login` and overlapping agenda submitted to `saveAgenda` | Rejected with `Username atau kata sandi tidak valid.` and `Bentrok jadwal pimpinan...` |
+
+#### Conclusion
+**Fix Verified** - Private network SSRF targets, invalid credentials, and conflicting schedules are rejected with clear error messages.
+
+## Additional Release-Readiness Improvements
+
+- **UI/UX (4 Feedback States & WCAG 2.1 AA Contrast):** Added explicit `syncError` retry banner (`Muat Ulang Data`) in `PintuContext.tsx` / `AppShell.tsx`, `MenuLoadingFallback` in `ManajemenKinerjaView.tsx`, Empty state + `PaginationControls` in `RuangPimpinanView.tsx`, and upgraded remaining `text-slate-400` / `dark:text-slate-500` readable labels across `AuthModals.tsx`, `MonthlyRealisasiSummary.tsx`, `BelanjaView.tsx`, `PeminjamanView.tsx`, `PengaturanView.tsx`, `PengumumanCard.tsx`, and `ManajemenKinerjaView.tsx`.
+- **Performa (WebP Compression, Lazy Loading & Paginasi):** Converted client cover/PDF thumbnail/avatar/Helpdesk uploads to `image/webp` (`src/utils/pdfSource.ts`, `src/components/AvatarCropModal.tsx`, `src/views/HelpdeskSarprasView.tsx`), added `loading="lazy"` and `decoding="async"` on `UserAvatar.tsx`, `PdfReportViewerModal.tsx`, `PeminjamanView.tsx`, `RumahDinasView.tsx`, and `HelpdeskSarprasView.tsx`, and added 10-item `PaginationControls` to `RuangPimpinanView.tsx`, `PengumumanCard.tsx` archive, and `ManajemenKinerjaView.tsx`.
+- **Database Architecture Accuracy:** Persistence runs on Google Spreadsheets (`gas-backend/02_DatabaseRepo.gs` with batch reads + `ScriptCache` + execution cache) and local JSON snapshot storage (`.pintu-store.json`) with in-memory `Map` lookups (`unitMap`, `userNameMap`), rather than an SQL relational database engine.

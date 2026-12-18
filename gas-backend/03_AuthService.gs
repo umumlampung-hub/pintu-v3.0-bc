@@ -409,17 +409,18 @@ function registerUser_(payload) {
   var userId = 'USR-' + Date.now();
   var rawAvatar = String(payload.avatarBase64 || payload.avatarUrl || '').trim();
   var storedAvatar = '';
-  if (rawAvatar.indexOf('data:image/') === 0) {
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(rawAvatar)) {
     if (rawAvatar.length <= 45000) {
       storedAvatar = rawAvatar;
     } else {
-      var avatarId = savePrivateDriveFile_(rawAvatar, 'avatar_' + userId + '.jpg', 'FotoProfil');
+      var avExt = rawAvatar.indexOf('data:image/webp') === 0 ? '.webp' : '.jpg';
+      var avatarId = savePrivateDriveFile_(rawAvatar, 'avatar_' + userId + avExt, 'FotoProfil');
       storedAvatar = avatarId ? ('drive:' + avatarId) : '';
     }
   } else if (
     rawAvatar.indexOf('https://') === 0 ||
     rawAvatar.indexOf('http://') === 0 ||
-    rawAvatar.indexOf('/') === 0
+    (rawAvatar.indexOf('/') === 0 && rawAvatar.indexOf('//') !== 0)
   ) {
     storedAvatar = rawAvatar;
   }

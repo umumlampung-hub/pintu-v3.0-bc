@@ -359,7 +359,7 @@ export const MonthlyRealisasiSummary: React.FC<MonthlyRealisasiSummaryProps> = (
                   </span>
                 </p>
               ) : (
-                <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">Belum ada pagu aktif</p>
+                <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-400">Belum ada pagu aktif</p>
               )}
             </div>
           </div>
@@ -980,14 +980,14 @@ export const MonthlyRealisasiSummary: React.FC<MonthlyRealisasiSummaryProps> = (
                 <th className="py-2.5 pr-4 text-right font-semibold">Pagu Efektif</th>
                 <th className="py-2.5 pr-4 text-right font-semibold">
                   Realisasi Akumulatif s.d. Bulan Lalu
-                  <span className="block text-[10px] font-normal text-slate-400 dark:text-slate-500">
+                  <span className="block text-[10px] font-normal text-slate-600 dark:text-slate-400">
                     s.d. {namaBulanLalu} {bulan > 1 ? tahun : ''}
                   </span>
                 </th>
                 <th className="py-2.5 pr-4 text-right font-semibold">Persentase Penyerapan</th>
                 <th className="py-2.5 text-right font-semibold">
                   Sisa Pagu
-                  <span className="block text-[10px] font-normal text-slate-400 dark:text-slate-500">
+                  <span className="block text-[10px] font-normal text-slate-600 dark:text-slate-400">
                     Tersedia untuk {namaBulan}
                   </span>
                 </th>

@@ -84,6 +84,7 @@ interface PintuContextValue {
   token: string | null;
   isLoading: boolean;
   isSyncing: boolean;
+  syncError: string | null;
   activeMenu: MenuId;
   setActiveMenu: (menu: MenuId) => void;
   pengaturanSubmenu: PengaturanSubmenuId;
@@ -645,6 +646,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [activeMenu, setActiveMenuState] = useState<MenuId>('dashboard');
   const [pengaturanSubmenu, setPengaturanSubmenu] = useState<PengaturanSubmenuId>('konfigurasi');
   const [themeMode, setThemeModeState] = useState<ThemeMode>(readStoredThemeMode);
@@ -1771,6 +1773,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (tokenRef.current !== reqToken) {
             return;
           }
+          setSyncError(null);
           const rawObj =
             rawData && typeof rawData === 'object' ? (rawData as unknown as Record<string, unknown>) : {};
           const rawHasPaguField = Boolean('paguBelanja' in rawObj);
@@ -1952,8 +1955,12 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             })();
           }
         } catch (err) {
+          const errMsg = err instanceof Error ? err.message : 'Gagal menyinkronkan data.';
+          if (tokenRef.current === reqToken) {
+            setSyncError(errMsg);
+          }
           if (!silent && tokenRef.current === reqToken) {
-            notify('error', err instanceof Error ? err.message : 'Gagal menyinkronkan data.');
+            notify('error', errMsg);
           }
         } finally {
           setIsLoading(false);
@@ -2192,6 +2199,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         token,
         isLoading,
         isSyncing,
+        syncError,
         activeMenu,
         setActiveMenu,
         pengaturanSubmenu,

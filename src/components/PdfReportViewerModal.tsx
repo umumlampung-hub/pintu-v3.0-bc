@@ -73,74 +73,61 @@ export const ReportCoverThumbnail: React.FC<{
           alt={`Cover ${item.nama}`}
           referrerPolicy="no-referrer"
           loading="lazy"
+          decoding="async"
           onError={() => setFailedUrls((prev) => ({ ...prev, [candidateSrc]: true }))}
           className="h-full w-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
         />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-slate-950/80 via-slate-950/25 to-transparent" />
-        <div className="pointer-events-none absolute right-2 bottom-2 left-2 flex items-center justify-between gap-1 text-[10px] font-semibold text-white/95">
-          {!compact && <span className="truncate">{item.periode || parsedSource.providerLabel}</span>}
-          <span className="ml-auto shrink-0 rounded bg-rose-600/90 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white">
-            PDF
-          </span>
-        </div>
+        <span className="pointer-events-none absolute top-2 right-2 rounded-md border border-white/20 bg-slate-950/75 px-1.5 py-0.5 text-[9.5px] font-bold tracking-wide text-white backdrop-blur-xs">
+          PDF
+        </span>
       </div>
     );
   }
 
-  // Fallback Editorial A4 Report Cover ketika belum ada gambar cover atau gambar eksternal terblokir
+  // Fallback Editorial 4:5 Report Cover ketika belum ada gambar cover atau gambar eksternal terblokir
   return (
     <div
       className={`relative flex h-full w-full flex-col justify-between overflow-hidden bg-gradient-to-br from-[#092653] via-[#10346A] to-[#081A38] ${
-        compact ? 'p-2.5' : 'p-4'
+        compact ? 'p-3' : 'p-3 sm:p-4'
       } text-white ${className}`}
     >
       <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-[#D9AA43]" />
       <div className="pointer-events-none absolute -right-8 -bottom-8 h-28 w-28 rounded-full border border-white/10 bg-white/[0.03]" />
 
       <div className="relative z-10 flex items-start justify-between gap-1.5 pt-0.5">
-        {!compact ? (
-          <div className="min-w-0">
-            <p className="text-[9px] font-bold tracking-wider text-[#D9AA43] uppercase">
-              Kanwil DJPb Lampung
-            </p>
+        <div className="min-w-0">
+          <p className="text-[9px] font-bold tracking-wider text-[#D9AA43] uppercase">
+            Kanwil DJPb Lampung
+          </p>
+          {!compact && (
             <p className="mt-0.5 truncate text-[10px] font-medium text-slate-300">
               {item.kategori}
             </p>
-          </div>
-        ) : (
-          <span className="text-[9px] font-bold tracking-wide text-[#D9AA43] uppercase">DJPb</span>
-        )}
-        <span className="shrink-0 rounded bg-rose-500/90 px-1.5 py-0.5 text-[9px] font-bold text-white">
+          )}
+        </div>
+        <span className="shrink-0 rounded-md border border-white/15 bg-rose-600/90 px-1.5 py-0.5 text-[9px] font-bold text-white">
           PDF
         </span>
       </div>
 
-      <div className={`relative z-10 my-auto ${compact ? 'py-1' : 'py-3'}`}>
-        {!compact && (
-          <div
-            className={`mb-2.5 inline-flex h-9 w-9 items-center justify-center rounded-lg ${theme.iconBoxClass}`}
-          >
-            <FileText className="h-4.5 w-4.5" />
-          </div>
-        )}
-        <h4
-          className={`${
-            compact ? 'line-clamp-3 text-[11px] leading-tight' : 'line-clamp-3 text-sm leading-snug'
-          } font-display font-bold text-white`}
+      <div className={`relative z-10 my-auto ${compact ? 'py-1.5' : 'py-2 sm:py-3'}`}>
+        <div
+          className={`mb-2 hidden h-9 w-9 items-center justify-center rounded-lg sm:inline-flex ${theme.iconBoxClass}`}
         >
+          <FileText className="h-4.5 w-4.5" />
+        </div>
+        <h4 className="line-clamp-3 font-display text-xs font-bold leading-snug text-white sm:text-sm">
           {item.nama}
         </h4>
-        {!compact && item.periode && (
-          <p className="mt-1.5 text-[11px] font-semibold text-[#D9AA43]">{item.periode}</p>
+        {item.periode && (
+          <p className="mt-1 text-[10.5px] font-semibold text-[#D9AA43] sm:text-[11px]">{item.periode}</p>
         )}
       </div>
 
-      {!compact && (
-        <div className="relative z-10 flex items-center justify-between border-t border-white/15 pt-2 text-[10px] text-slate-300">
-          <span className="truncate">{parsedSource.providerLabel}</span>
-          <span className="shrink-0 font-semibold text-white">Buka PDF →</span>
-        </div>
-      )}
+      <div className="relative z-10 flex items-center justify-between border-t border-white/15 pt-1.5 text-[10px] text-slate-300 sm:pt-2">
+        <span className="truncate">{parsedSource.providerLabel}</span>
+        <span className="shrink-0 font-semibold text-white">Baca →</span>
+      </div>
     </div>
   );
 };

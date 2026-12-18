@@ -267,9 +267,9 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
       outCtx.drawImage(img, -natW / 2, -natH / 2, natW, natH);
       outCtx.restore();
 
-      let dataUrl = outCanvas.toDataURL('image/jpeg', 0.82);
+      let dataUrl = outCanvas.toDataURL('image/webp', 0.82);
       if (dataUrl.length > 42000) {
-        dataUrl = outCanvas.toDataURL('image/jpeg', 0.72);
+        dataUrl = outCanvas.toDataURL('image/webp', 0.72);
       }
       await onConfirm(dataUrl);
     } finally {

@@ -4978,7 +4978,7 @@ export const PengaturanView: React.FC = () => {
                     onChange={(e) => setCheckedTests((prev) => ({ ...prev, [idx]: e.target.checked }))}
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-pintu-primary"
                   />
-                  <span className={checkedTests[idx] ? 'line-through text-slate-400' : 'text-slate-700 dark:text-slate-200'}>
+                  <span className={checkedTests[idx] ? 'line-through text-slate-500 dark:text-slate-400' : 'text-slate-700 dark:text-slate-200'}>
                     {idx + 1}. {item}
                   </span>
                 </label>

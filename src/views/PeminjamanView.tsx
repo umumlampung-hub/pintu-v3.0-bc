@@ -1966,7 +1966,7 @@ export const PeminjamanView: React.FC = () => {
                               {rec.literBbm} L{rec.jenisBbm ? ` · ${rec.jenisBbm}` : ''}
                             </span>
                           ) : (
-                            <span className="text-slate-400 dark:text-slate-500">-</span>
+                            <span className="text-slate-600 dark:text-slate-400">-</span>
                           )}
                         </td>
                         <td className="font-mono-tabular whitespace-nowrap py-3 pr-4 font-semibold text-slate-900 dark:text-white">
@@ -3212,6 +3212,8 @@ export const PeminjamanView: React.FC = () => {
                 <img
                   src={sipPreview.dataUrl}
                   alt={sipPreview.fileName}
+                  loading="lazy"
+                  decoding="async"
                   className="max-h-[65vh] w-full object-contain"
                 />
               </div>

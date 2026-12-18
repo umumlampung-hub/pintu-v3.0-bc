@@ -23,9 +23,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ModalShell } from './CommonUI';
+import { ModalShell, PaginationControls } from './CommonUI';
 import type { PengumumanItem, PengumumanKategori } from '../types/pintu';
-import { formatTanggalIndo, getTodayWib } from '../utils/formatters';
+import { formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
 import {
   getPengumumanKategoriStyle,
   getPengumumanStatusTayang,
@@ -99,6 +99,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
   const [archiveFilter, setArchiveFilter] = useState<'tayang' | 'semua' | 'sematkan'>('tayang');
   const [archiveCategoryFilter, setArchiveCategoryFilter] = useState<'Semua' | PengumumanKategori>('Semua');
   const [archiveSearch, setArchiveSearch] = useState('');
+  const [archivePage, setArchivePage] = useState(1);
 
   // Form Buat / Edit
   const [formModalOpen, setFormModalOpen] = useState(false);
@@ -185,6 +186,12 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
       );
     });
   }, [allSorted, archiveFilter, archiveCategoryFilter, archiveSearch, today]);
+
+  const pagedArchive = paginateList(filteredArchive, archivePage, 10);
+
+  useEffect(() => {
+    setArchivePage(1);
+  }, [archiveFilter, archiveCategoryFilter, archiveSearch, archiveModalOpen]);
 
   if (isSekelik) {
     return null;
@@ -645,7 +652,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                           ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
                           : count > 0
                             ? 'border-[#E5EAF1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-200 dark:hover:bg-[#1B355C]'
-                            : 'border-[#E5EAF1]/70 bg-transparent text-slate-400 hover:border-[#E5EAF1] hover:text-slate-600 dark:border-[#243B61]/80 dark:text-slate-400 dark:hover:text-slate-200'
+                            : 'border-[#E5EAF1]/70 bg-transparent text-slate-600 hover:border-[#E5EAF1] hover:text-slate-900 dark:border-[#243B61]/80 dark:text-slate-300 dark:hover:text-slate-100'
                       }`}
                     >
                       <span>{kat}</span>
@@ -1099,7 +1106,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {filteredArchive.map((item) => {
+              {pagedArchive.rows.map((item) => {
                 const statusTayang = getPengumumanStatusTayang(item, today);
                 const style = getPengumumanKategoriStyle(item.kategori);
                 return (
@@ -1210,6 +1217,16 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
                   </div>
                 );
               })}
+              {filteredArchive.length > 10 && (
+                <div className="pt-2">
+                  <PaginationControls
+                    page={pagedArchive.safePage}
+                    totalPages={pagedArchive.totalPages}
+                    totalItems={filteredArchive.length}
+                    onPageChange={setArchivePage}
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>

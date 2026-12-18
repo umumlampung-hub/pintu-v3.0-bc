@@ -1247,6 +1247,8 @@ export const RumahDinasView: React.FC = () => {
                 <img
                   src={sipPreview.dataUrl}
                   alt={sipPreview.fileName}
+                  loading="lazy"
+                  decoding="async"
                   className="mx-auto max-h-[60vh] w-auto object-contain"
                 />
               </div>

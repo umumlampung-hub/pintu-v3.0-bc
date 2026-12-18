@@ -3059,7 +3059,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                     className="font-mono-tabular min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 md:min-h-[38px] md:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:disabled:bg-[#091830]/50 dark:disabled:text-slate-500"
                   />
                   {!isFaRevisiFieldsActive && (
-                    <p className="mt-1 text-[10px] text-slate-400 dark:text-slate-500">
+                    <p className="mt-1 text-[10px] text-slate-600 dark:text-slate-400">
                       Aktif jika memilih &ldquo;Revisi&rdquo;
                     </p>
                   )}
@@ -3084,7 +3084,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                     <option value="Pergeseran">Pergeseran Anggaran (+/-)</option>
                   </select>
                   {!isFaRevisiFieldsActive && (
-                    <p className="mt-1 text-[10px] text-slate-400 dark:text-slate-500">
+                    <p className="mt-1 text-[10px] text-slate-600 dark:text-slate-400">
                       Aktif jika memilih &ldquo;Revisi&rdquo;
                     </p>
                   )}
@@ -3755,7 +3755,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                                   Hapus
                                 </button>
                               ) : (
-                                <span className="text-[10px] text-slate-400 dark:text-slate-500">-</span>
+                                <span className="text-[10px] text-slate-600 dark:text-slate-400">-</span>
                               )}
                             </td>
                           )}

@@ -2711,6 +2711,18 @@ export class PintuEngine {
         const nomorTiket = `HLP-${ymPrefix}-${String(seqNum).padStart(3, '0')}`;
         const nowIso = new Date().toISOString();
 
+        const rawFoto = payload.fotoDataUrl ? String(payload.fotoDataUrl).trim() : '';
+        let validatedFoto: string | undefined;
+        if (rawFoto) {
+          if (!/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(rawFoto)) {
+            throw new Error('Format lampiran foto harus berupa gambar JPG, PNG, WebP, atau GIF yang valid.');
+          }
+          if (rawFoto.length > 3_000_000) {
+            throw new Error('Ukuran lampiran foto terlalu besar (maksimal ~2 MB).');
+          }
+          validatedFoto = rawFoto;
+        }
+
         const tiket: HelpdeskSarprasTicket = {
           tiketId: `HLP-${Date.now()}`,
           nomorTiket,
@@ -2726,7 +2738,7 @@ export class PintuEngine {
           judul,
           deskripsi,
           fotoNama: payload.fotoNama ? String(payload.fotoNama).trim() : undefined,
-          fotoDataUrl: payload.fotoDataUrl ? String(payload.fotoDataUrl) : undefined,
+          fotoDataUrl: validatedFoto,
           status: 'Baru',
           tanggalLapor: todayWib,
           createdAt: nowIso,
@@ -4832,12 +4844,12 @@ export class PintuEngine {
             let validCover: string | undefined;
             if (rawCover) {
               if (
-                rawCover.startsWith('data:image/') ||
+                /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(rawCover) ||
                 rawCover.startsWith('drive:') ||
-                rawCover.startsWith('/')
+                (rawCover.startsWith('/') && !rawCover.startsWith('//'))
               ) {
                 validCover = rawCover;
-              } else {
+              } else if (!rawCover.startsWith('data:')) {
                 try {
                   const parsedCover = new URL(rawCover);
                   if (parsedCover.protocol === 'http:' || parsedCover.protocol === 'https:') {
@@ -5012,7 +5024,11 @@ export class PintuEngine {
       }
       return val;
     }
-    if (val.startsWith('https://') || val.startsWith('http://') || val.startsWith('/')) {
+    if (
+      val.startsWith('https://') ||
+      val.startsWith('http://') ||
+      (val.startsWith('/') && !val.startsWith('//'))
+    ) {
       return val;
     }
     throw new Error('Format URL foto profil tidak valid.');

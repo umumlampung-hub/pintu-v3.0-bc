@@ -30,6 +30,7 @@ import type {
   HelpdeskStatus,
 } from '../types/pintu';
 import { formatTanggalIndo, paginateList } from '../utils/formatters';
+import { compressPhotoFileToWebp } from '../utils/pdfSource';
 import { hasRole } from '../utils/rbac';
 
 const HELPDESK_CATEGORIES: HelpdeskKategori[] = [
@@ -364,22 +365,24 @@ export const HelpdeskSarprasView: React.FC = () => {
 
   const paged = paginateList(filteredTickets, page, 10);
 
-  const handlePhotoSelect = (file?: File | null) => {
+  const handlePhotoSelect = async (file?: File | null) => {
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       notify('error', 'Lampiran foto harus berupa gambar (JPG, PNG, atau WebP).');
       return;
     }
-    if (file.size > 2 * 1024 * 1024) {
-      notify('error', 'Ukuran foto maksimal 2 MB.');
+    if (file.size > 5 * 1024 * 1024) {
+      notify('error', 'Ukuran foto awal maksimal 5 MB.');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setFotoNama(file.name);
-      setFotoDataUrl(typeof reader.result === 'string' ? reader.result : '');
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressedWebp = await compressPhotoFileToWebp(file, 1280);
+      const baseName = file.name.replace(/\.[^.]+$/, '') || 'helpdesk_foto';
+      setFotoNama(`${baseName}.webp`);
+      setFotoDataUrl(compressedWebp);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal memproses gambar lampiran.');
+    }
   };
 
   const resetCreateForm = () => {
@@ -1312,6 +1315,8 @@ export const HelpdeskSarprasView: React.FC = () => {
               <img
                 src={fotoDataUrl}
                 alt="Pratinjau foto kerusakan"
+                loading="lazy"
+                decoding="async"
                 className="mt-2.5 max-h-44 rounded-lg border border-[#E5EAF1] object-contain dark:border-[#1E3557]"
               />
             )}
@@ -1438,6 +1443,8 @@ export const HelpdeskSarprasView: React.FC = () => {
                   <img
                     src={loadedPrivateFotoUrl}
                     alt={selectedTicket.fotoNama || 'Foto kerusakan sarpras'}
+                    loading="lazy"
+                    decoding="async"
                     className="max-h-60 rounded-lg border border-[#E5EAF1] object-contain dark:border-[#1E3557]"
                   />
                 )}

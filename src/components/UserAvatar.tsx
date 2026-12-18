@@ -98,6 +98,8 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
       <img
         src={effectiveSrc}
         alt={nama || 'Foto Profil'}
+        loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setFailedSrc(effectiveSrc)}
         className={className}

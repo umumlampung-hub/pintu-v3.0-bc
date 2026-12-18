@@ -178,7 +178,7 @@ export async function extractPdfFirstPageThumbnail(source: ArrayBuffer | string)
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     await page.render({ canvasContext: ctx, viewport, canvas } as unknown as Parameters<typeof page.render>[0]).promise;
-    return canvas.toDataURL('image/jpeg', 0.78);
+    return canvas.toDataURL('image/webp', 0.8);
   } finally {
     const closable = pdfDoc as unknown as { destroy?: () => Promise<void>; cleanup?: () => Promise<void> };
     await (closable.destroy?.() ?? closable.cleanup?.());
@@ -210,7 +210,41 @@ export async function compressCoverImageFile(file: File): Promise<string> {
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(img, 0, 0, width, height);
-    return canvas.toDataURL('image/jpeg', 0.8);
+    return canvas.toDataURL('image/webp', 0.82);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function compressPhotoFileToWebp(file: File, maxWidth = 1280): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Lampiran foto harus berupa gambar (JPG, PNG, WebP, atau GIF).');
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Gagal membaca berkas gambar.'));
+      el.src = objectUrl;
+    });
+    const ratio = img.width > maxWidth ? maxWidth / img.width : 1;
+    const width = Math.max(1, Math.round(img.width * ratio));
+    const height = Math.max(1, Math.round(img.height * ratio));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas tidak tersedia.');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+    let dataUrl = canvas.toDataURL('image/webp', 0.82);
+    if (dataUrl.length > 900_000) {
+      dataUrl = canvas.toDataURL('image/webp', 0.68);
+    }
+    return dataUrl;
   } finally {
     URL.revokeObjectURL(objectUrl);
   }

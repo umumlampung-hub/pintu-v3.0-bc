@@ -89,6 +89,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     setAuthModalMode,
     refreshData,
     isSyncing,
+    syncError,
     performAction,
   } = usePintu();
 
@@ -902,6 +903,23 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
         {/* Main Viewport */}
         <main className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(5.75rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:p-6">
+          {syncError && (
+            <div
+              role="alert"
+              className="mb-4 flex flex-col justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 sm:flex-row sm:items-center dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200"
+            >
+              <span>Gagal menyinkronkan data terbaru: {syncError}</span>
+              <button
+                type="button"
+                disabled={isSyncing}
+                onClick={() => void refreshData(false)}
+                className="inline-flex min-h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 font-semibold text-rose-800 transition hover:bg-rose-100 disabled:opacity-50 dark:border-rose-700 dark:bg-rose-900/40 dark:text-rose-100 dark:hover:bg-rose-900/60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                {isSyncing ? 'Memuat...' : 'Muat Ulang Data'}
+              </button>
+            </div>
+          )}
           {children}
         </main>
 

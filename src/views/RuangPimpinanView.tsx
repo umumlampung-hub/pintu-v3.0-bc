@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Check, CheckSquare, ChevronDown, ChevronUp, Copy, Crown, Forward, NotebookPen, Send } from 'lucide-react';
-import { ModalShell, StatusLabel } from '../components/CommonUI';
+import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { usePintu } from '../context/PintuContext';
 import type { AgendaItem } from '../types/pintu';
 import { computeExpiryAlerts } from '../utils/expiryRadar';
@@ -10,6 +10,7 @@ import {
   formatRentangJamWib,
   formatTanggalIndo,
   getTodayWib,
+  paginateList,
 } from '../utils/formatters';
 import { buildMorningBriefText, copyTextToClipboard } from '../utils/morningBrief';
 import { hasRole } from '../utils/rbac';
@@ -33,6 +34,7 @@ export const RuangPimpinanView: React.FC = () => {
   const [includePendingAndExpiry, setIncludePendingAndExpiry] = useState(true);
   const [selectedWaContactId, setSelectedWaContactId] = useState('');
   const [briefCopied, setBriefCopied] = useState(false);
+  const [followUpPage, setFollowUpPage] = useState(1);
 
   const canDelegate = hasRole(currentUser, 'Admin', 'Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 1');
   const canGenerateBrief = hasRole(
@@ -61,6 +63,8 @@ export const RuangPimpinanView: React.FC = () => {
   const followUps = useMemo(() => {
     return snapshot.agenda.filter((a) => a.notulensi || a.tindakLanjut);
   }, [snapshot.agenda]);
+
+  const pagedFollowUps = paginateList(followUps, followUpPage, 10);
 
   const urgentExpiryCount = useMemo(
     () => computeExpiryAlerts(snapshot, currentUser, today).length,
@@ -362,26 +366,42 @@ export const RuangPimpinanView: React.FC = () => {
           Pemantauan Notulensi & Tindak Lanjut Rapat
         </h2>
         <div className="space-y-3">
-          {followUps.map((ag) => (
-            <div
-              key={ag.agendaId}
-              className="rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] p-4 text-xs dark:border-[#1E3557] dark:bg-[#091830]"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-semibold text-slate-900 dark:text-white">
-                  {ag.judul} ({formatTanggalIndo(ag.tanggal)})
-                </p>
-                <StatusLabel status={ag.statusTindakLanjut || 'Proses'} />
+          {pagedFollowUps.rows.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-[#E5EAF1] py-8 text-center text-xs text-slate-600 dark:border-[#1E3557] dark:text-slate-400">
+              Belum ada catatan notulensi atau tindak lanjut rapat yang terekam.
+            </p>
+          ) : (
+            pagedFollowUps.rows.map((ag) => (
+              <div
+                key={ag.agendaId}
+                className="rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] p-4 text-xs dark:border-[#1E3557] dark:bg-[#091830]"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold text-slate-900 dark:text-white">
+                    {ag.judul} ({formatTanggalIndo(ag.tanggal)})
+                  </p>
+                  <StatusLabel status={ag.statusTindakLanjut || 'Proses'} />
+                </div>
+                {ag.notulensi && <p className="mt-2 text-slate-600 dark:text-slate-300">Notulensi: {ag.notulensi}</p>}
+                {ag.tindakLanjut && (
+                  <p className="mt-1 font-medium text-pintu-ink dark:text-pintu-accent-dark">
+                    Tindak Lanjut: {ag.tindakLanjut}
+                  </p>
+                )}
               </div>
-              {ag.notulensi && <p className="mt-2 text-slate-600 dark:text-slate-300">Notulensi: {ag.notulensi}</p>}
-              {ag.tindakLanjut && (
-                <p className="mt-1 font-medium text-pintu-ink dark:text-pintu-accent-dark">
-                  Tindak Lanjut: {ag.tindakLanjut}
-                </p>
-              )}
-            </div>
-          ))}
+            ))
+          )}
         </div>
+        {followUps.length > 10 && (
+          <div className="mt-4">
+            <PaginationControls
+              page={pagedFollowUps.safePage}
+              totalPages={pagedFollowUps.totalPages}
+              totalItems={followUps.length}
+              onPageChange={setFollowUpPage}
+            />
+          </div>
+        )}
       </div>
 
       <ModalShell

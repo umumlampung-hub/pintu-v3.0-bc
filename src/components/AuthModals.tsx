@@ -654,7 +654,7 @@ export const AuthModals: React.FC = () => {
                           {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
                       </div>
-                      <p className="mt-1 text-[10px] text-slate-400 dark:text-slate-500">
+                      <p className="mt-1 text-[10px] text-slate-600 dark:text-slate-400">
                         Akun multi-peran dapat berganti peran melalui menu Profil setelah masuk.
                       </p>
                     </div>
@@ -960,7 +960,7 @@ export const AuthModals: React.FC = () => {
               </div>
 
               {/* Quiet institutional footer inside card */}
-              <div className="pt-1 text-center text-[10px] text-slate-400 dark:text-slate-500">
+              <div className="pt-1 text-center text-[10px] text-slate-600 dark:text-slate-400">
                 {instansiName} · {snapshot.config.versiAplikasi || 'PINTU v3.0'}
               </div>
             </div>
@@ -1380,7 +1380,7 @@ export const AuthModals: React.FC = () => {
                 </div>
               </div>
 
-              <div className="mt-5 text-center text-[11px] text-slate-400 dark:text-slate-500">
+              <div className="mt-5 text-center text-[11px] text-slate-600 dark:text-slate-400">
                 {instansiName} · {snapshot.config.versiAplikasi || 'PINTU v3.0'}
               </div>
             </div>

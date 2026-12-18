@@ -494,12 +494,14 @@ export default async function handler(req: VercelReq, res: VercelRes) {
               bootParsed.data?.sessionValid &&
               sUser &&
               Array.isArray(sUser.roles) &&
-              (sUser.roles.includes('Admin') || sUser.roles.includes('Pelaksana SDM')),
+              (sUser.roles.includes('Admin') ||
+                sUser.roles.includes('Pelaksana SDM dan Kinerja') ||
+                sUser.roles.includes('Pelaksana SDM')),
           );
           if (!canSdm || !sUser) {
             return res.status(403).json({
               ok: false,
-              error: 'Akses ditolak. Fitur ini khusus Pelaksana SDM atau Admin.',
+              error: 'Akses ditolak. Fitur ini khusus Pelaksana SDM dan Kinerja atau Admin.',
             });
           }
           const result = engine.executePegawaiAction(

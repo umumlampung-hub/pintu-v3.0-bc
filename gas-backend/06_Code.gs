@@ -220,16 +220,20 @@ function doPost(e) {
           if (!rawProfAvatar) {
             profUpd.avatarUrl = '';
           } else if (rawProfAvatar.indexOf('data:image/') === 0) {
+            if (!/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(rawProfAvatar)) {
+              throw new Error('Format gambar profil tidak valid. Gunakan JPG, PNG, WebP, atau GIF.');
+            }
             if (rawProfAvatar.length <= 45000) {
               profUpd.avatarUrl = rawProfAvatar;
             } else {
-              var pAvId = savePrivateDriveFile_(rawProfAvatar, 'avatar_' + actor.userId + '.jpg', 'FotoProfil');
+              var pAvExt = rawProfAvatar.indexOf('data:image/webp') === 0 ? '.webp' : '.jpg';
+              var pAvId = savePrivateDriveFile_(rawProfAvatar, 'avatar_' + actor.userId + pAvExt, 'FotoProfil');
               profUpd.avatarUrl = pAvId ? ('drive:' + pAvId) : '';
             }
           } else if (
             rawProfAvatar.indexOf('https://') === 0 ||
             rawProfAvatar.indexOf('http://') === 0 ||
-            rawProfAvatar.indexOf('/') === 0 ||
+            (rawProfAvatar.indexOf('/') === 0 && rawProfAvatar.indexOf('//') !== 0) ||
             rawProfAvatar.indexOf('drive:') === 0
           ) {
             profUpd.avatarUrl = rawProfAvatar;
@@ -843,9 +847,12 @@ function doPost(e) {
         while (hlpSeqStr.length < 3) hlpSeqStr = '0' + hlpSeqStr;
         var hlpNomor = 'HLP-' + hlpYm + '-' + hlpSeqStr;
         var hlpNowIso = new Date().toISOString();
-        var rawHlpFoto = payload.fotoBase64 || payload.fotoDataUrl || '';
+        var rawHlpFoto = String(payload.fotoBase64 || payload.fotoDataUrl || '').trim();
+        if (rawHlpFoto && !/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(rawHlpFoto)) {
+          throw new Error('Format lampiran foto harus berupa gambar JPG, PNG, WebP, atau GIF.');
+        }
         var hlpFotoDriveId = rawHlpFoto
-          ? savePrivateDriveFile_(rawHlpFoto, payload.fotoNama || ('helpdesk_' + Date.now() + '.jpg'), 'HelpdeskSarpras')
+          ? savePrivateDriveFile_(rawHlpFoto, payload.fotoNama || ('helpdesk_' + Date.now() + '.webp'), 'HelpdeskSarpras')
           : '';
 
         var hlpSaved = appendRecord_('DB_OPERATIONAL', 'HelpdeskSarpras', {
@@ -2534,12 +2541,13 @@ function doPost(e) {
             var knrCoverRaw = String((item && item.coverUrl) || '').trim();
             var knrCover = '';
             if (knrCoverRaw) {
-              if (knrCoverRaw.indexOf('data:image/') === 0) {
-                var savedCoverDriveId = savePrivateDriveFile_(knrCoverRaw, 'cover_' + knrId + '.jpg', 'CoverLaporan');
+              if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(knrCoverRaw)) {
+                var coverExt = knrCoverRaw.indexOf('data:image/webp') === 0 ? '.webp' : '.jpg';
+                var savedCoverDriveId = savePrivateDriveFile_(knrCoverRaw, 'cover_' + knrId + coverExt, 'CoverLaporan');
                 knrCover = savedCoverDriveId ? ('drive:' + savedCoverDriveId) : (knrCoverRaw.length <= 25000 ? knrCoverRaw : '');
               } else if (
                 knrCoverRaw.indexOf('drive:') === 0 ||
-                knrCoverRaw.indexOf('/') === 0 ||
+                (knrCoverRaw.indexOf('/') === 0 && knrCoverRaw.indexOf('//') !== 0) ||
                 /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(knrCoverRaw)
               ) {
                 knrCover = knrCoverRaw;

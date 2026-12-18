@@ -18,7 +18,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
-import { formatRentangJamWib, formatTanggalIndo, safeExternalUrl } from '../utils/formatters';
+import {
+  formatRentangJamWib,
+  formatTanggalIndo,
+  resolveAgendaRecorderName,
+  safeExternalUrl,
+} from '../utils/formatters';
 import { canManageAgendaFlags, hasRole, isSekelikGuest } from '../utils/rbac';
 import { ModalShell, StatusLabel } from './CommonUI';
 
@@ -153,7 +158,7 @@ export const AgendaDetailModal: React.FC = () => {
       open={Boolean(selectedAgendaDetail)}
       onClose={() => setSelectedAgendaDetail(null)}
       title={agenda.judul}
-      subtitle={`${kategori?.namaKategori || 'Agenda Kantor'} · ID ${agenda.agendaId}`}
+      subtitle={`${kategori?.namaKategori || 'Agenda Kantor'} · ID ${agenda.agendaId} · Direkam oleh ${resolveAgendaRecorderName(agenda, snapshot.users, currentUser)}`}
       maxWidthClass="max-w-2xl"
     >
       <div className="space-y-5">

@@ -168,6 +168,7 @@ export interface AgendaItem {
   tindakLanjut?: string;
   statusTindakLanjut?: 'Belum' | 'Proses' | 'Selesai';
   createdBy: string;
+  createdByName?: string;
   createdAt: string;
 }
 

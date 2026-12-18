@@ -1051,7 +1051,14 @@ export class PintuEngine {
         const maxUpcomingDate = new Date(new Date(`${todayWib}T00:00:00Z`).getTime() + 7 * 86400000)
           .toISOString()
           .slice(0, 10);
-        const rawAgenda = this.state.snapshot.agenda;
+        const userNameMap = new Map(this.state.snapshot.users.map((u) => [u.userId, u.nama]));
+        const rawAgenda = this.state.snapshot.agenda.map((a) => ({
+          ...a,
+          createdByName:
+            a.createdByName ||
+            userNameMap.get(a.createdBy) ||
+            (a.createdBy === 'SYSTEM' ? 'Sistem' : undefined),
+        }));
         const agenda = isPublic
           ? rawAgenda
               .filter((a) => a.tanggal >= todayWib && a.tanggal <= maxUpcomingDate)
@@ -1065,7 +1072,7 @@ export class PintuEngine {
                 statusTindakLanjut: undefined,
                 peminjamanMobilId: undefined,
               }))
-          : structuredClone(rawAgenda);
+          : rawAgenda;
 
         const cfgClone = structuredClone(this.state.snapshot.config);
         if (isPublic) {
@@ -1169,6 +1176,14 @@ export class PintuEngine {
         const snap = structuredClone(this.state.snapshot);
         const actorRoles = actor?.roles || [];
         const isPublic = !actor || actorRoles.length === 0 || (actorRoles.length === 1 && actorRoles[0] === 'Sekelik');
+        const fullUserNameMap = new Map(this.state.snapshot.users.map((u) => [u.userId, u.nama]));
+        snap.agenda = snap.agenda.map((a) => ({
+          ...a,
+          createdByName:
+            a.createdByName ||
+            fullUserNameMap.get(a.createdBy) ||
+            (a.createdBy === 'SYSTEM' ? 'Sistem' : undefined),
+        }));
         if (isPublic) {
           const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
           const maxUpcomingDate = new Date(new Date(`${todayWib}T00:00:00Z`).getTime() + 7 * 86400000)
@@ -1743,6 +1758,7 @@ export class PintuEngine {
             peminjamanMobilId: pinjamMobilId,
             batchMultiHariId: batchId,
             createdBy: user.userId,
+            createdByName: user.nama,
             createdAt: new Date().toISOString(),
           };
           this.state.snapshot.agenda.unshift(newItem);

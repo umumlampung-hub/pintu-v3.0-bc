@@ -101,7 +101,17 @@ function buildBootstrapAgenda_(isPublicOnly) {
   var wibNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
   var todayWib = wibNow.toISOString().slice(0, 10);
   var maxUpcomingDate = new Date(new Date(todayWib + 'T00:00:00Z').getTime() + 7 * 86400000).toISOString().slice(0, 10);
-  var rawAgenda = readTable_('DB_OPERATIONAL', 'Agenda');
+  var usersList = readTable_('DB_CORE', 'Users');
+  var userNameMap = {};
+  for (var ui = 0; ui < usersList.length; ui++) {
+    if (usersList[ui] && usersList[ui].userId) {
+      userNameMap[String(usersList[ui].userId)] = String(usersList[ui].nama || '');
+    }
+  }
+  var rawAgenda = readTable_('DB_OPERATIONAL', 'Agenda').map(function (a) {
+    var recName = a.createdByName || userNameMap[String(a.createdBy || '')] || (a.createdBy === 'SYSTEM' ? 'Sistem' : '');
+    return recName ? Object.assign({}, a, { createdByName: recName }) : a;
+  });
   if (!isPublicOnly) {
     return rawAgenda;
   }

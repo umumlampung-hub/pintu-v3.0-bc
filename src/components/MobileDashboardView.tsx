@@ -28,6 +28,7 @@ import {
   formatTanggalIndo,
   getGreetingWib,
   getTodayWib,
+  resolveAgendaRecorderName,
 } from '../utils/formatters';
 import { buildMorningBriefText, copyTextToClipboard } from '../utils/morningBrief';
 import { canAccessMenu, canManagePengumuman, hasRole, isSekelikGuest } from '../utils/rbac';
@@ -343,6 +344,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
     category: string;
     title: string;
     subtitle: string;
+    footer?: string;
     metric: string;
     icon: React.FC<{ className?: string }>;
     toneClass: string;
@@ -361,6 +363,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
           subtitle: isSekelik
             ? `${formatRentangJamWib(ag.jamMulai, ag.jamSelesai)} · ${ag.lokasi}`
             : `${formatRentangJamWib(ag.jamMulai, ag.jamSelesai)} · ${ag.namaPimpinan}`,
+          footer: `Direkam oleh ${resolveAgendaRecorderName(ag, snapshot.users, currentUser)}`,
           metric: ag.status,
           icon: CalendarDays,
           toneClass: 'bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/18 dark:text-pintu-accent-dark',
@@ -404,6 +407,8 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
     upcomingAgendas,
     todayPlh,
     todayAbsences,
+    snapshot.users,
+    currentUser,
     setSelectedAgendaDetail,
     onOpenStaffModal,
   ]);
@@ -737,7 +742,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') openAgendaCard(ag);
                   }}
-                  className={`flex aspect-[16/10] w-[256px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border text-left shadow-xs transition active:scale-[0.99] ${cardTheme.card}`}
+                  className={`flex aspect-[16/11] w-[256px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border text-left shadow-xs transition active:scale-[0.99] ${cardTheme.card}`}
                 >
                   {/* Visual Cover Band */}
                   <div className={`relative h-[52px] w-full shrink-0 overflow-hidden ${cardTheme.coverBg} ${cardTheme.divider}`}>
@@ -791,6 +796,12 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
                       </div>
                       <p className={`truncate font-medium ${cardTheme.pimpinanText}`}>
                         {ag.namaPimpinan}
+                      </p>
+                      <p className={`truncate text-[10px] ${cardTheme.metaText}`}>
+                        Direkam oleh{' '}
+                        <span className="font-semibold">
+                          {resolveAgendaRecorderName(ag, snapshot.users, currentUser)}
+                        </span>
                       </p>
                     </div>
                   </div>
@@ -880,6 +891,11 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
                     <p className="truncate text-xs text-slate-500 dark:text-slate-300">
                       {item.subtitle}
                     </p>
+                    {item.footer && (
+                      <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                        {item.footer}
+                      </p>
+                    )}
                   </div>
                   <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-400" />
                 </button>

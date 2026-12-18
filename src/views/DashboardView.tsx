@@ -38,6 +38,7 @@ import {
   getTodayWib,
   getWeekBoundsWib,
   paginateList,
+  resolveAgendaRecorderName,
 } from '../utils/formatters';
 import { buildMorningBriefText, copyTextToClipboard } from '../utils/morningBrief';
 import { canAccessMenu, canManagePengumuman, hasRole, isSekelikGuest } from '../utils/rbac';
@@ -548,6 +549,12 @@ export const DashboardView: React.FC = () => {
                       </span>
                     </div>
                     <p className="text-sm font-medium text-slate-900 dark:text-slate-100">{ag.judul}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Direkam oleh{' '}
+                      <span className="font-medium text-slate-700 dark:text-slate-200">
+                        {resolveAgendaRecorderName(ag, snapshot.users, currentUser)}
+                      </span>
+                    </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <StatusLabel status={ag.prioritas} />
@@ -754,7 +761,15 @@ export const DashboardView: React.FC = () => {
                     <td className="font-mono-tabular whitespace-nowrap py-3 pr-4 text-slate-700 dark:text-slate-300">
                       {formatRentangJamWib(ag.jamMulai, ag.jamSelesai)}
                     </td>
-                    <td className="py-3 pr-4 font-medium text-slate-900 dark:text-slate-100">{ag.judul}</td>
+                    <td className="py-3 pr-4">
+                      <p className="font-medium text-slate-900 dark:text-slate-100">{ag.judul}</p>
+                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        Direkam oleh{' '}
+                        <span className="font-medium text-slate-700 dark:text-slate-200">
+                          {resolveAgendaRecorderName(ag, snapshot.users, currentUser)}
+                        </span>
+                      </p>
+                    </td>
                     <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">{ag.namaPimpinan}</td>
                     <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">{ag.lokasi}</td>
                     <td className="py-3">

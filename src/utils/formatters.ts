@@ -213,3 +213,24 @@ export function downloadCsv(filename: string, rows: Array<Record<string, unknown
   link.click();
   URL.revokeObjectURL(url);
 }
+
+export function resolveAgendaRecorderName(
+  agenda: { createdBy?: string; createdByName?: string },
+  users: Array<{ userId: string; nama: string }> = [],
+  currentUser?: { userId: string; nama: string } | null,
+): string {
+  const explicit = String(agenda.createdByName || '').trim();
+  if (explicit) return explicit;
+  const creatorId = String(agenda.createdBy || '').trim();
+  if (!creatorId) return '-';
+  if (currentUser && currentUser.userId === creatorId && currentUser.nama) {
+    return currentUser.nama;
+  }
+  const matched = users.find((u) => u.userId === creatorId);
+  if (matched?.nama) return matched.nama;
+  if (creatorId.toUpperCase() === 'SYSTEM' || creatorId.toUpperCase() === 'SYS') {
+    return 'Sistem';
+  }
+  return creatorId;
+}
+

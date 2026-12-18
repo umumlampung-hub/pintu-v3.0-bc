@@ -240,6 +240,7 @@ function saveAgendaWithValidation_(actor, payload) {
         peminjamanMobilId: pinjamMobilId,
         batchMultiHariId: batchId,
         createdBy: actor.userId,
+        createdByName: actor.nama,
         createdAt: new Date().toISOString()
       };
       appendRecord_('DB_OPERATIONAL', 'Agenda', newAgenda);

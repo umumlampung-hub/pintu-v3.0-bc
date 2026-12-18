@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
@@ -13,15 +14,20 @@ import {
   FolderOpen,
   FolderUp,
   GripVertical,
+  ImagePlus,
   ListChecks,
+  Loader2,
   Pencil,
   Plus,
   Search,
+  Sparkles,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
 import { ModalShell } from '../components/CommonUI';
+import { PdfReportViewerModal, ReportCoverThumbnail } from '../components/PdfReportViewerModal';
 import { usePintu } from '../context/PintuContext';
 import type {
   KinerjaDokumenBagian,
@@ -32,6 +38,12 @@ import type {
   PortalAppColorKey,
   PortalAppIconKey,
 } from '../types/pintu';
+import {
+  compressCoverImageFile,
+  extractPdfFirstPageThumbnail,
+  parsePdfReportUrl,
+  triggerPdfDownload,
+} from '../utils/pdfSource';
 import {
   PORTAL_APP_COLOR_OPTIONS,
   PORTAL_APP_ICON_OPTIONS,
@@ -87,10 +99,10 @@ const SUBMENU_CONFIGS: SubmenuMeta[] = [
     label: 'Laporan',
     shortLabel: 'Laporan',
     title: 'Laporan Kinerja',
-    subtitle: 'Kumpulan tautan OneDrive dan Google Drive untuk penyusunan, arsip, serta penyampaian laporan kinerja unit.',
-    guideTitle: 'Akses Folder Laporan Kinerja (LAKIN & Capaian IKU)',
+    subtitle: 'Galeri dokumen laporan kinerja berformat PDF yang dapat dilihat langsung di PDF Viewer atau diunduh.',
+    guideTitle: 'Pustaka Laporan Kinerja (Format PDF)',
     guideText:
-      'Klik kartu tautan 16:9 di bawah ini untuk membuka folder laporan kinerja triwulanan, tahunan, maupun bahan laporan pimpinan.',
+      'Klik cover laporan atau tombol Lihat PDF untuk membaca dokumen langsung di aplikasi melalui PDF Viewer, atau klik Unduh PDF untuk menyimpan dokumen.',
     defaultKategori: 'Laporan Kinerja',
     icon: FileText,
   },
@@ -261,7 +273,7 @@ export interface ManajemenKinerjaViewProps {
 export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
   mode = 'dokumen-kinerja',
 }) => {
-  const { snapshot, currentUser, performAction, notify, setActiveMenu } = usePintu();
+  const { snapshot, currentUser, token, performAction, notify, setActiveMenu } = usePintu();
   const canManage = canManageKinerjaLinks(currentUser);
   const allLinks = snapshot.config.kinerjaLinks || [];
 
@@ -283,13 +295,17 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
   const [formUrl, setFormUrl] = useState('');
   const [formSubmenu, setFormSubmenu] = useState<KinerjaSubmenuKey>(mode);
   const [formBagian, setFormBagian] = useState<KinerjaDokumenBagian>('organisasi');
+  const [formCoverUrl, setFormCoverUrl] = useState('');
+  const [formPeriode, setFormPeriode] = useState('');
   const [formKategori, setFormKategori] = useState<KinerjaLinkKategori>(activeMeta.defaultKategori);
   const [formDeskripsi, setFormDeskripsi] = useState('');
   const [formIkon, setFormIkon] = useState<PortalAppIconKey>('auto');
   const [formWarna, setFormWarna] = useState<PortalAppColorKey>('auto');
   const [formAktif, setFormAktif] = useState(true);
+  const [isExtractingCover, setIsExtractingCover] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
+  const [viewingReport, setViewingReport] = useState<KinerjaSharepointLink | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<KinerjaSharepointLink | null>(null);
 
   // Hitung jumlah tautan aktif per submenu untuk navigasi tab atas
@@ -396,6 +412,8 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     setFormUrl('');
     setFormSubmenu(targetSubmenu);
     setFormBagian(targetBagian);
+    setFormCoverUrl('');
+    setFormPeriode('');
     setFormKategori(
       preset
         ? preset.kategori
@@ -416,6 +434,8 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     setFormUrl(item.url);
     setFormSubmenu(resolveLinkSubmenu(item));
     setFormBagian(resolveLinkBagian(item));
+    setFormCoverUrl(item.coverUrl || '');
+    setFormPeriode(item.periode || '');
     setFormKategori(item.kategori);
     setFormDeskripsi(item.deskripsi || '');
     setFormIkon(item.ikon || 'auto');
@@ -424,12 +444,79 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     setFormModalOpen(true);
   };
 
+  const handleUploadCoverImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsExtractingCover(true);
+    try {
+      const compressed = await compressCoverImageFile(file);
+      setFormCoverUrl(compressed);
+      notify('success', 'Gambar cover laporan berhasil dimuat.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal memproses gambar cover.');
+    } finally {
+      setIsExtractingCover(false);
+    }
+  };
+
+  const handleExtractCoverFromLocalPdf = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
+      notify('error', 'Pilih file berformat .pdf untuk mengambil cover halaman pertama.');
+      return;
+    }
+    setIsExtractingCover(true);
+    try {
+      const buffer = await file.arrayBuffer();
+      const thumbDataUrl = await extractPdfFirstPageThumbnail(buffer);
+      setFormCoverUrl(thumbDataUrl);
+      if (!formNama.trim()) {
+        setFormNama(file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim().slice(0, 90));
+      }
+      notify('success', 'Cover laporan berhasil diambil dari halaman pertama PDF.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal mengekstrak halaman pertama PDF.');
+    } finally {
+      setIsExtractingCover(false);
+    }
+  };
+
+  const handleExtractCoverFromUrl = async () => {
+    const clean = formUrl.trim();
+    if (!clean) {
+      notify('error', 'Masukkan URL file PDF terlebih dahulu.');
+      return;
+    }
+    const parsed = parsePdfReportUrl(clean);
+    if (parsed.autoCoverUrl) {
+      setFormCoverUrl(parsed.autoCoverUrl);
+      notify('success', 'Thumbnail cover otomatis dari Google Drive berhasil diterapkan.');
+      return;
+    }
+    setIsExtractingCover(true);
+    try {
+      const thumb = await extractPdfFirstPageThumbnail(parsed.embedUrl || clean);
+      setFormCoverUrl(thumb);
+      notify('success', 'Cover laporan berhasil diekstrak dari halaman pertama URL PDF.');
+    } catch {
+      notify(
+        'info',
+        'Server URL PDF membatasi pembacaan langsung (CORS). Silakan unggah gambar cover atau ekstrak dari file PDF lokal.',
+      );
+    } finally {
+      setIsExtractingCover(false);
+    }
+  };
+
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanNama = formNama.trim();
     const cleanUrl = formUrl.trim();
     if (!cleanNama || !cleanUrl) {
-      notify('error', 'Nama kartu dan tautan OneDrive/Google Drive wajib diisi.');
+      notify('error', 'Nama kartu dan tautan file/folder wajib diisi.');
       return;
     }
     let validatedUrl = '';
@@ -442,9 +529,33 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
       validatedUrl = '';
     }
     if (!validatedUrl) {
-      notify('error', 'Tautan harus diawali https:// atau http:// yang valid.');
+      notify('error', 'URL harus diawali https:// atau http:// yang valid.');
       return;
     }
+
+    const cleanCover = formCoverUrl.trim();
+    let validatedCover: string | undefined;
+    if (cleanCover) {
+      if (
+        cleanCover.startsWith('data:image/') ||
+        cleanCover.startsWith('drive:') ||
+        cleanCover.startsWith('/')
+      ) {
+        validatedCover = cleanCover;
+      } else {
+        try {
+          const parsedCover = new URL(cleanCover);
+          if (parsedCover.protocol === 'http:' || parsedCover.protocol === 'https:') {
+            validatedCover = parsedCover.toString();
+          }
+        } catch {
+          notify('error', 'URL gambar cover tidak valid.');
+          return;
+        }
+      }
+    }
+
+    const cleanPeriode = formPeriode.trim().slice(0, 60);
 
     const entry: KinerjaSharepointLink = {
       id: editingItem ? editingItem.id : `KNR-${Date.now()}`,
@@ -452,6 +563,8 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
       url: validatedUrl,
       submenu: formSubmenu,
       ...(formSubmenu === 'dokumen-kinerja' ? { bagian: formBagian } : {}),
+      ...(validatedCover ? { coverUrl: validatedCover } : {}),
+      ...(cleanPeriode ? { periode: cleanPeriode } : {}),
       kategori: formKategori,
       deskripsi: formDeskripsi.trim(),
       ikon: formIkon,
@@ -467,8 +580,10 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
       await saveLinksList(
         nextList,
         editingItem
-          ? `Kartu "${cleanNama}" berhasil diperbarui.`
-          : `Kartu "${cleanNama}" berhasil ditambahkan.`,
+          ? `"${cleanNama}" berhasil diperbarui.`
+          : formSubmenu === 'laporan'
+            ? `Laporan PDF "${cleanNama}" berhasil diunggah.`
+            : `Kartu "${cleanNama}" berhasil ditambahkan.`,
       );
       setFormModalOpen(false);
     } catch {
@@ -818,8 +933,12 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               onClick={() => openCreateModal({ submenu: mode })}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary shadow-xs transition hover:bg-pintu-secondary active:scale-[0.98] whitespace-nowrap"
             >
-              <Plus className="h-4 w-4 text-pintu-accent" />
-              Tambah Tautan
+              {mode === 'laporan' ? (
+                <Upload className="h-4 w-4 text-pintu-accent" />
+              ) : (
+                <Plus className="h-4 w-4 text-pintu-accent" />
+              )}
+              {mode === 'laporan' ? 'Unggah Laporan PDF' : 'Tambah Tautan'}
             </button>
           </div>
         )}
@@ -1037,6 +1156,230 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
             })}
           </section>
         </div>
+      ) : mode === 'laporan' ? (
+        <section className="rounded-2xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 sm:p-6 dark:border-[#243B61] dark:bg-[#0F1F38]">
+          <div className="mb-5 flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent-dark">
+                <FileText className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg dark:text-white">
+                    Galeri Laporan Kinerja (PDF)
+                  </h2>
+                  <span className="font-mono-tabular text-xs font-medium text-slate-500 dark:text-slate-400">
+                    · {filteredLinks.length} laporan
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Klik cover laporan untuk membaca di PDF Viewer, atau unduh file PDF secara langsung
+                </p>
+              </div>
+            </div>
+
+            {canManage && (
+              <p className="shrink-0 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Pengelola: Admin &amp; Pelaksana SDM dan Kinerja
+              </p>
+            )}
+          </div>
+
+          {filteredLinks.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#D7E0EC] bg-[#F8FAFC] p-6 text-center dark:border-[#243B61] dark:bg-[#0A162B]">
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                {searchText || effectiveSelectedKategori !== 'Semua'
+                  ? 'Tidak ada laporan PDF yang sesuai pencarian'
+                  : 'Belum Ada Laporan Kinerja (PDF) yang Diunggah'}
+              </p>
+              <p className="mx-auto mt-1 max-w-lg text-xs leading-relaxed text-slate-500 dark:text-slate-300">
+                {canManage
+                  ? 'Unggah dokumen laporan dengan memasukkan URL lokasi file PDF (Google Drive, OneDrive, SharePoint, atau URL PDF langsung) beserta thumbnail cover laporan.'
+                  : 'Daftar laporan kinerja berformat PDF belum ditambahkan oleh Admin atau Pelaksana SDM dan Kinerja.'}
+              </p>
+              {canManage && (
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openCreateModal({ submenu: 'laporan' })}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary shadow-xs transition hover:bg-pintu-secondary whitespace-nowrap"
+                  >
+                    <Upload className="h-4 w-4 text-pintu-accent" />
+                    Unggah Laporan PDF Pertama
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {filteredLinks.map((item, idx) => {
+                const parsedSource = parsePdfReportUrl(item.url);
+                const isInactive = item.aktif === false;
+                const groupIds = new Set(filteredLinks.map((it) => it.id));
+                const isDragging = draggingId === item.id;
+                const isDragTarget =
+                  dragOverId === item.id && draggingId && draggingId !== item.id && groupIds.has(draggingId);
+
+                return (
+                  <article
+                    key={item.id}
+                    draggable={canReorder}
+                    onDragStart={(e) => {
+                      if (!canReorder) return;
+                      setDraggingId(item.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', item.id);
+                    }}
+                    onDragOver={(e) => {
+                      if (!canReorder || !draggingId || !groupIds.has(draggingId)) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverId !== item.id) setDragOverId(item.id);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverId === item.id) setDragOverId(null);
+                    }}
+                    onDrop={(e) => {
+                      if (!canReorder) return;
+                      e.preventDefault();
+                      void handleDropReorder(item.id, groupIds);
+                    }}
+                    onDragEnd={() => {
+                      setDraggingId(null);
+                      setDragOverId(null);
+                    }}
+                    className={`group flex flex-col overflow-hidden rounded-xl border bg-white transition duration-150 motion-safe:hover:-translate-y-0.5 dark:bg-[#0A162B] ${
+                      isDragging
+                        ? 'border-pintu-primary opacity-45 dark:border-pintu-accent'
+                        : isDragTarget
+                          ? 'border-dashed border-pintu-primary dark:border-pintu-accent'
+                          : 'border-[#E5EAF1] hover:border-pintu-primary/50 hover:shadow-md dark:border-[#243B61] dark:hover:border-pintu-accent/55'
+                    } ${isInactive ? 'opacity-65' : ''}`}
+                  >
+                    {/* Thumbnail Cover Laporan */}
+                    <button
+                      type="button"
+                      onClick={() => setViewingReport(item)}
+                      className="relative aspect-[3/4] w-full overflow-hidden border-b border-[#E5EAF1] text-left focus-visible:outline-2 focus-visible:outline-pintu-primary dark:border-[#243B61]"
+                    >
+                      <ReportCoverThumbnail item={item} token={token} />
+                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-950/0 opacity-0 transition duration-200 group-hover:bg-slate-950/35 group-hover:opacity-100">
+                        <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/95 px-3 py-1.5 text-xs font-bold text-slate-900 shadow-md">
+                          <Eye className="h-3.5 w-3.5 text-pintu-primary" />
+                          Buka PDF Viewer
+                        </span>
+                      </span>
+                    </button>
+
+                    {/* Info & Aksi Laporan */}
+                    <div className="flex flex-1 flex-col justify-between p-4">
+                      <div>
+                        <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          {item.kategori}
+                          {item.periode ? ` · ${item.periode}` : ''} · {parsedSource.providerLabel}
+                          {isInactive ? ' · Nonaktif' : ''}
+                        </p>
+                        <h3
+                          title={item.nama}
+                          className="mt-1 line-clamp-2 text-sm font-bold leading-snug text-slate-900 dark:text-white"
+                        >
+                          {item.nama}
+                        </h3>
+                        {item.deskripsi && (
+                          <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                            {item.deskripsi}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="mt-3.5 space-y-2">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setViewingReport(item)}
+                            className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-3 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary whitespace-nowrap"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-pintu-accent" />
+                            Lihat PDF
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => triggerPdfDownload(item.url, item.nama)}
+                            title="Unduh PDF"
+                            aria-label={`Unduh PDF ${item.nama}`}
+                            className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 text-xs font-semibold text-slate-700 transition hover:border-pintu-primary hover:bg-white whitespace-nowrap dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200 dark:hover:border-pintu-accent"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            Unduh
+                          </button>
+                        </div>
+
+                        {canManage && (
+                          <div className="flex items-center justify-between gap-1 border-t border-[#E5EAF1] pt-2 text-[11px] dark:border-[#243B61]">
+                            <div className="flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                disabled={isSaving || idx <= 0}
+                                onClick={() => void handleMoveInGroup(item.id, 'prev', filteredLinks)}
+                                title="Geser lebih awal"
+                                aria-label={`Geser ${item.nama} ke kiri`}
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-[#152A4A]"
+                              >
+                                <ChevronLeft className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSaving || idx >= filteredLinks.length - 1}
+                                onClick={() => void handleMoveInGroup(item.id, 'next', filteredLinks)}
+                                title="Geser lebih akhir"
+                                aria-label={`Geser ${item.nama} ke kanan`}
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-[#152A4A]"
+                              >
+                                <ChevronRight className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() => void handleToggleAktif(item)}
+                                title={isInactive ? 'Aktifkan laporan' : 'Sembunyikan laporan'}
+                                aria-label={isInactive ? `Aktifkan ${item.nama}` : `Sembunyikan ${item.nama}`}
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-[#152A4A]"
+                              >
+                                {isInactive ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                              </button>
+                            </div>
+
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() => openEditModal(item)}
+                                className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-semibold text-pintu-ink transition hover:bg-slate-100 disabled:opacity-40 whitespace-nowrap dark:text-pintu-accent-dark dark:hover:bg-[#152A4A]"
+                              >
+                                <Pencil className="h-3 w-3" />
+                                Ubah
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() => setDeleteTarget(item)}
+                                title="Hapus laporan"
+                                aria-label={`Hapus ${item.nama}`}
+                                className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-40 whitespace-nowrap dark:text-rose-300 dark:hover:bg-rose-950/50"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
       ) : (
         <section className="rounded-2xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 sm:p-6 dark:border-[#243B61] dark:bg-[#0F1F38]">
           <div className="mb-4 flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
@@ -1077,13 +1420,23 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
         </section>
       )}
 
-      {/* Modal Tambah / Ubah Kartu Tautan OneDrive / Google Drive / SharePoint */}
+      {/* Modal Tambah / Ubah Kartu / Unggah Laporan PDF */}
       <ModalShell
         open={formModalOpen}
-        onClose={() => !isSaving && setFormModalOpen(false)}
-        title={editingItem ? `Ubah Kartu: ${editingItem.nama}` : 'Tambah Kartu Tautan Kinerja'}
-        subtitle="Simpan tautan OneDrive, Google Drive, atau SharePoint dalam kartu rasio 16:9."
-        maxWidthClass="max-w-lg"
+        onClose={() => !isSaving && !isExtractingCover && setFormModalOpen(false)}
+        title={
+          editingItem
+            ? `Ubah ${formSubmenu === 'laporan' ? 'Laporan PDF' : 'Kartu'}: ${editingItem.nama}`
+            : formSubmenu === 'laporan'
+              ? 'Unggah Dokumen Laporan Kinerja (PDF)'
+              : 'Tambah Kartu Tautan Kinerja'
+        }
+        subtitle={
+          formSubmenu === 'laporan'
+            ? 'Masukkan URL lokasi file PDF laporan dan pasang Cover Laporan sebagai thumbnail.'
+            : 'Simpan tautan OneDrive, Google Drive, atau SharePoint dalam kartu rasio 16:9.'
+        }
+        maxWidthClass="max-w-xl"
       >
         <form onSubmit={handleSubmitForm} className="space-y-3.5 text-xs">
           {!editingItem && PRESET_TEMPLATES.filter((p) => p.submenu === formSubmenu).length > 0 && (
@@ -1156,7 +1509,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
             ) : (
               <div>
                 <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
-                  Kategori Tautan
+                  Kategori {formSubmenu === 'laporan' ? 'Laporan' : 'Tautan'}
                 </label>
                 <select
                   value={formKategori}
@@ -1173,34 +1526,174 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
             )}
           </div>
 
-          <div>
-            <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
-              Nama Kartu Pintasan <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              maxLength={90}
-              value={formNama}
-              onChange={(e) => setFormNama(e.target.value)}
-              placeholder="Contoh: Folder Eviden IKU Triwulan I"
-              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
-            />
+          <div className={formSubmenu === 'laporan' ? 'grid grid-cols-1 gap-3 sm:grid-cols-3' : ''}>
+            <div className={formSubmenu === 'laporan' ? 'sm:col-span-2' : ''}>
+              <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
+                {formSubmenu === 'laporan' ? 'Judul Laporan Kinerja' : 'Nama Kartu Pintasan'}{' '}
+                <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={90}
+                value={formNama}
+                onChange={(e) => setFormNama(e.target.value)}
+                placeholder={
+                  formSubmenu === 'laporan'
+                    ? 'Contoh: Laporan Kinerja (LAKIN) Kanwil DJPb Lampung 2026'
+                    : 'Contoh: Folder Eviden IKU Triwulan I'
+                }
+                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
+              />
+            </div>
+
+            {formSubmenu === 'laporan' && (
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
+                  Periode / Tahun
+                </label>
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={formPeriode}
+                  onChange={(e) => setFormPeriode(e.target.value)}
+                  placeholder="Contoh: TA 2026 / TW I"
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
+                />
+              </div>
+            )}
           </div>
 
           <div>
-            <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
-              Tautan OneDrive / Google Drive / SharePoint <span className="text-rose-500">*</span>
-            </label>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label className="font-semibold text-slate-700 dark:text-slate-200">
+                {formSubmenu === 'laporan'
+                  ? 'URL File PDF Laporan'
+                  : 'Tautan OneDrive / Google Drive / SharePoint'}{' '}
+                <span className="text-rose-500">*</span>
+              </label>
+              {formSubmenu === 'laporan' && formUrl.trim() && (
+                <span className="text-[11px] font-medium text-pintu-ink dark:text-pintu-accent">
+                  Sumber: {parsePdfReportUrl(formUrl).providerLabel}
+                </span>
+              )}
+            </div>
             <input
               type="url"
               required
               value={formUrl}
               onChange={(e) => setFormUrl(e.target.value)}
-              placeholder="https://onedrive.live.com/... atau https://drive.google.com/..."
+              placeholder={
+                formSubmenu === 'laporan'
+                  ? 'https://drive.google.com/file/d/.../view atau https://.../laporan.pdf'
+                  : 'https://onedrive.live.com/... atau https://drive.google.com/...'
+              }
               className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
             />
           </div>
+
+          {/* Konfigurasi Cover Thumbnail (Khusus Submenu Laporan) */}
+          {formSubmenu === 'laporan' && (
+            <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#243B61] dark:bg-[#0A162B]">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <p className="font-semibold text-slate-800 dark:text-slate-100">
+                  Cover Laporan (Thumbnail)
+                </p>
+                {formCoverUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setFormCoverUrl('')}
+                    className="text-[11px] font-semibold text-rose-600 hover:underline dark:text-rose-300"
+                  >
+                    Hapus Cover Kustom
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+                {/* Pratinjau Thumbnail A4 */}
+                <div className="mx-auto aspect-[3/4] w-28 shrink-0 overflow-hidden rounded-lg border border-[#E5EAF1] bg-white shadow-xs sm:mx-0 dark:border-[#243B61] dark:bg-[#0F1F38]">
+                  <ReportCoverThumbnail
+                    token={token}
+                    item={{
+                      id: editingItem?.id || 'PREVIEW',
+                      nama: formNama.trim() || 'Judul Laporan Kinerja',
+                      url: formUrl.trim() || 'https://drive.google.com',
+                      coverUrl: formCoverUrl.trim() || undefined,
+                      periode: formPeriode.trim() || undefined,
+                      kategori: formKategori,
+                      deskripsi: formDeskripsi,
+                      ikon: formIkon,
+                      warna: formWarna,
+                      aktif: true,
+                    }}
+                  />
+                </div>
+
+                {/* Kontrol Unggah / Ekstrak Cover */}
+                <div className="min-w-0 flex-1 space-y-2.5">
+                  <div className="flex flex-wrap gap-2">
+                    <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:border-pintu-primary dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200">
+                      <ImagePlus className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent" />
+                      <span>Unggah Gambar Cover</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={isExtractingCover}
+                        onChange={(e) => void handleUploadCoverImage(e)}
+                        className="sr-only"
+                      />
+                    </label>
+
+                    <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:border-pintu-primary dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200">
+                      {isExtractingCover ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <FileText className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
+                      )}
+                      <span>Ekstrak Cover dari PDF Lokal</span>
+                      <input
+                        type="file"
+                        accept=".pdf,application/pdf"
+                        disabled={isExtractingCover}
+                        onChange={(e) => void handleExtractCoverFromLocalPdf(e)}
+                        className="sr-only"
+                      />
+                    </label>
+
+                    {formUrl.trim() && (
+                      <button
+                        type="button"
+                        disabled={isExtractingCover}
+                        onClick={() => void handleExtractCoverFromUrl()}
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:border-pintu-primary disabled:opacity-50 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                        <span>Ambil Cover dari URL PDF</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div>
+                    <input
+                      type="text"
+                      value={formCoverUrl.startsWith('data:image/') ? '[Gambar Cover Terunggah]' : formCoverUrl}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v !== '[Gambar Cover Terunggah]') setFormCoverUrl(v);
+                      }}
+                      readOnly={formCoverUrl.startsWith('data:image/')}
+                      placeholder="Atau tempel URL gambar cover (https://...) — opsional"
+                      className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-white dark:focus:border-pintu-accent"
+                    />
+                    <p className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                      Jika dikosongkan, tautan Google Drive otomatis memakai thumbnail PDF Drive atau cover standar Kanwil DJPb.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {formSubmenu === 'dokumen-kinerja' && (
@@ -1264,14 +1757,18 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
 
           <div>
             <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
-              Deskripsi Singkat (opsional)
+              {formSubmenu === 'laporan' ? 'Ringkasan Isi Laporan (opsional)' : 'Deskripsi Singkat (opsional)'}
             </label>
             <textarea
               rows={2}
               maxLength={200}
               value={formDeskripsi}
               onChange={(e) => setFormDeskripsi(e.target.value)}
-              placeholder="Contoh: Unggah dokumen PDF eviden sesuai penamaan bidang masing-masing."
+              placeholder={
+                formSubmenu === 'laporan'
+                  ? 'Contoh: Laporan capaian indikator kinerja utama dan evaluasi anggaran tahun berjalan.'
+                  : 'Contoh: Unggah dokumen PDF eviden sesuai penamaan bidang masing-masing.'
+              }
               className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white dark:focus:border-pintu-accent"
             />
           </div>
@@ -1284,14 +1781,14 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               className="h-4 w-4 rounded border-slate-300 text-pintu-primary focus:ring-pintu-primary"
             />
             <span className="font-medium text-slate-700 dark:text-slate-200">
-              Aktif dan tampilkan kartu ini untuk seluruh pegawai internal
+              Aktif dan tampilkan untuk seluruh pegawai internal
             </span>
           </label>
 
           <div className="flex justify-end gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#243B61]">
             <button
               type="button"
-              disabled={isSaving}
+              disabled={isSaving || isExtractingCover}
               onClick={() => setFormModalOpen(false)}
               className="min-h-[38px] rounded-lg border border-[#E5EAF1] px-4 font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-[#243B61] dark:text-slate-300 dark:hover:bg-[#152A4A]"
             >
@@ -1299,27 +1796,36 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSaving}
+              disabled={isSaving || isExtractingCover}
               className="min-h-[38px] rounded-lg bg-pintu-primary px-4 font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50"
             >
-              {isSaving ? 'Menyimpan...' : editingItem ? 'Simpan Perubahan' : 'Tambahkan Kartu'}
+              {isSaving
+                ? 'Menyimpan...'
+                : editingItem
+                  ? 'Simpan Perubahan'
+                  : formSubmenu === 'laporan'
+                    ? 'Simpan & Terbitkan Laporan'
+                    : 'Tambahkan Kartu'}
             </button>
           </div>
         </form>
       </ModalShell>
 
+      {/* PDF Viewer Modal */}
+      <PdfReportViewerModal report={viewingReport} onClose={() => setViewingReport(null)} />
+
       {/* Modal Konfirmasi Hapus */}
       <ModalShell
         open={Boolean(deleteTarget)}
         onClose={() => !isSaving && setDeleteTarget(null)}
-        title="Hapus Kartu Tautan Kinerja"
+        title="Hapus Item Manajemen Kinerja"
         maxWidthClass="max-w-md"
       >
         <div className="space-y-4 text-xs">
           <p className="leading-relaxed text-slate-600 dark:text-slate-300">
-            Apakah Anda yakin ingin menghapus kartu pintasan{' '}
-            <strong className="text-slate-900 dark:text-white">"{deleteTarget?.nama}"</strong>? Folder asli di
-            OneDrive / Google Drive tidak akan terhapus, hanya pintasan pada menu Manajemen Kinerja PINTU.
+            Apakah Anda yakin ingin menghapus{' '}
+            <strong className="text-slate-900 dark:text-white">"{deleteTarget?.nama}"</strong>? File atau folder asli
+            di OneDrive / Google Drive tidak akan terhapus, hanya daftar pada menu Manajemen Kinerja PINTU.
           </p>
           <div className="flex justify-end gap-2">
             <button
@@ -1336,7 +1842,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               onClick={() => void handleConfirmDelete()}
               className="min-h-[38px] rounded-lg bg-rose-600 px-4 font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50"
             >
-              {isSaving ? 'Menghapus...' : 'Ya, Hapus Kartu'}
+              {isSaving ? 'Menghapus...' : 'Ya, Hapus'}
             </button>
           </div>
         </div>

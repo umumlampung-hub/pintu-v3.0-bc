@@ -4793,6 +4793,27 @@ export class PintuEngine {
                     ? 'pegawai'
                     : 'organisasi'
                 : undefined;
+            const rawCover = String(item?.coverUrl || '').trim();
+            let validCover: string | undefined;
+            if (rawCover) {
+              if (
+                rawCover.startsWith('data:image/') ||
+                rawCover.startsWith('drive:') ||
+                rawCover.startsWith('/')
+              ) {
+                validCover = rawCover;
+              } else {
+                try {
+                  const parsedCover = new URL(rawCover);
+                  if (parsedCover.protocol === 'http:' || parsedCover.protocol === 'https:') {
+                    validCover = parsedCover.toString();
+                  }
+                } catch {
+                  validCover = undefined;
+                }
+              }
+            }
+            const cleanPeriode = String(item?.periode || '').trim().slice(0, 60);
             return {
               id: String(item?.id || `KNR-${Date.now()}-${idx}`).trim(),
               nama: nama.slice(0, 90),
@@ -4800,6 +4821,8 @@ export class PintuEngine {
               url: validUrl,
               submenu: resolvedSub,
               ...(resolvedBag ? { bagian: resolvedBag } : {}),
+              ...(validCover ? { coverUrl: validCover } : {}),
+              ...(cleanPeriode ? { periode: cleanPeriode } : {}),
               kategori: resolvedKat,
               ikon: item?.ikon || 'auto',
               warna: item?.warna || 'auto',

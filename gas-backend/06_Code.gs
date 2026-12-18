@@ -2500,6 +2500,7 @@ function doPost(e) {
             newCfgBatch.push({ key: 'portalAplikasiJson', value: portalJson });
           }
         }
+        var cleanKinerjaGasResult = null;
         if (payload.kinerjaLinks !== undefined) {
           var rawKinerjaGas = Array.isArray(payload.kinerjaLinks) ? payload.kinerjaLinks : [];
           var validKinerjaSubGas = ['dokumen-kinerja', 'laporan', 'mtl-dams', 'mtl-dkro', 'prestasi-unit'];
@@ -2509,6 +2510,7 @@ function doPost(e) {
             'Prestasi Unit', 'Referensi & Template', 'Lainnya'
           ];
           var cleanKinerjaGas = rawKinerjaGas.map(function (item, idx) {
+            var knrId = String((item && item.id) || ('KNR-' + Date.now() + '-' + idx)).trim();
             var knrNama = String((item && item.nama) || '').trim();
             var knrUrl = String((item && item.url) || '').trim();
             if (!knrNama) throw new Error('Nama kartu tautan pada Manajemen Kinerja wajib diisi.');
@@ -2520,8 +2522,23 @@ function doPost(e) {
             var knrSubRaw = String((item && item.submenu) || 'dokumen-kinerja').trim();
             var knrSub = validKinerjaSubGas.indexOf(knrSubRaw) !== -1 ? knrSubRaw : 'dokumen-kinerja';
             var knrBagRaw = String((item && item.bagian) || '').trim();
+            var knrCoverRaw = String((item && item.coverUrl) || '').trim();
+            var knrCover = '';
+            if (knrCoverRaw) {
+              if (knrCoverRaw.indexOf('data:image/') === 0) {
+                var savedCoverDriveId = savePrivateDriveFile_(knrCoverRaw, 'cover_' + knrId + '.jpg', 'CoverLaporan');
+                knrCover = savedCoverDriveId ? ('drive:' + savedCoverDriveId) : (knrCoverRaw.length <= 25000 ? knrCoverRaw : '');
+              } else if (
+                knrCoverRaw.indexOf('drive:') === 0 ||
+                knrCoverRaw.indexOf('/') === 0 ||
+                /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(knrCoverRaw)
+              ) {
+                knrCover = knrCoverRaw;
+              }
+            }
+            var knrPeriode = String((item && item.periode) || '').trim().slice(0, 60);
             var knrObj = {
-              id: String((item && item.id) || ('KNR-' + Date.now() + '-' + idx)).trim(),
+              id: knrId,
               nama: knrNama.slice(0, 90),
               deskripsi: String((item && item.deskripsi) || '').trim().slice(0, 200),
               url: knrUrl,
@@ -2536,8 +2553,11 @@ function doPost(e) {
                 ? knrBagRaw
                 : (knrKat === 'SKP & e-Kinerja' ? 'pegawai' : 'organisasi');
             }
+            if (knrCover) knrObj.coverUrl = knrCover;
+            if (knrPeriode) knrObj.periode = knrPeriode;
             return knrObj;
           });
+          cleanKinerjaGasResult = cleanKinerjaGas;
           var kinerjaJson = JSON.stringify(cleanKinerjaGas);
           if ('kinerjaLinksJson' in existingCfgValMap) {
             if (existingCfgValMap.kinerjaLinksJson !== kinerjaJson) {
@@ -2556,9 +2576,12 @@ function doPost(e) {
           'Config',
           'UPDATE',
           isOnlyKinerjaLinksGas ? 'KINERJA_LINKS' : 'APP_CONFIG',
-          isOnlyKinerjaLinksGas ? 'Pembaruan daftar tautan SharePoint Manajemen Kinerja' : 'Pembaruan konfigurasi aplikasi'
+          isOnlyKinerjaLinksGas ? 'Pembaruan daftar tautan Manajemen Kinerja' : 'Pembaruan konfigurasi aplikasi'
         );
-        return jsonResponse_(true, Object.assign({}, payload));
+        return jsonResponse_(
+          true,
+          Object.assign({}, payload, cleanKinerjaGasResult !== null ? { kinerjaLinks: cleanKinerjaGasResult } : {})
+        );
 
       case 'markNotificationsRead':
         return jsonResponse_(true, markNotificationsRead_(actor, payload.notifIds));
@@ -2610,7 +2633,28 @@ function doPost(e) {
             }
           } catch (eHlpFile) {}
         }
-        if (!isOwnAvatarFile && !isOwnSipFile && !isOwnHelpdeskFile) {
+        var isInternalUserForCover = roles.length > 0 && !(roles.length === 1 && roles[0] === 'Sekelik');
+        var isKinerjaCoverFile = false;
+        if (!isOwnAvatarFile && !isOwnSipFile && !isOwnHelpdeskFile && isInternalUserForCover) {
+          try {
+            var cfgRowsForFile = readTable_('DB_CORE', 'Config');
+            for (var cfi = 0; cfi < cfgRowsForFile.length; cfi++) {
+              if (cfgRowsForFile[cfi].key === 'kinerjaLinksJson' && cfgRowsForFile[cfi].value) {
+                var parsedKnrFiles = JSON.parse(cfgRowsForFile[cfi].value);
+                if (Array.isArray(parsedKnrFiles)) {
+                  for (var kfi = 0; kfi < parsedKnrFiles.length; kfi++) {
+                    if (String((parsedKnrFiles[kfi] && parsedKnrFiles[kfi].coverUrl) || '') === ('drive:' + reqFileId)) {
+                      isKinerjaCoverFile = true;
+                      break;
+                    }
+                  }
+                }
+                break;
+              }
+            }
+          } catch (eKnrFile) {}
+        }
+        if (!isOwnAvatarFile && !isOwnSipFile && !isOwnHelpdeskFile && !isKinerjaCoverFile) {
           requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM dan Kinerja', 'Pelaksana TURT', 'Approver']);
         }
         return jsonResponse_(true, readPrivateDriveFile_(reqFileId));

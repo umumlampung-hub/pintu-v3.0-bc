@@ -668,6 +668,8 @@ export interface KinerjaSharepointLink {
   url: string;
   submenu?: KinerjaSubmenuKey;
   bagian?: KinerjaDokumenBagian;
+  coverUrl?: string;
+  periode?: string;
   kategori: KinerjaLinkKategori;
   ikon?: PortalAppIconKey;
   warna?: PortalAppColorKey;

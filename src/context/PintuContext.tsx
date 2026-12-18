@@ -382,6 +382,27 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
               ? 'pegawai'
               : 'organisasi'
           : undefined;
+      const rawCover = String(item.coverUrl || '').trim();
+      let safeCover: string | undefined;
+      if (rawCover) {
+        if (
+          rawCover.startsWith('data:image/') ||
+          rawCover.startsWith('drive:') ||
+          rawCover.startsWith('/')
+        ) {
+          safeCover = rawCover;
+        } else {
+          try {
+            const parsedCover = new URL(rawCover);
+            if (parsedCover.protocol === 'http:' || parsedCover.protocol === 'https:') {
+              safeCover = parsedCover.toString();
+            }
+          } catch {
+            safeCover = undefined;
+          }
+        }
+      }
+      const periodeVal = String(item.periode || '').trim().slice(0, 60);
       const iconRaw = String(item.ikon || 'auto').trim() as PortalAppIconKey;
       const colorRaw = String(item.warna || 'auto').trim() as PortalAppColorKey;
       result.push({
@@ -391,6 +412,8 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
         url: safeUrl,
         submenu: resolvedSubmenu,
         ...(resolvedBagian ? { bagian: resolvedBagian } : {}),
+        ...(safeCover ? { coverUrl: safeCover } : {}),
+        ...(periodeVal ? { periode: periodeVal } : {}),
         kategori: resolvedKategori,
         ikon: validIcons.includes(iconRaw) ? iconRaw : 'auto',
         warna: validColors.includes(colorRaw) ? colorRaw : 'auto',

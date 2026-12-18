@@ -1382,7 +1382,7 @@ export const PengumumanCard: React.FC<PengumumanCardProps> = ({
               </span>
             </label>
             <p className="pt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              Target Tampilan: Seluruh role internal (Admin, Pimpinan, Sekretaris, Pelaksana, Approver, Pegawai). Tidak tampil pada Mode Tamu (Sekelik).
+              Target Tampilan: Seluruh role internal (Admin, Pimpinan, Sekretaris, Pelaksana, Pegawai). Tidak tampil pada Mode Tamu (Sekelik).
             </p>
           </div>
 

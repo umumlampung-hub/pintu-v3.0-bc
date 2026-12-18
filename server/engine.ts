@@ -165,6 +165,9 @@ function normalizeUserRoleValue(rawRole: unknown): UserRole {
   if (trimmed === 'Pelaksana SDM') {
     return 'Pelaksana SDM dan Kinerja';
   }
+  if (trimmed === 'Approver') {
+    return 'Pelaksana TURT';
+  }
   return (trimmed || 'Pegawai') as UserRole;
 }
 
@@ -1883,7 +1886,6 @@ export class PintuEngine {
           'Sekretaris Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 2',
           'Pelaksana TURT',
-          'Approver',
         ]);
         const tanggalMulai = String(payload.tanggalMulai);
         const tanggalSelesai = String(payload.tanggalSelesai || tanggalMulai);
@@ -1989,7 +1991,7 @@ export class PintuEngine {
         const summaryNames = createdLoans.map((l) => l.namaAset).join(', ');
         const supirTag = isKendaraanLoan && perluSupirVal === false ? ' (Tanpa Supir)' : '';
         this.addNotification(
-          ['Approver', 'Pelaksana TURT', 'Admin'],
+          ['Pelaksana TURT', 'Admin'],
           `Permohonan Peminjaman ${createdLoans[0].jenisAset}`,
           createdLoans.length > 1
             ? `${user.nama} mengajukan ${createdLoans.length} peralatan (${summaryNames}) pada ${tanggalMulai}`
@@ -2011,13 +2013,10 @@ export class PintuEngine {
       }
 
       case 'approveLoan': {
-        const user = this.requireRoles(actor, ['Approver', 'Pelaksana TURT']);
+        const user = this.requireRoles(actor, ['Pelaksana TURT']);
         const loan = this.state.snapshot.peminjaman.find((l) => l.pinjamId === String(payload.pinjamId));
         if (!loan) throw new Error('Data peminjaman tidak ditemukan.');
         const updates = (payload.updates || {}) as Partial<PeminjamanAset>;
-        if (updates.status === 'Disetujui' && !user.roles.includes('Approver')) {
-          throw new Error('Hanya peran Approver yang berwenang menyetujui permohonan peminjaman.');
-        }
         const prevDriverId = loan.driverId;
         Object.assign(loan, updates, { approverId: user.userId });
         if (updates.driverId !== undefined) {
@@ -2416,7 +2415,6 @@ export class PintuEngine {
           'Sekretaris Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 2',
           'Pelaksana TURT',
-          'Approver',
         ]);
         const items = (payload.items || []) as PermintaanATK['items'];
         if (items.length === 0) throw new Error('Pilih minimal 1 item ATK.');
@@ -2433,7 +2431,7 @@ export class PintuEngine {
         };
         this.state.snapshot.permintaanAtk.unshift(req);
         this.addNotification(
-          ['Approver', 'Pelaksana TURT', 'Admin'],
+          ['Pelaksana TURT', 'Admin'],
           'Permintaan ATK Baru',
           `${user.nama} mengajukan ${items.length} jenis ATK.`,
           'atk',
@@ -2445,13 +2443,10 @@ export class PintuEngine {
       }
 
       case 'approveAtkRequest': {
-        const user = this.requireRoles(actor, ['Approver', 'Pelaksana TURT']);
+        const user = this.requireRoles(actor, ['Pelaksana TURT']);
         const req = this.state.snapshot.permintaanAtk.find((r) => r.reqId === String(payload.reqId));
         if (!req) throw new Error('Permohonan ATK tidak ditemukan.');
         const decision = String(payload.decision) as PermintaanATK['status'];
-        if (decision === 'Disetujui' && !user.roles.includes('Approver')) {
-          throw new Error('Hanya peran Approver yang berwenang menyetujui permintaan ATK.');
-        }
         if (req.status !== 'Menunggu' && decision === 'Disetujui') {
           throw new Error('Permohonan ATK sudah disetujui sebelumnya.');
         }
@@ -2490,7 +2485,6 @@ export class PintuEngine {
           'Admin',
           'Pegawai',
           'Pelaksana TURT',
-          'Approver',
           'Sekretaris Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 2',
         ]);
@@ -2532,7 +2526,7 @@ export class PintuEngine {
         };
         this.state.snapshot.hunianRumdin.unshift(hunian);
         this.addNotification(
-          ['Approver', 'Pelaksana TURT', 'Admin'],
+          ['Pelaksana TURT', 'Admin'],
           'Permohonan Rumah Dinas',
           `${user.nama} mengajukan penempatan ${rumdin.namaRumah}.`,
           'rumah-dinas',
@@ -2544,13 +2538,10 @@ export class PintuEngine {
       }
 
       case 'approveRumdin': {
-        const user = this.requireRoles(actor, ['Approver', 'Pelaksana TURT']);
+        const user = this.requireRoles(actor, ['Pelaksana TURT']);
         const hunian = this.state.snapshot.hunianRumdin.find((h) => h.hunianId === String(payload.hunianId));
         if (!hunian) throw new Error('Data hunian tidak ditemukan.');
         const decision = String(payload.decision) as HunianRumdin['status'];
-        if (decision === 'Aktif' && !user.roles.includes('Approver')) {
-          throw new Error('Hanya peran Approver yang berwenang menyetujui penempatan Rumah Dinas.');
-        }
 
         if (decision === 'Aktif') {
           const clash = this.state.snapshot.hunianRumdin.find(
@@ -2673,7 +2664,6 @@ export class PintuEngine {
           'Pimpinan Tingkat 1',
           'Pimpinan Tingkat 2',
           'Pelaksana TURT',
-          'Approver',
           'Pegawai',
           'Sekretaris Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 2',
@@ -2937,7 +2927,6 @@ export class PintuEngine {
             'Pelaksana TURT',
             'Pelaksana SDM dan Kinerja',
             'Pelaksana Keuangan',
-            'Approver',
             'Pegawai',
           ];
           const excerpt = isi.replace(/\s+/g, ' ').slice(0, 140);
@@ -3064,7 +3053,6 @@ export class PintuEngine {
             'Pelaksana TURT',
             'Pelaksana SDM dan Kinerja',
             'Pelaksana Keuangan',
-            'Approver',
             'Pegawai',
           ];
           const excerpt = item.isi.replace(/\s+/g, ' ').slice(0, 140);
@@ -3163,7 +3151,6 @@ export class PintuEngine {
           'Pegawai',
           'Admin',
           'Pelaksana TURT',
-          'Approver',
           'Sekretaris Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 2',
           'Pelaksana SDM dan Kinerja',
@@ -4424,7 +4411,6 @@ export class PintuEngine {
           'Pelaksana TURT',
           'Pelaksana SDM dan Kinerja',
           'Pelaksana Keuangan',
-          'Approver',
           'Pegawai',
         ];
         const validStatuses: UserAccount['statusAkun'][] = ['Aktif', 'Menunggu Persetujuan', 'Nonaktif'];
@@ -4945,7 +4931,6 @@ export class PintuEngine {
             'Pimpinan Tingkat 1',
             'Pelaksana SDM dan Kinerja',
             'Pelaksana TURT',
-            'Approver',
           ]);
         }
         const fromHelpdesk = (this.state.snapshot.helpdeskSarpras || []).find(

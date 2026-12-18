@@ -338,15 +338,12 @@ function doPost(e) {
         return jsonResponse_(true, true);
 
       case 'createLoan':
-        requireRoles(['Admin', 'Pegawai', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT', 'Approver']);
+        requireRoles(['Admin', 'Pegawai', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT']);
         return jsonResponse_(true, saveLoanWithValidation_(actor, payload));
 
       case 'approveLoan':
-        requireRoles(['Approver', 'Pelaksana TURT']);
+        requireRoles(['Pelaksana TURT']);
         var loanUpdates = Object.assign({}, payload.updates || {}, { approverId: actor.userId });
-        if (loanUpdates.status === 'Disetujui' && roles.indexOf('Approver') === -1) {
-          throw new Error('Hanya peran Approver yang berwenang menyetujui permohonan peminjaman.');
-        }
         var existingLoansBefore = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
         var prevDriverIdGas = '';
         for (var pbi = 0; pbi < existingLoansBefore.length; pbi++) {
@@ -675,7 +672,7 @@ function doPost(e) {
         return jsonResponse_(true, true);
 
       case 'createAtkRequest':
-        requireRoles(['Admin', 'Pegawai', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT', 'Approver']);
+        requireRoles(['Admin', 'Pegawai', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT']);
         var atkItemsList = Array.isArray(payload.items) ? payload.items : [];
         if (atkItemsList.length === 0) throw new Error('Pilih minimal 1 item ATK.');
         var reqAtk = {
@@ -690,16 +687,16 @@ function doPost(e) {
           createdAt: new Date().toISOString()
         };
         appendRecord_('DB_SUPPORT', 'PermintaanATK', reqAtk);
-        createNotification_(['Approver', 'Pelaksana TURT', 'Admin'], '', 'Permintaan ATK Baru', actor.nama + ' mengajukan ' + atkItemsList.length + ' jenis ATK.', 'atk', reqAtk.reqId);
+        createNotification_(['Pelaksana TURT', 'Admin'], '', 'Permintaan ATK Baru', actor.nama + ' mengajukan ' + atkItemsList.length + ' jenis ATK.', 'atk', reqAtk.reqId);
         recordAudit_(actor.userId, actor.nama, 'PermintaanATK', 'CREATE', reqAtk.reqId, 'Permohonan ATK oleh ' + actor.nama);
         return jsonResponse_(true, Object.assign({}, reqAtk, { items: atkItemsList }));
 
       case 'approveAtkRequest':
-        requireRoles(['Approver', 'Pelaksana TURT']);
+        requireRoles(['Pelaksana TURT']);
         return jsonResponse_(true, processAtkApproval_(actor, payload.reqId, payload.decision, payload.catatan));
 
       case 'createRumdinRequest':
-        requireRoles(['Admin', 'Pegawai', 'Pelaksana TURT', 'Approver', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2']);
+        requireRoles(['Admin', 'Pegawai', 'Pelaksana TURT', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2']);
         var rumdinUnits = readTable_('DB_RUMDIN', 'RumahDinas');
         var rumdinUnit = null;
         for (var rui = 0; rui < rumdinUnits.length; rui++) {
@@ -738,15 +735,12 @@ function doPost(e) {
           createdAt: new Date().toISOString()
         };
         appendRecord_('DB_RUMDIN', 'HunianRumdin', hun);
-        createNotification_(['Approver', 'Pelaksana TURT', 'Admin'], '', 'Permohonan Rumah Dinas', actor.nama + ' mengajukan penempatan ' + rumdinUnit.namaRumah + '.', 'rumah-dinas', hun.hunianId);
+        createNotification_(['Pelaksana TURT', 'Admin'], '', 'Permohonan Rumah Dinas', actor.nama + ' mengajukan penempatan ' + rumdinUnit.namaRumah + '.', 'rumah-dinas', hun.hunianId);
         recordAudit_(actor.userId, actor.nama, 'HunianRumdin', 'CREATE', hun.hunianId, 'Pengajuan ' + rumdinUnit.namaRumah);
         return jsonResponse_(true, hun);
 
       case 'approveRumdin':
-        requireRoles(['Approver', 'Pelaksana TURT']);
-        if (payload.decision === 'Aktif' && roles.indexOf('Approver') === -1) {
-          throw new Error('Hanya peran Approver yang berwenang menyetujui penempatan Rumah Dinas.');
-        }
+        requireRoles(['Pelaksana TURT']);
         return jsonResponse_(true, processRumdinApproval_(actor, payload.hunianId, payload.decision, payload.catatan));
 
       case 'recordRumdinHistory':
@@ -823,7 +817,7 @@ function doPost(e) {
         return jsonResponse_(true, histRecord);
 
       case 'createHelpdeskSarpras':
-        requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Pelaksana TURT', 'Approver', 'Pegawai', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana SDM dan Kinerja', 'Pelaksana Keuangan']);
+        requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Pelaksana TURT', 'Pegawai', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana SDM dan Kinerja', 'Pelaksana Keuangan']);
         var hlpKatList = ['Gedung & Bangunan', 'AC & Pendingin', 'Listrik & Penerangan', 'Rumah Dinas', 'Air & Sanitasi', 'Jaringan & Sarana Lainnya'];
         var hlpKatRaw = String(payload.kategori || 'Gedung & Bangunan').trim();
         var hlpKat = hlpKatList.indexOf(hlpKatRaw) !== -1 ? hlpKatRaw : 'Gedung & Bangunan';
@@ -1009,7 +1003,7 @@ function doPost(e) {
         if (pngNotif && pngIsLive) {
           var pngExcerpt = pngIsi.replace(/\s+/g, ' ').slice(0, 140);
           createNotification_(
-            ['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT', 'Pelaksana SDM dan Kinerja', 'Pelaksana Keuangan', 'Approver', 'Pegawai'],
+            ['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT', 'Pelaksana SDM dan Kinerja', 'Pelaksana Keuangan', 'Pegawai'],
             '',
             pngKat + ': ' + pngJudul,
             pngExcerpt + (pngIsi.length > 140 ? '…' : '') + ' — oleh ' + actor.nama + '.',
@@ -1092,7 +1086,7 @@ function doPost(e) {
         if (payload.kirimNotifikasi === true && updPngLive) {
           var updPngExcerpt = String(finalPngIsi).replace(/\s+/g, ' ').slice(0, 140);
           createNotification_(
-            ['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT', 'Pelaksana SDM dan Kinerja', 'Pelaksana Keuangan', 'Approver', 'Pegawai'],
+            ['Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT', 'Pelaksana SDM dan Kinerja', 'Pelaksana Keuangan', 'Pegawai'],
             '',
             finalPngKat + ' (Diperbarui): ' + finalPngJudul,
             updPngExcerpt + (String(finalPngIsi).length > 140 ? '…' : '') + ' — oleh ' + actor.nama + '.',
@@ -1171,7 +1165,7 @@ function doPost(e) {
         return jsonResponse_(true, plh);
 
       case 'createLembur':
-        requireRoles(['Pegawai', 'Admin', 'Pelaksana TURT', 'Approver', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana SDM dan Kinerja']);
+        requireRoles(['Pegawai', 'Admin', 'Pelaksana TURT', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana SDM dan Kinerja']);
         var lmbTgl = String(payload.tanggal || '').trim();
         var lmbStartStr = String(payload.jamMulai || '').trim();
         var lmbEndStr = String(payload.jamSelesai || '').trim();
@@ -2188,7 +2182,7 @@ function doPost(e) {
         var validUserRoles = [
           'Admin', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2',
           'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2',
-          'Pelaksana TURT', 'Pelaksana SDM dan Kinerja', 'Pelaksana Keuangan', 'Approver', 'Pegawai'
+          'Pelaksana TURT', 'Pelaksana SDM dan Kinerja', 'Pelaksana Keuangan', 'Pegawai'
         ];
         var validStatuses = ['Aktif', 'Menunggu Persetujuan', 'Nonaktif'];
         if (payload.mode === 'create') {
@@ -2677,7 +2671,7 @@ function doPost(e) {
           } catch (eKnrFile) {}
         }
         if (!isOwnAvatarFile && !isOwnSipFile && !isOwnHelpdeskFile && !isKinerjaCoverFile) {
-          requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM dan Kinerja', 'Pelaksana TURT', 'Approver']);
+          requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM dan Kinerja', 'Pelaksana TURT']);
         }
         return jsonResponse_(true, readPrivateDriveFile_(reqFileId));
 

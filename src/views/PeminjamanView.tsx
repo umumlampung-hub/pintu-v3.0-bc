@@ -152,7 +152,6 @@ export const PeminjamanView: React.FC = () => {
     'Sekretaris Pimpinan Tingkat 1',
     'Sekretaris Pimpinan Tingkat 2',
     'Pelaksana TURT',
-    'Approver',
   );
 
   useEffect(() => {
@@ -1419,7 +1418,7 @@ export const PeminjamanView: React.FC = () => {
                   const hasDoc = Boolean(rec.docDataUrlSip || rec.docDriveIdSip || rec.namaDokumenSip);
                   const canViewDoc =
                     hasDoc &&
-                    (hasRole(currentUser, 'Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM dan Kinerja', 'Pelaksana TURT', 'Approver') ||
+                    (hasRole(currentUser, 'Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM dan Kinerja', 'Pelaksana TURT') ||
                       rec.peminjamId === currentUser?.userId ||
                       (currentUser?.nip && currentUser.nip !== '-' && rec.nipPeminjam === currentUser.nip));
                   const unitLabel = unitLabelMap[rec.unitId] || rec.unitId || '-';
@@ -1542,7 +1541,7 @@ export const PeminjamanView: React.FC = () => {
                       const hasDoc = Boolean(rec.docDataUrlSip || rec.docDriveIdSip || rec.namaDokumenSip);
                       const canViewDoc =
                         hasDoc &&
-                        (hasRole(currentUser, 'Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM dan Kinerja', 'Pelaksana TURT', 'Approver') ||
+                        (hasRole(currentUser, 'Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM dan Kinerja', 'Pelaksana TURT') ||
                           rec.peminjamId === currentUser?.userId ||
                           (currentUser?.nip && currentUser.nip !== '-' && rec.nipPeminjam === currentUser.nip));
                       const unitLabel = unitLabelMap[rec.unitId] || rec.unitId || '-';

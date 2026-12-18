@@ -5,6 +5,9 @@ export function normalizeUserRole(rawRole: unknown): UserRole {
   if (trimmed === 'Pelaksana SDM') {
     return 'Pelaksana SDM dan Kinerja';
   }
+  if (trimmed === 'Approver') {
+    return 'Pelaksana TURT';
+  }
   return (trimmed || 'Pegawai') as UserRole;
 }
 
@@ -35,7 +38,6 @@ export const ALL_ROLES: UserRole[] = [
   'Pelaksana TURT',
   'Pelaksana SDM dan Kinerja',
   'Pelaksana Keuangan',
-  'Approver',
   'Pegawai',
   'Sekelik',
 ];
@@ -152,17 +154,6 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'belanja-realisasi',
     'laporan',
   ],
-  Approver: [
-    'dashboard',
-    'kalender',
-    'peminjaman',
-    'atk',
-    'rumah-dinas',
-    'helpdesk-sarpras',
-    'kehadiran-lembur',
-    ...KINERJA_SUBMENUS,
-    'laporan',
-  ],
   Pegawai: [
     'dashboard',
     'kalender',
@@ -182,10 +173,9 @@ const ROLE_PERMISSIONS: Record<UserRole, PermissionAction[]> = {
   'Pimpinan Tingkat 2': ['VIEW', 'UPDATE', 'EXPORT'],
   'Sekretaris Pimpinan Tingkat 1': ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'SUBMIT', 'ASSIGN', 'EXPORT'],
   'Sekretaris Pimpinan Tingkat 2': ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'SUBMIT', 'EXPORT'],
-  'Pelaksana TURT': ['VIEW', 'CREATE', 'UPDATE', 'VERIFY', 'ASSIGN', 'PROCESS', 'COMPLETE', 'EXPORT'],
+  'Pelaksana TURT': ['VIEW', 'CREATE', 'UPDATE', 'VERIFY', 'APPROVE', 'REJECT', 'ASSIGN', 'PROCESS', 'COMPLETE', 'EXPORT'],
   'Pelaksana SDM dan Kinerja': ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'PROCESS', 'EXPORT'],
   'Pelaksana Keuangan': ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'PROCESS', 'EXPORT'],
-  Approver: ['VIEW', 'VERIFY', 'APPROVE', 'REJECT', 'EXPORT'],
   Pegawai: ['VIEW', 'CREATE', 'SUBMIT'],
   Sekelik: ['VIEW'],
 };
@@ -216,11 +206,12 @@ export function hasPermission(user: UserAccount | null, action: PermissionAction
 }
 
 /**
- * Prinsip 6.4.d: Admin tidak otomatis mempunyai kewenangan menyetujui transaksi
- * kecuali pengguna tersebut juga diberikan role Approver.
+ * Persetujuan transaksi layanan Bagian Umum (Peminjaman Aset, ATK, Rumah Dinas)
+ * dilakukan oleh Pelaksana TURT. Admin tetap tidak otomatis berwenang menyetujui
+ * transaksi kecuali pengguna tersebut juga diberikan role Pelaksana TURT.
  */
 export function canApproveTransactions(user: UserAccount | null): boolean {
-  return hasRole(user, 'Approver');
+  return hasRole(user, 'Pelaksana TURT');
 }
 
 export function canManageAgendaFlags(user: UserAccount | null): boolean {
@@ -244,7 +235,6 @@ export function canViewRumdinDetails(user: UserAccount | null): boolean {
     'Admin',
     'Pimpinan Tingkat 1',
     'Pelaksana TURT',
-    'Approver',
     'Pegawai',
     'Sekretaris Pimpinan Tingkat 1',
     'Sekretaris Pimpinan Tingkat 2',

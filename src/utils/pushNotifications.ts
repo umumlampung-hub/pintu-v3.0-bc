@@ -183,11 +183,8 @@ export function describePushScopeForRoles(roles: UserRole[]): string {
   if (r === 'Admin') {
     return 'Menerima notifikasi pendaftaran akun baru, pengumuman & himbauan kantor, pengajuan peminjaman/ATK/Rumdin, lembur pegawai, laporan Helpdesk Sarpras baru, serta pengingat otomatis masa berlaku dokumen & kendaraan.';
   }
-  if (r === 'Approver') {
-    return 'Menerima notifikasi real-time permohonan peminjaman armada/peralatan, ATK, Rumah Dinas yang menunggu persetujuan, serta pengumuman & himbauan kantor.';
-  }
-  if (r === 'Pelaksana TURT') {
-    return 'Menerima notifikasi pengumuman & himbauan, pengajuan/persetujuan armada, peralatan, ATK, Rumdin, pengingat Agenda Pimpinan, pengingat masa berlaku dokumen & kendaraan, serta laporan & pengingat tiket Helpdesk Sarpras.';
+  if (r === 'Pelaksana TURT' || (r as string) === 'Approver') {
+    return 'Menerima notifikasi pengumuman & himbauan, pengajuan dan persetujuan armada, peralatan, ATK, Rumah Dinas, pengingat Agenda Pimpinan, pengingat masa berlaku dokumen & kendaraan, serta laporan & pengingat tiket Helpdesk Sarpras.';
   }
   if (r === 'Pelaksana SDM dan Kinerja' || (r as string) === 'Pelaksana SDM') {
     return 'Menerima notifikasi real-time pengajuan lembur pegawai yang perlu dikonfirmasi serta pengumuman & himbauan kantor.';

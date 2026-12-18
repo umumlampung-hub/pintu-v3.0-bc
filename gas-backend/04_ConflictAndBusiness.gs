@@ -361,7 +361,7 @@ function saveLoanWithValidation_(actor, payload) {
     var summaryNames = records.map(function (r) { return r.namaAset; }).join(', ');
     var supirTag = (isKendaraanLoan && perluSupirVal === false) ? ' (Tanpa Supir)' : '';
     createNotification_(
-      ['Approver', 'Pelaksana TURT', 'Admin'],
+      ['Pelaksana TURT', 'Admin'],
       '',
       'Pengajuan Peminjaman ' + payload.jenisAset,
       records.length > 1
@@ -391,8 +391,8 @@ function processAtkApproval_(actor, reqId, decision, catatan) {
   var lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
-    if (decision === 'Disetujui' && (actor.roles || []).indexOf('Approver') === -1) {
-      throw new Error('Hanya peran Approver yang berwenang menyetujui permintaan ATK.');
+    if (decision === 'Disetujui' && (actor.roles || []).indexOf('Pelaksana TURT') === -1) {
+      throw new Error('Hanya peran Pelaksana TURT yang berwenang menyetujui permintaan ATK.');
     }
     var requests = readTable_('DB_SUPPORT', 'PermintaanATK');
     var req = null;

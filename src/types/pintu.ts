@@ -7,7 +7,6 @@ export type UserRole =
   | 'Pelaksana TURT'
   | 'Pelaksana SDM dan Kinerja'
   | 'Pelaksana Keuangan'
-  | 'Approver'
   | 'Pegawai'
   | 'Sekelik';
 
@@ -595,7 +594,7 @@ export interface WaContactConfig {
   id: string;
   nama: string;
   jabatan: string;
-  peran: 'Pelaksana TURT' | 'Approver';
+  peran: 'Pelaksana TURT';
   noWa: string; // format 628xxx
 }
 

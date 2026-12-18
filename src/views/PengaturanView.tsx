@@ -200,7 +200,6 @@ export const PengaturanView: React.FC = () => {
   const [newWaNama, setNewWaNama] = useState('');
   const [newWaJabatan, setNewWaJabatan] = useState('');
   const [newWaNo, setNewWaNo] = useState('');
-  const [newWaPeran, setNewWaPeran] = useState<'Pelaksana TURT' | 'Approver'>('Pelaksana TURT');
 
   // Portal Aplikasi Terkait
   const [editingPortalApp, setEditingPortalApp] = useState<PortalAppLink | null>(null);
@@ -1390,11 +1389,11 @@ export const PengaturanView: React.FC = () => {
 
   const TEST_CHECKLIST = [
     'Buka aplikasi sebagai Mode Tamu Sekelik dan pastikan hanya menu Dashboard yang dapat diakses serta hanya menampilkan Agenda Hari Ini dan Agenda Mendatang tanpa login.',
-    'Klik Login, aktifkan akun Admin awal jika belum diatur, dan uji masuk dengan akun Admin / Sespri1 / TURT / Approver yang telah dibuat.',
+    'Klik Login, aktifkan akun Admin awal jika belum diatur, dan uji masuk dengan akun Admin / Sespri1 / Pelaksana TURT yang telah dibuat.',
     'Uji Rekam Agenda Cepat (<10 detik), uji deteksi bentrok pimpinan/ruangan, dan uji centang "Alokasi Mobil Dinas".',
-    'Uji Pengajuan Peminjaman Kendaraan & Peralatan (multi-hari), persetujuan Approver, penugasan driver, dan tombol WhatsApp Gateway.',
-    'Uji Permintaan ATK dan pastikan setelah Approver menyetujui, saldo stok master ATK langsung berkurang otomatis.',
-    'Uji Permohonan Rumah Dinas dan pastikan Approver tidak bisa menyetujui 2 penghuni aktif di rumah & periode yang sama.',
+    'Uji Pengajuan Peminjaman Kendaraan & Peralatan (multi-hari), persetujuan Pelaksana TURT, penugasan driver, dan tombol WhatsApp Gateway.',
+    'Uji Permintaan ATK dan pastikan setelah Pelaksana TURT menyetujui, saldo stok master ATK langsung berkurang otomatis.',
+    'Uji Permohonan Rumah Dinas dan pastikan Pelaksana TURT tidak bisa menyetujui 2 penghuni aktif di rumah & periode yang sama.',
     'Uji Manajemen Kehadiran (Cuti/DL & Plh/Plt) serta klik Kartu Ketersediaan Pegawai di Dashboard.',
     'Uji Manajemen Belanja (Rencana & Realisasi Triwulanan) dan periksa grafik serapan di Dashboard.',
     'Uji Ruang Pimpinan (Morning Brief, Delegasi Hadir, dan Notulensi Tindak Lanjut) serta Lonceng Notifikasi.',
@@ -3774,19 +3773,19 @@ export const PengaturanView: React.FC = () => {
         </div>
       )}
 
-      {/* 8. Nomor WA TURT/Approver, Pejabat Penandatangan & Struktur Organisasi */}
+      {/* 8. Nomor WA Pelaksana TURT, Pejabat Penandatangan & Struktur Organisasi */}
       {pengaturanSubmenu === 'wa-organisasi' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="space-y-4 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
               <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-                Nomor WhatsApp Pelaksana TURT / Approver
+                Nomor WhatsApp Pelaksana TURT
               </h2>
               <div className="space-y-2 text-xs">
                 {snapshot.config.waContacts.map((w) => (
                   <div key={w.id} className="flex items-center justify-between rounded-lg border border-[#E5EAF1] p-2.5 dark:border-[#1E3557]">
                     <div>
-                      <p className="font-semibold text-slate-900 dark:text-white">{w.nama} ({w.peran})</p>
+                      <p className="font-semibold text-slate-900 dark:text-white">{w.nama} (Pelaksana TURT)</p>
                       <p className="font-mono-tabular text-slate-500 dark:text-slate-400">{w.noWa} · {w.jabatan}</p>
                     </div>
                     <button
@@ -3826,14 +3825,13 @@ export const PengaturanView: React.FC = () => {
                   placeholder="Jabatan"
                   className="rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                 />
-                <select
-                  value={newWaPeran}
-                  onChange={(e) => setNewWaPeran(e.target.value as typeof newWaPeran)}
-                  className="rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-                >
-                  <option value="Pelaksana TURT">Pelaksana TURT</option>
-                  <option value="Approver">Approver</option>
-                </select>
+                <input
+                  type="text"
+                  readOnly
+                  value="Pelaksana TURT"
+                  aria-label="Peran kontak WhatsApp"
+                  className="rounded-lg border border-[#E5EAF1] bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:border-[#1E3557] dark:bg-[#081326] dark:text-slate-200"
+                />
               </div>
               <button
                 type="button"
@@ -3841,14 +3839,14 @@ export const PengaturanView: React.FC = () => {
                   if (!newWaNama || !newWaNo) return;
                   const next = [
                     ...snapshot.config.waContacts,
-                    { id: `wa-${Date.now()}`, nama: newWaNama, jabatan: newWaJabatan, peran: newWaPeran, noWa: newWaNo },
+                    { id: `wa-${Date.now()}`, nama: newWaNama, jabatan: newWaJabatan, peran: 'Pelaksana TURT' as const, noWa: newWaNo },
                   ];
                   performAction('updateConfig', { waContacts: next })
                     .then(() => {
                       setNewWaNama('');
                       setNewWaNo('');
                       setNewWaJabatan('');
-                      notify('success', 'Kontak WA TURT/Approver ditambahkan.');
+                      notify('success', 'Kontak WA Pelaksana TURT ditambahkan.');
                     })
                     .catch((err) => notify('error', err instanceof Error ? err.message : 'Gagal menyimpan kontak WA.'));
                 }}

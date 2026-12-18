@@ -23,6 +23,9 @@ function normalizeRoleName_(rawRole) {
   if (trimmed === 'Pelaksana SDM') {
     return 'Pelaksana SDM dan Kinerja';
   }
+  if (trimmed === 'Approver') {
+    return 'Pelaksana TURT';
+  }
   return trimmed || 'Pegawai';
 }
 

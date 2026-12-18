@@ -31,7 +31,6 @@ export const PermintaanATKView: React.FC = () => {
     'Sekretaris Pimpinan Tingkat 1',
     'Sekretaris Pimpinan Tingkat 2',
     'Pelaksana TURT',
-    'Approver',
   );
 
   useEffect(() => {
@@ -105,7 +104,7 @@ export const PermintaanATKView: React.FC = () => {
             Permintaan ATK & Perlengkapan Kantor
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Persetujuan Approver otomatis mengurangi saldo stok master ATK secara atomik
+            Persetujuan Pelaksana TURT otomatis mengurangi saldo stok master ATK secara atomik
           </p>
         </div>
         {canSubmit && (

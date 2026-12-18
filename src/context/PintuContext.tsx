@@ -505,7 +505,12 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     config: {
       ...seed.config,
       ...rawConfig,
-      waContacts: Array.isArray(rawConfig.waContacts) ? rawConfig.waContacts : [],
+      waContacts: Array.isArray(rawConfig.waContacts)
+        ? rawConfig.waContacts.map((w) => ({
+            ...w,
+            peran: 'Pelaksana TURT' as const,
+          }))
+        : [],
       portalAplikasi: sanitizePortalApps(rawConfig.portalAplikasi),
       kinerjaLinks: sanitizeKinerjaLinks(rawConfig.kinerjaLinks),
       defaultPaguByYear:

@@ -1185,6 +1185,27 @@ export const AuthModals: React.FC = () => {
                     {webPush.roleScopeDescription}
                   </p>
 
+                  {webPush.isSubscribed && webPush.pushSyncStatus === 'syncing' && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/90 px-2.5 py-2 text-[11px] font-medium text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
+                      Menyinkronkan peran aktif ({activeRoleValue}) ke layanan Web Push...
+                    </div>
+                  )}
+
+                  {webPush.pushSyncStatus === 'error' && (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-800 dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200">
+                      <span className="min-w-0 flex-1 leading-snug">
+                        {webPush.pushSyncError || 'Sinkronisasi peran push gagal.'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void webPush.retryPushSync()}
+                        className="shrink-0 rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[10px] font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-700 dark:bg-rose-950 dark:text-rose-200"
+                      >
+                        Ulangi
+                      </button>
+                    </div>
+                  )}
+
                   {webPush.iosNeedsInstall ? (
                     <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/90 p-2.5 text-[11px] leading-relaxed text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
                       <Smartphone className="mt-0.5 h-3.5 w-3.5 shrink-0" />

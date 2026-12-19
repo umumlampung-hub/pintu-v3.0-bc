@@ -89,6 +89,11 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'kalender',
     'ruang-pimpinan',
     'analitik',
+    'peminjaman',
+    'atk',
+    'rumah-dinas',
+    'helpdesk-sarpras',
+    'kehadiran-lembur',
   ],
   'Sekretaris Pimpinan Tingkat 1': [
     'dashboard',
@@ -161,7 +166,7 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
 const ROLE_PERMISSIONS: Record<UserRole, PermissionAction[]> = {
   Admin: ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'SUBMIT', 'VERIFY', 'PROCESS', 'COMPLETE', 'EXPORT', 'MANAGE'],
   'Pimpinan Tingkat 1': ['VIEW', 'CREATE', 'SUBMIT', 'ASSIGN', 'EXPORT'],
-  'Pimpinan Tingkat 2': ['VIEW', 'UPDATE', 'EXPORT'],
+  'Pimpinan Tingkat 2': ['VIEW', 'CREATE', 'UPDATE', 'SUBMIT', 'EXPORT'],
   'Sekretaris Pimpinan Tingkat 1': ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'SUBMIT', 'ASSIGN', 'EXPORT'],
   'Sekretaris Pimpinan Tingkat 2': ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'SUBMIT', 'EXPORT'],
   'Pelaksana TURT': ['VIEW', 'CREATE', 'UPDATE', 'VERIFY', 'APPROVE', 'REJECT', 'ASSIGN', 'PROCESS', 'COMPLETE', 'EXPORT'],
@@ -225,11 +230,35 @@ export function canViewRumdinDetails(user: UserAccount | null): boolean {
     user,
     'Admin',
     'Pimpinan Tingkat 1',
+    'Pimpinan Tingkat 2',
     'Pelaksana TURT',
     'Pegawai',
     'Sekretaris Pimpinan Tingkat 1',
     'Sekretaris Pimpinan Tingkat 2',
   );
+}
+
+/**
+ * Mencocokkan visibilitas notifikasi in-app terhadap satu role aktif saat ini,
+ * konsisten dengan aturan Web Push di server (matchesSubscriptionTarget).
+ */
+export function isNotificationVisibleForActiveRole(
+  notif: { targetUserId?: string; targetRoles?: UserRole[] },
+  user: UserAccount | null,
+): boolean {
+  if (!user) return false;
+  if (notif.targetUserId && String(notif.targetUserId) === String(user.userId)) {
+    return true;
+  }
+  const activeRole = getEffectiveRoles(user)[0];
+  if (!activeRole) return false;
+  const rawTargets = Array.isArray(notif.targetRoles)
+    ? notif.targetRoles.map((r) => normalizeUserRole(r))
+    : [];
+  const effectiveTargets = notif.targetUserId
+    ? rawTargets.filter((r) => r !== 'Pegawai')
+    : rawTargets;
+  return effectiveTargets.includes(activeRole);
 }
 
 export const PENGUMUMAN_MANAGER_ROLES: UserRole[] = [

@@ -60,6 +60,7 @@ export const KehadiranView: React.FC<{ mode: 'cuti' | 'plh' | 'lembur' | 'pegawa
     currentUser,
     'Pegawai',
     'Pimpinan Tingkat 1',
+    'Pimpinan Tingkat 2',
     'Admin',
     'Pelaksana TURT',
     'Sekretaris Pimpinan Tingkat 1',

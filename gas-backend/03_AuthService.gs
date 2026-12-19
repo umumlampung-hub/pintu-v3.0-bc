@@ -206,20 +206,24 @@ function claimInitialAdmin_(payload) {
   updates.salt = newSalt;
   updates.passwordHash = hashPasswordKdf_(newPassword, newSalt);
   var updated = updateRecordById_('DB_CORE', 'Users', 'userId', admin.userId, updates);
-  var roles = JSON.parse(updated.rolesJson || '["Admin"]');
+  var roles = normalizeRolesList_(updated.rolesJson, ['Admin']);
+  var activeRoles = [roles[0] || 'Admin'];
   recordAuthLog_(updated.username, 'ADMIN_CLAIMED', true, 'Aktivasi awal Admin berhasil');
 
   var token = signSessionToken_({
     userId: updated.userId,
     username: updated.username,
-    roles: roles,
+    roles: activeRoles,
     unitId: updated.unitId,
     exp: Date.now() + PINTU_CONFIG.SESSION_TTL_HOURS * 3600 * 1000
   });
   var sanitized = sanitizeUser_(updated);
   sanitized.avatarUrl = resolveAvatarUrl_(updated.avatarUrl);
   sanitized.availableRoles = roles.slice();
-  sanitized.roles = roles.slice();
+  sanitized.roles = activeRoles;
+  if (typeof rebindPushEndpointOnAuth_ === 'function') {
+    try { rebindPushEndpointOnAuth_(sanitized, payload || {}); } catch (ePush) {}
+  }
   return { token: token, user: sanitized };
 }
 
@@ -246,7 +250,7 @@ function getUserRolesByActor_(actor, usernameOrEmail) {
   };
 }
 
-function authenticateUser_(usernameOrEmail, password, selectedRole) {
+function authenticateUser_(usernameOrEmail, password, selectedRole, authPayload) {
   var key = String(usernameOrEmail || '').trim().toLowerCase();
   var rl = checkRateLimit_(key);
   if (rl.blocked) {
@@ -278,7 +282,7 @@ function authenticateUser_(usernameOrEmail, password, selectedRole) {
 
   var roles = normalizeRolesList_(user.rolesJson, ['Pegawai']);
   var requestedRole = String(selectedRole || '').trim() ? normalizeRoleName_(selectedRole) : '';
-  var activeRoles = roles.length > 0 ? roles : ['Pegawai'];
+  var activeRoles = [roles[0] || 'Pegawai'];
   if (requestedRole) {
     if (roles.indexOf(requestedRole) === -1) {
       recordAuthLog_(user.username, 'LOGIN_DENIED', false, 'Role "' + requestedRole + '" tidak dimiliki akun');
@@ -308,13 +312,16 @@ function authenticateUser_(usernameOrEmail, password, selectedRole) {
   sanitized.avatarUrl = resolveAvatarUrl_(user.avatarUrl);
   sanitized.availableRoles = roles.slice();
   sanitized.roles = activeRoles;
+  if (typeof rebindPushEndpointOnAuth_ === 'function') {
+    try { rebindPushEndpointOnAuth_(sanitized, authPayload || {}); } catch (ePush) {}
+  }
   return {
     token: token,
     user: sanitized
   };
 }
 
-function switchUserRole_(userId, selectedRole) {
+function switchUserRole_(userId, selectedRole, authPayload) {
   var users = readTable_('DB_CORE', 'Users');
   var user = null;
   for (var i = 0; i < users.length; i++) {
@@ -344,6 +351,9 @@ function switchUserRole_(userId, selectedRole) {
   sanitized.avatarUrl = resolveAvatarUrl_(user.avatarUrl);
   sanitized.availableRoles = roles.slice();
   sanitized.roles = activeRoles;
+  if (typeof rebindPushEndpointOnAuth_ === 'function') {
+    try { rebindPushEndpointOnAuth_(sanitized, authPayload || {}); } catch (ePush) {}
+  }
   return {
     token: token,
     user: sanitized

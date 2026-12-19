@@ -82,7 +82,7 @@ export const HelpdeskSarprasView: React.FC = () => {
     pendingFocusRecordId,
     clearPendingFocusRecordId,
   } = usePintu();
-  const canSubmitHelpdesk = hasRole(currentUser, 'Pegawai', 'Pimpinan Tingkat 1');
+  const canSubmitHelpdesk = hasRole(currentUser, 'Pegawai', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2');
   const canConfirmHelpdesk = hasRole(currentUser, 'Pelaksana TURT');
   const webPush = useWebPush();
 
@@ -479,7 +479,7 @@ export const HelpdeskSarprasView: React.FC = () => {
             Helpdesk Perbaikan Sarpras
           </h1>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Pelaporan kerusakan sarpras oleh Pegawai / Pimpinan Tingkat 1 serta konfirmasi tindak lanjut perbaikan oleh Pelaksana TURT
+            Pelaporan kerusakan sarpras oleh Pegawai / Pimpinan Tingkat 1 &amp; 2 serta konfirmasi tindak lanjut perbaikan oleh Pelaksana TURT
           </p>
         </div>
         {canSubmitHelpdesk && (

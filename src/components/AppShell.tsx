@@ -51,7 +51,7 @@ import {
 } from '../utils/availability';
 import { formatClockWib, formatRentangJamWib, formatTanggalIndo, addDaysIso, getTodayWib } from '../utils/formatters';
 import { isPushApiSupported } from '../utils/pushNotifications';
-import { canAccessMenu, getEffectiveRoles, hasRole, isSekelikGuest } from '../utils/rbac';
+import { canAccessMenu, getEffectiveRoles, hasRole, isNotificationVisibleForActiveRole, isSekelikGuest } from '../utils/rbac';
 import { RealTimeAvailabilityWidget } from './AvailabilityWidget';
 import { ModalShell } from './CommonUI';
 import { UserAvatar } from './UserAvatar';
@@ -91,6 +91,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     isSyncing,
     syncError,
     performAction,
+    pushSyncStatus,
+    pushSyncError,
+    retryPushSync,
   } = usePintu();
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -132,12 +135,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const visibleNotifications = useMemo(() => {
     if (!currentUser) return [];
-    return snapshot.notifications.filter(
-      (n) =>
-        n.targetUserId === currentUser.userId ||
-        (Array.isArray(n.targetRoles) && n.targetRoles.some((r) => effectiveRoles.includes(r))),
-    );
-  }, [snapshot.notifications, currentUser, effectiveRoles]);
+    return snapshot.notifications.filter((n) => isNotificationVisibleForActiveRole(n, currentUser));
+  }, [snapshot.notifications, currentUser]);
 
   const unreadCount = useMemo(() => {
     if (!currentUser) return 0;
@@ -840,6 +839,21 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           })
                         )}
                       </div>
+                      {pushSyncStatus === 'error' && (
+                        <div className="border-t border-rose-200 bg-rose-50 px-4 py-2 dark:border-rose-900/60 dark:bg-rose-950/40">
+                          <p className="text-[11px] font-medium text-rose-800 dark:text-rose-200">
+                            {pushSyncError || 'Sinkronisasi peran notifikasi push tertunda.'}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => void retryPushSync()}
+                            className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 hover:underline dark:text-rose-300"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            Sinkronkan Ulang Peran Push
+                          </button>
+                        </div>
+                      )}
                       {isPushApiSupported() && !isPushSubscribed && pushPermission === 'default' && (
                         <div className="border-t border-[#E5EAF1] bg-[#F8FAFC] px-4 py-2 dark:border-[#1E3557] dark:bg-[#091830]">
                           <button

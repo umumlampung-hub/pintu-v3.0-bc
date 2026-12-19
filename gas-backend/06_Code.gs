@@ -132,7 +132,7 @@ function doPost(e) {
       return jsonResponse_(true, claimInitialAdmin_(payload));
     }
     if (action === 'login') {
-      return jsonResponse_(true, authenticateUser_(payload.username, payload.password, payload.role));
+      return jsonResponse_(true, authenticateUser_(payload.username, payload.password, payload.role, payload));
     }
     if (action === 'register') {
       return jsonResponse_(true, registerUser_(payload));
@@ -162,7 +162,13 @@ function doPost(e) {
                 ? normalizeRolesList_(optSession.roles, [])
                 : optSession.roles;
               var optScoped = normSessionRoles.filter(function (r) { return cand.roles.indexOf(r) !== -1; });
-              if (optScoped.length > 0) cand.roles = optScoped;
+              if (optScoped.length > 0) {
+                cand.roles = [optScoped[0]];
+              } else if (cand.roles && cand.roles.length > 0) {
+                cand.roles = [cand.roles[0]];
+              }
+            } else if (cand.roles && cand.roles.length > 0) {
+              cand.roles = [cand.roles[0]];
             }
             optActor = cand;
           }
@@ -207,7 +213,7 @@ function doPost(e) {
         return jsonResponse_(
           true,
           typeof switchUserRole_ === 'function'
-            ? switchUserRole_(actor.userId, payload.role)
+            ? switchUserRole_(actor.userId, payload.role, payload)
             : executeSwitchRoleFallback_(actor.userId, payload.role)
         );
 
@@ -338,7 +344,7 @@ function doPost(e) {
         return jsonResponse_(true, true);
 
       case 'createLoan':
-        requireRoles(['Admin', 'Pegawai', 'Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT']);
+        requireRoles(['Admin', 'Pegawai', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT']);
         return jsonResponse_(true, saveLoanWithValidation_(actor, payload));
 
       case 'approveLoan':
@@ -672,7 +678,7 @@ function doPost(e) {
         return jsonResponse_(true, true);
 
       case 'createAtkRequest':
-        requireRoles(['Admin', 'Pegawai', 'Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT']);
+        requireRoles(['Admin', 'Pegawai', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana TURT']);
         var atkItemsList = Array.isArray(payload.items) ? payload.items : [];
         if (atkItemsList.length === 0) throw new Error('Pilih minimal 1 item ATK.');
         var reqAtk = {
@@ -696,7 +702,7 @@ function doPost(e) {
         return jsonResponse_(true, processAtkApproval_(actor, payload.reqId, payload.decision, payload.catatan));
 
       case 'createRumdinRequest':
-        requireRoles(['Admin', 'Pegawai', 'Pimpinan Tingkat 1', 'Pelaksana TURT', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2']);
+        requireRoles(['Admin', 'Pegawai', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Pelaksana TURT', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2']);
         var rumdinUnits = readTable_('DB_RUMDIN', 'RumahDinas');
         var rumdinUnit = null;
         for (var rui = 0; rui < rumdinUnits.length; rui++) {
@@ -817,7 +823,7 @@ function doPost(e) {
         return jsonResponse_(true, histRecord);
 
       case 'createHelpdeskSarpras':
-        requireRoles(['Pegawai', 'Pimpinan Tingkat 1']);
+        requireRoles(['Pegawai', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2']);
         var hlpKatList = ['Gedung & Bangunan', 'AC & Pendingin', 'Listrik & Penerangan', 'Rumah Dinas', 'Air & Sanitasi', 'Jaringan & Sarana Lainnya'];
         var hlpKatRaw = String(payload.kategori || 'Gedung & Bangunan').trim();
         var hlpKat = hlpKatList.indexOf(hlpKatRaw) !== -1 ? hlpKatRaw : 'Gedung & Bangunan';
@@ -939,9 +945,9 @@ function doPost(e) {
         }
         if (!delHlpTarget) throw new Error('Tiket Helpdesk Sarpras tidak ditemukan.');
         var isHlpMgr = roles.indexOf('Pelaksana TURT') !== -1;
-        var isHlpOwnNew = (roles.indexOf('Pegawai') !== -1 || roles.indexOf('Pimpinan Tingkat 1') !== -1) && String(delHlpTarget.pelaporId) === String(actor.userId) && delHlpTarget.status === 'Baru';
+        var isHlpOwnNew = (roles.indexOf('Pegawai') !== -1 || roles.indexOf('Pimpinan Tingkat 1') !== -1 || roles.indexOf('Pimpinan Tingkat 2') !== -1) && String(delHlpTarget.pelaporId) === String(actor.userId) && delHlpTarget.status === 'Baru';
         if (!isHlpMgr && !isHlpOwnNew) {
-          throw new Error('Hanya Pelaksana TURT atau pelapor (Pegawai/Pimpinan Tingkat 1) saat status masih Baru yang dapat menghapus tiket.');
+          throw new Error('Hanya Pelaksana TURT atau pelapor (Pegawai/Pimpinan Tingkat 1 & 2) saat status masih Baru yang dapat menghapus tiket.');
         }
         deleteRecordById_('DB_OPERATIONAL', 'HelpdeskSarpras', 'tiketId', delHlpId);
         recordAudit_(actor.userId, actor.nama, 'HelpdeskSarpras', 'DELETE', delHlpId, 'Hapus tiket ' + delHlpTarget.nomorTiket);
@@ -1165,7 +1171,7 @@ function doPost(e) {
         return jsonResponse_(true, plh);
 
       case 'createLembur':
-        requireRoles(['Pegawai', 'Pimpinan Tingkat 1', 'Admin', 'Pelaksana TURT', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana SDM dan Kinerja']);
+        requireRoles(['Pegawai', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Admin', 'Pelaksana TURT', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pelaksana SDM dan Kinerja']);
         var lmbTgl = String(payload.tanggal || '').trim();
         var lmbStartStr = String(payload.jamMulai || '').trim();
         var lmbEndStr = String(payload.jamSelesai || '').trim();

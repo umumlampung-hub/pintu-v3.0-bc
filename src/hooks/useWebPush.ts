@@ -19,7 +19,7 @@ import {
 } from '../utils/pushNotifications';
 
 export function useWebPush() {
-  const { currentUser, token, notify } = usePintu();
+  const { currentUser, token, notify, pushSyncStatus, pushSyncError, retryPushSync } = usePintu();
   const [supported, setSupported] = useState<boolean>(() => isPushApiSupported());
   const [iosNeedsInstall, setIosNeedsInstall] = useState<boolean>(() => isIosNeedingHomeScreenInstall());
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(() =>
@@ -165,6 +165,9 @@ export function useWebPush() {
     vapidEnabled,
     busy,
     soundEnabled,
+    pushSyncStatus,
+    pushSyncError,
+    retryPushSync,
     roleScopeDescription: describePushScopeForRoles(currentUser?.roles || ['Pegawai']),
     refreshStatus,
     enablePush,

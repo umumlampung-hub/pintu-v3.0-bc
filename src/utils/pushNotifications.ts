@@ -165,17 +165,83 @@ export async function unsubscribeBrowserWebPush(): Promise<string> {
   return endpoint;
 }
 
-export async function syncActivePushSubscriptionSilently(token: string | null): Promise<void> {
-  if (!token || !isPushApiSupported()) return;
-  if (Notification.permission !== 'granted') return;
+export interface PushSyncResult {
+  ok: boolean;
+  synced: boolean;
+  role?: UserRole;
+  error?: string;
+}
+
+export async function getCurrentPushPayloadIfSubscribed(): Promise<SerializedPushSubscription | null> {
+  if (!isPushApiSupported() || Notification.permission !== 'granted') return null;
   try {
     const existing = await getCurrentPushSubscription();
-    if (!existing) return;
-    const serialized = serializePushSubscription(existing);
-    await callPintuApi('savePushSubscription', serialized as unknown as Record<string, unknown>, token);
+    if (!existing) return null;
+    return serializePushSubscription(existing);
   } catch {
-    // Silent background sync must never disrupt login/switchRole
+    return null;
   }
+}
+
+export async function syncActivePushSubscriptionWithRetry(
+  token: string | null,
+  options?: { maxAttempts?: number; retryDelayMs?: number },
+): Promise<PushSyncResult> {
+  if (!token || !isPushApiSupported()) {
+    return { ok: true, synced: false };
+  }
+  if (Notification.permission !== 'granted') {
+    return { ok: true, synced: false };
+  }
+
+  let serialized: SerializedPushSubscription;
+  try {
+    const existing = await getCurrentPushSubscription();
+    if (!existing) {
+      return { ok: true, synced: false };
+    }
+    serialized = serializePushSubscription(existing);
+  } catch (err) {
+    return {
+      ok: false,
+      synced: false,
+      error: err instanceof Error ? err.message : 'Gagal membaca langganan Web Push perangkat.',
+    };
+  }
+
+  const maxAttempts = Math.max(1, options?.maxAttempts ?? 3);
+  const retryDelayMs = Math.max(150, options?.retryDelayMs ?? 600);
+  let lastError = '';
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await callPintuApi<{ roles?: UserRole[]; activeRole?: UserRole }>(
+        'savePushSubscription',
+        serialized as unknown as Record<string, unknown>,
+        token,
+      );
+      const confirmedRole = (res?.activeRole || res?.roles?.[0]) as UserRole | undefined;
+      return { ok: true, synced: true, role: confirmedRole };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : 'Gagal menyinkronkan peran notifikasi push.';
+      if (
+        lastError.includes('Silakan login') ||
+        lastError.includes('Sesi tidak valid') ||
+        lastError.includes('kedaluwarsa')
+      ) {
+        return { ok: false, synced: false, error: lastError };
+      }
+      if (attempt < maxAttempts) {
+        await new Promise<void>((resolve) => setTimeout(resolve, retryDelayMs * attempt));
+      }
+    }
+  }
+
+  return { ok: false, synced: false, error: lastError || 'Sinkronisasi notifikasi push gagal.' };
+}
+
+export async function syncActivePushSubscriptionSilently(token: string | null): Promise<void> {
+  await syncActivePushSubscriptionWithRetry(token, { maxAttempts: 2, retryDelayMs: 400 });
 }
 
 export function describePushScopeForRoles(roles: UserRole[]): string {
@@ -192,10 +258,13 @@ export function describePushScopeForRoles(roles: UserRole[]): string {
   if (r === 'Pimpinan Tingkat 1') {
     return 'Menerima pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan Tingkat 1 dimulai, pengumuman kantor, serta pembaruan status peminjaman, ATK, Rumah Dinas, lembur, dan Helpdesk Sarpras Anda.';
   }
+  if (r === 'Pimpinan Tingkat 2') {
+    return 'Menerima pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan unit Anda dimulai, pengumuman kantor, serta pembaruan status peminjaman, ATK, Rumah Dinas, lembur, dan Helpdesk Sarpras Anda.';
+  }
   if (r === 'Sekretaris Pimpinan Tingkat 1') {
     return 'Menerima pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan Tingkat 1 dimulai, serta pengumuman & himbauan penting kantor.';
   }
-  if (r === 'Pimpinan Tingkat 2' || r === 'Sekretaris Pimpinan Tingkat 2') {
+  if (r === 'Sekretaris Pimpinan Tingkat 2') {
     return 'Menerima pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan unit Anda dimulai, serta pengumuman & himbauan penting kantor.';
   }
   return 'Menerima notifikasi pengumuman & himbauan kantor, status persetujuan peminjaman armada/peralatan, ATK, Rumah Dinas, konfirmasi lembur, serta pembaruan tindak lanjut Helpdesk Sarpras Anda.';

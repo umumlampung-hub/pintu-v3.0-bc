@@ -102,6 +102,13 @@ export function constantTimeEqualSecret(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+function normalizePushRole(rawRole: unknown): string {
+  const trimmed = String(rawRole || '').trim();
+  if (trimmed === 'Pelaksana SDM') return 'Pelaksana SDM dan Kinerja';
+  if (trimmed === 'Approver') return 'Pelaksana TURT';
+  return trimmed;
+}
+
 export function matchesSubscriptionTarget(
   sub: StoredPushSubscription,
   item: PushDispatchItem,
@@ -118,26 +125,30 @@ export function matchesSubscriptionTarget(
     return true;
   }
 
-  const subRoles = Array.isArray(sub.roles) ? sub.roles : [];
-  const rawTargetRoles = Array.isArray(item.targetRoles) ? item.targetRoles : [];
+  // Strict single active role enforcement: a device subscription only matches its active role
+  const normalizedSubRoles = Array.isArray(sub.roles)
+    ? sub.roles.map((r) => normalizePushRole(r)).filter(Boolean)
+    : [];
+  const activeRole = normalizedSubRoles[0] || '';
+  if (!activeRole) return false;
+
+  const rawTargetRoles = Array.isArray(item.targetRoles)
+    ? item.targetRoles.map((r) => normalizePushRole(r)).filter(Boolean)
+    : [];
   // Guard: when targetUserId is present, never broadcast to generic 'Pegawai' role
   const effectiveTargetRoles = item.targetUserId
     ? rawTargetRoles.filter((r) => r !== 'Pegawai')
     : rawTargetRoles;
 
   if (effectiveTargetRoles.length === 0) return false;
+  if (!effectiveTargetRoles.includes(activeRole)) return false;
 
-  const matchedRoles = effectiveTargetRoles.filter((r) => subRoles.includes(r));
-  if (matchedRoles.length === 0) return false;
-
-  const unitScopedRoles = Array.isArray(item.unitScopedRoles) ? item.unitScopedRoles : [];
+  const unitScopedRoles = Array.isArray(item.unitScopedRoles)
+    ? item.unitScopedRoles.map((r) => normalizePushRole(r)).filter(Boolean)
+    : [];
   const scopedUnitIds = Array.isArray(item.scopedUnitIds) ? item.scopedUnitIds.filter(Boolean) : [];
-  if (unitScopedRoles.length > 0 && scopedUnitIds.length > 0) {
-    // Pass if user holds at least one non-unit-scoped target role, or matches the unitId
-    const hasGlobalMatchedRole = matchedRoles.some((r) => !unitScopedRoles.includes(r));
-    if (!hasGlobalMatchedRole) {
-      return Boolean(sub.unitId && scopedUnitIds.includes(String(sub.unitId)));
-    }
+  if (unitScopedRoles.length > 0 && scopedUnitIds.length > 0 && unitScopedRoles.includes(activeRole)) {
+    return Boolean(sub.unitId && scopedUnitIds.includes(String(sub.unitId)));
   }
 
   return true;

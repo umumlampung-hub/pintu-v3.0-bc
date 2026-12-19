@@ -322,7 +322,9 @@ function savePushSubscription_(actor, payload) {
     throw new Error('Data langganan Web Push (endpoint HTTPS dan keys) tidak valid.');
   }
   var deviceLabel = String((payload && payload.deviceLabel) || 'Browser/PWA').trim().slice(0, 120);
-  var activeRoles = Array.isArray(actor.roles) && actor.roles.length > 0 ? actor.roles : ['Pegawai'];
+  var rawActiveRole = Array.isArray(actor.roles) && actor.roles.length > 0 ? actor.roles[0] : 'Pegawai';
+  var activeRole = typeof normalizeRoleName_ === 'function' ? normalizeRoleName_(rawActiveRole) : String(rawActiveRole || 'Pegawai').trim();
+  var activeRoles = [activeRole || 'Pegawai'];
   var nowIso = new Date().toISOString();
   var rows = readTable_('DB_AUDIT', 'PushSubscriptions');
   var existing = null;
@@ -347,6 +349,7 @@ function savePushSubscription_(actor, payload) {
       subId: upd.subId,
       userId: upd.userId,
       roles: activeRoles,
+      activeRole: activeRoles[0],
       isActive: true,
       updatedAt: nowIso
     };
@@ -369,9 +372,46 @@ function savePushSubscription_(actor, payload) {
     subId: rec.subId,
     userId: rec.userId,
     roles: activeRoles,
+    activeRole: activeRoles[0],
     isActive: true,
     updatedAt: nowIso
   };
+}
+
+function rebindPushEndpointOnAuth_(sessionUser, payload) {
+  if (!sessionUser || !payload) return;
+  var pushSub = (payload.pushSub && typeof payload.pushSub === 'object') ? payload.pushSub : null;
+  var endpoint = String(payload.pushEndpoint || (pushSub && pushSub.endpoint) || '').trim();
+  if (!endpoint || endpoint.indexOf('https://') !== 0) return;
+
+  if (pushSub && pushSub.p256dh && pushSub.auth) {
+    try {
+      savePushSubscription_(sessionUser, {
+        endpoint: endpoint,
+        p256dh: pushSub.p256dh,
+        auth: pushSub.auth,
+        deviceLabel: pushSub.deviceLabel
+      });
+      return;
+    } catch (eSave) {}
+  }
+
+  var rawActiveRole = Array.isArray(sessionUser.roles) && sessionUser.roles.length > 0 ? sessionUser.roles[0] : 'Pegawai';
+  var activeRole = typeof normalizeRoleName_ === 'function' ? normalizeRoleName_(rawActiveRole) : String(rawActiveRole || 'Pegawai').trim();
+  var nowIso = new Date().toISOString();
+  var rows = readTable_('DB_AUDIT', 'PushSubscriptions');
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i].endpoint || '') === endpoint) {
+      updateRecordById_('DB_AUDIT', 'PushSubscriptions', 'subId', rows[i].subId, {
+        userId: sessionUser.userId,
+        unitId: sessionUser.unitId || '',
+        rolesJson: JSON.stringify([activeRole || 'Pegawai']),
+        isActive: true,
+        updatedAt: nowIso
+      });
+      break;
+    }
+  }
 }
 
 function deactivatePushSubscription_(actor, payload) {

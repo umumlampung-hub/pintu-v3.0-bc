@@ -32,10 +32,15 @@ import {
   syncSwSoundPreference,
 } from '../utils/notificationSound';
 import { normalizePengumumanKategori } from '../utils/pengumuman';
-import { getCurrentPushEndpoint, syncActivePushSubscriptionSilently } from '../utils/pushNotifications';
+import {
+  getCurrentPushEndpoint,
+  getCurrentPushPayloadIfSubscribed,
+  syncActivePushSubscriptionWithRetry,
+} from '../utils/pushNotifications';
 import {
   canAccessMenu,
   getEffectiveRoles,
+  isNotificationVisibleForActiveRole,
   isSekelikGuest,
   normalizeUserRole,
   normalizeUserRoles,
@@ -119,6 +124,9 @@ interface PintuContextValue {
   notify: (type: ToastMessage['type'], text: string) => void;
   toasts: ToastMessage[];
   dismissToast: (id: string) => void;
+  pushSyncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  pushSyncError: string;
+  retryPushSync: () => Promise<boolean>;
 }
 
 const PintuContext = createContext<PintuContextValue | null>(null);
@@ -665,6 +673,9 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const clearPendingFocusRecordId = useCallback(() => setPendingFocusRecordId(''), []);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | 'forgot' | 'profile' | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [pushSyncStatus, setPushSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [pushSyncError, setPushSyncError] = useState<string>('');
+  const lastPushSyncAtRef = React.useRef<number>(0);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -878,12 +889,9 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
 
-    const userRoles = getEffectiveRoles(currentUser);
     const newlyArrived = allNotifs.filter((n) => {
       if (seenNotifIdsRef.current.has(n.notifId)) return false;
-      const isTarget =
-        n.targetUserId === currentUser.userId ||
-        (Array.isArray(n.targetRoles) && n.targetRoles.some((r) => userRoles.includes(r)));
+      const isTarget = isNotificationVisibleForActiveRole(n, currentUser);
       const isUnread = !Array.isArray(n.isReadBy) || !n.isReadBy.includes(currentUser.userId);
       return isTarget && isUnread;
     });
@@ -2100,12 +2108,84 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [token, currentUser, applyMutationToSnapshot, persistOfflineCache, scheduleBackgroundRefresh],
   );
 
+  const runPushRoleSync = useCallback(
+    async (activeTok: string | null, opts?: { warnOnError?: boolean; force?: boolean }): Promise<boolean> => {
+      if (!activeTok) {
+        setPushSyncStatus('idle');
+        setPushSyncError('');
+        return true;
+      }
+      const now = Date.now();
+      if (!opts?.force && now - lastPushSyncAtRef.current < 1500) {
+        return true;
+      }
+      lastPushSyncAtRef.current = now;
+      setPushSyncStatus('syncing');
+      setPushSyncError('');
+      const res = await syncActivePushSubscriptionWithRetry(activeTok, {
+        maxAttempts: 3,
+        retryDelayMs: 600,
+      });
+      if (tokenRef.current !== activeTok) {
+        return res.ok;
+      }
+      if (!res.ok) {
+        setPushSyncStatus('error');
+        setPushSyncError(res.error || 'Gagal menyinkronkan peran notifikasi push.');
+        if (opts?.warnOnError) {
+          notify(
+            'error',
+            'Sinkronisasi peran notifikasi push belum berhasil. Coba tekan "Sinkronkan Ulang" di ikon lonceng atau menu Profil.',
+          );
+        }
+        return false;
+      }
+      setPushSyncStatus(res.synced ? 'synced' : 'idle');
+      setPushSyncError('');
+      return true;
+    },
+    [notify],
+  );
+
+  const retryPushSync = useCallback(async () => {
+    const ok = await runPushRoleSync(tokenRef.current, { warnOnError: true, force: true });
+    if (ok) {
+      notify('success', 'Peran notifikasi push perangkat berhasil disinkronkan.');
+    }
+    return ok;
+  }, [runPushRoleSync, notify]);
+
+  // Auto-sync push subscription role on session restore, tab focus, and network reconnect
+  useEffect(() => {
+    if (!token || !currentUser || isSekelikGuest(currentUser)) {
+      setPushSyncStatus('idle');
+      setPushSyncError('');
+      return;
+    }
+    void runPushRoleSync(token, { warnOnError: false });
+
+    const handleOnlineOrVisible = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (tokenRef.current) {
+        void runPushRoleSync(tokenRef.current, { warnOnError: false });
+      }
+    };
+    window.addEventListener('online', handleOnlineOrVisible);
+    document.addEventListener('visibilitychange', handleOnlineOrVisible);
+    return () => {
+      window.removeEventListener('online', handleOnlineOrVisible);
+      document.removeEventListener('visibilitychange', handleOnlineOrVisible);
+    };
+  }, [token, currentUser?.userId, currentUser?.roles?.[0], runPushRoleSync]);
+
   const loginUser = useCallback(
     async (username: string, password: string, role?: UserRole) => {
+      const pushSub = await getCurrentPushPayloadIfSubscribed().catch(() => null);
       const res = await callPintuApi<{ token: string; user: UserAccount }>('login', {
         username,
         password,
         role: role || undefined,
+        ...(pushSub ? { pushEndpoint: pushSub.endpoint, pushSub } : {}),
       });
       const normalizedUser = normalizeUserAccount(res.user);
       if (!normalizedUser) {
@@ -2116,17 +2196,19 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setToken(res.token);
       setCurrentUser(normalizedUser);
       setAuthModalMode(null);
-      notify('success', `Selamat datang, ${normalizedUser.nama} (${normalizedUser.roles.join(', ')})`);
-      void syncActivePushSubscriptionSilently(res.token);
+      notify('success', `Selamat datang, ${normalizedUser.nama} (${normalizedUser.roles[0] || normalizedUser.roles.join(', ')})`);
+      void runPushRoleSync(res.token, { warnOnError: true, force: true });
     },
-    [notify],
+    [notify, runPushRoleSync],
   );
 
   const claimInitialAdmin = useCallback(
     async (password: string, username?: string) => {
+      const pushSub = await getCurrentPushPayloadIfSubscribed().catch(() => null);
       const res = await callPintuApi<{ token: string; user: UserAccount }>('claimInitialAdmin', {
         password,
         username: username || undefined,
+        ...(pushSub ? { pushEndpoint: pushSub.endpoint, pushSub } : {}),
       });
       const normalizedUser = normalizeUserAccount(res.user);
       if (!normalizedUser) {
@@ -2138,9 +2220,9 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCurrentUser(normalizedUser);
       setAuthModalMode(null);
       notify('success', `Aktivasi Admin berhasil. Selamat datang, ${normalizedUser.nama}.`);
-      void syncActivePushSubscriptionSilently(res.token);
+      void runPushRoleSync(res.token, { warnOnError: true, force: true });
     },
-    [notify],
+    [notify, runPushRoleSync],
   );
 
   const switchUserRole = useCallback(
@@ -2148,9 +2230,13 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!currentUser && !token) {
         throw new Error('Silakan login terlebih dahulu.');
       }
+      const pushSub = await getCurrentPushPayloadIfSubscribed().catch(() => null);
       const res = await callPintuApi<{ token: string; user: UserAccount }>(
         'switchRole',
-        { role },
+        {
+          role,
+          ...(pushSub ? { pushEndpoint: pushSub.endpoint, pushSub } : {}),
+        },
         token,
       );
       const normalizedUser = normalizeUserAccount(res.user);
@@ -2162,10 +2248,10 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setToken(res.token);
       setCurrentUser(normalizedUser);
       setActiveMenuState((prevMenu) => (canAccessMenu(normalizedUser, prevMenu) ? prevMenu : 'dashboard'));
-      notify('success', `Peran aktif beralih ke ${normalizedUser.roles.join(', ')}.`);
-      void syncActivePushSubscriptionSilently(res.token);
+      notify('success', `Peran aktif beralih ke ${normalizedUser.roles[0] || normalizedUser.roles.join(', ')}.`);
+      void runPushRoleSync(res.token, { warnOnError: true, force: true });
     },
-    [token, currentUser, notify],
+    [token, currentUser, notify, runPushRoleSync],
   );
 
   const logoutUser = useCallback(() => {
@@ -2175,6 +2261,8 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     currentUserRef.current = null;
     setToken(null);
     setCurrentUser(null);
+    setPushSyncStatus('idle');
+    setPushSyncError('');
     setSnapshot((prev) => sanitizeSnapshotForSekelik(prev));
     setActiveMenuState('dashboard');
     setPeminjamanPrefill(null);
@@ -2239,6 +2327,9 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         notify,
         toasts,
         dismissToast,
+        pushSyncStatus,
+        pushSyncError,
+        retryPushSync,
       }}
     >
       {children}

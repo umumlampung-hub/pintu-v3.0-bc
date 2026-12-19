@@ -73,6 +73,7 @@ export const RumahDinasView: React.FC = () => {
     'Admin',
     'Pegawai',
     'Pimpinan Tingkat 1',
+    'Pimpinan Tingkat 2',
     'Pelaksana TURT',
     'Sekretaris Pimpinan Tingkat 1',
     'Sekretaris Pimpinan Tingkat 2',

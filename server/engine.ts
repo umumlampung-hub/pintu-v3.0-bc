@@ -318,7 +318,8 @@ export class PintuEngine {
           } else {
             for (const s of parsed.pushSubscriptions) {
               if (Array.isArray(s.roles)) {
-                s.roles = normalizeUserRolesList(s.roles, ['Pegawai']);
+                const normalized = normalizeUserRolesList(s.roles, ['Pegawai']);
+                s.roles = [normalized[0] || 'Pegawai'];
               }
             }
           }
@@ -429,9 +430,10 @@ export class PintuEngine {
       const scopedRoles = Array.isArray(parsed.roles)
         ? normalizeUserRolesList(parsed.roles, []).filter((r) => user.roles.includes(r))
         : [];
+      const fallbackRole = user.roles[0] || 'Pegawai';
       return scopedRoles.length > 0
-        ? { ...user, roles: scopedRoles, availableRoles: [...user.roles] }
-        : { ...user, availableRoles: [...user.roles] };
+        ? { ...user, roles: [scopedRoles[0]], availableRoles: [...user.roles] }
+        : { ...user, roles: [fallbackRole], availableRoles: [...user.roles] };
     } catch {
       return null;
     }
@@ -547,7 +549,10 @@ export class PintuEngine {
       throw new Error('Data langganan Web Push (endpoint HTTPS dan keys) tidak valid.');
     }
     const deviceLabel = String(payload.deviceLabel || 'Browser/PWA').trim().slice(0, 120);
-    const activeRoles = Array.isArray(actor.roles) && actor.roles.length > 0 ? [...actor.roles] : ['Pegawai'];
+    const activeRole = normalizeUserRoleValue(
+      Array.isArray(actor.roles) && actor.roles.length > 0 ? actor.roles[0] : 'Pegawai',
+    );
+    const activeRoles: UserRole[] = [activeRole];
     const nowIso = new Date().toISOString();
     if (!Array.isArray(this.state.pushSubscriptions)) {
       this.state.pushSubscriptions = [];
@@ -567,6 +572,7 @@ export class PintuEngine {
         subId: existing.subId,
         userId: existing.userId,
         roles: [...existing.roles],
+        activeRole,
         isActive: true,
         updatedAt: nowIso,
       };
@@ -590,9 +596,47 @@ export class PintuEngine {
       subId: rec.subId,
       userId: rec.userId,
       roles: [...rec.roles],
+      activeRole,
       isActive: true,
       updatedAt: nowIso,
     };
+  }
+
+  private syncPushEndpointOnAuth(sessionUser: UserAccount, payload: Record<string, unknown>): void {
+    const pushSubObj =
+      payload.pushSub && typeof payload.pushSub === 'object'
+        ? (payload.pushSub as Record<string, unknown>)
+        : null;
+    const endpoint = String(payload.pushEndpoint || pushSubObj?.endpoint || '').trim();
+    if (!endpoint || !isValidPushEndpointUrl(endpoint)) return;
+
+    if (pushSubObj && pushSubObj.p256dh && pushSubObj.auth) {
+      try {
+        this.savePushSubscription(sessionUser, {
+          endpoint,
+          p256dh: pushSubObj.p256dh,
+          auth: pushSubObj.auth,
+          deviceLabel: pushSubObj.deviceLabel,
+        });
+        return;
+      } catch {
+        // Fall through to rebind existing endpoint if present
+      }
+    }
+
+    if (!Array.isArray(this.state.pushSubscriptions)) return;
+    const activeRole = normalizeUserRoleValue(
+      Array.isArray(sessionUser.roles) && sessionUser.roles.length > 0 ? sessionUser.roles[0] : 'Pegawai',
+    );
+    const nowIso = new Date().toISOString();
+    const existing = this.state.pushSubscriptions.find((s) => s.endpoint === endpoint);
+    if (existing) {
+      existing.userId = sessionUser.userId;
+      existing.unitId = sessionUser.unitId || '';
+      existing.roles = [activeRole];
+      existing.isActive = true;
+      existing.updatedAt = nowIso;
+    }
   }
 
   public removePushSubscription(actor: UserAccount | null, endpoint: string): boolean {
@@ -1301,9 +1345,10 @@ export class PintuEngine {
         };
         const sessionUser: UserAccount = {
           ...adminUser,
-          roles: [...adminUser.roles],
+          roles: [adminUser.roles[0] || 'Admin'],
           availableRoles: [...adminUser.roles],
         };
+        this.syncPushEndpointOnAuth(sessionUser, payload);
         this.addAuthLog(adminUser.username, 'ADMIN_CLAIMED', true, 'Aktivasi awal Admin berhasil');
         this.persist();
         return { token: this.signToken(sessionUser), user: sessionUser };
@@ -1367,7 +1412,7 @@ export class PintuEngine {
           throw new Error(`Akun berstatus "${user.statusAkun}". Hubungi Admin untuk aktivasi.`);
         }
 
-        let activeRoles: UserRole[] = user.roles.length > 0 ? user.roles : ['Pegawai'];
+        let activeRoles: UserRole[] = [user.roles[0] || 'Pegawai'];
         if (requestedRole) {
           if (!user.roles.includes(requestedRole)) {
             this.addAuthLog(user.username, 'LOGIN_DENIED', false, `Role "${requestedRole}" tidak dimiliki akun`);
@@ -1382,6 +1427,7 @@ export class PintuEngine {
           roles: activeRoles,
           availableRoles: [...user.roles],
         };
+        this.syncPushEndpointOnAuth(sessionUser, payload);
         this.failedAttempts.delete(usernameOrEmail);
         user.lastLoginAt = new Date().toISOString();
         this.addAuthLog(user.username, 'LOGIN_SUCCESS', true, `Autentikasi berhasil (${activeRoles.join(', ')})`);
@@ -1406,6 +1452,7 @@ export class PintuEngine {
           roles: [requestedRole],
           availableRoles: [...user.roles],
         };
+        this.syncPushEndpointOnAuth(sessionUser, payload);
         this.addAuthLog(user.username, 'SWITCH_ROLE', true, `Ganti peran aktif menjadi ${requestedRole}`);
         this.persist();
         return { token: this.signToken(sessionUser), user: sessionUser };
@@ -1905,6 +1952,7 @@ export class PintuEngine {
           'Admin',
           'Pegawai',
           'Pimpinan Tingkat 1',
+          'Pimpinan Tingkat 2',
           'Sekretaris Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 2',
           'Pelaksana TURT',
@@ -2435,6 +2483,7 @@ export class PintuEngine {
           'Admin',
           'Pegawai',
           'Pimpinan Tingkat 1',
+          'Pimpinan Tingkat 2',
           'Sekretaris Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 2',
           'Pelaksana TURT',
@@ -2508,6 +2557,7 @@ export class PintuEngine {
           'Admin',
           'Pegawai',
           'Pimpinan Tingkat 1',
+          'Pimpinan Tingkat 2',
           'Pelaksana TURT',
           'Sekretaris Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 2',
@@ -2683,7 +2733,7 @@ export class PintuEngine {
       }
 
       case 'createHelpdeskSarpras': {
-        const user = this.requireRoles(actor, ['Pegawai', 'Pimpinan Tingkat 1']);
+        const user = this.requireRoles(actor, ['Pegawai', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2']);
         if (!Array.isArray(this.state.snapshot.helpdeskSarpras)) {
           this.state.snapshot.helpdeskSarpras = [];
         }
@@ -2831,12 +2881,14 @@ export class PintuEngine {
         const target = this.state.snapshot.helpdeskSarpras[idx];
         const isTurt = actor.roles.includes('Pelaksana TURT');
         const isOwnNew =
-          (actor.roles.includes('Pegawai') || actor.roles.includes('Pimpinan Tingkat 1')) &&
+          (actor.roles.includes('Pegawai') ||
+            actor.roles.includes('Pimpinan Tingkat 1') ||
+            actor.roles.includes('Pimpinan Tingkat 2')) &&
           target.pelaporId === actor.userId &&
           target.status === 'Baru';
         if (!isTurt && !isOwnNew) {
           throw new Error(
-            'Hanya Pelaksana TURT atau pelapor (Pegawai/Pimpinan Tingkat 1) saat status masih Baru yang dapat menghapus tiket.',
+            'Hanya Pelaksana TURT atau pelapor (Pegawai/Pimpinan Tingkat 1 & 2) saat status masih Baru yang dapat menghapus tiket.',
           );
         }
         this.state.snapshot.helpdeskSarpras.splice(idx, 1);
@@ -3169,6 +3221,7 @@ export class PintuEngine {
         const user = this.requireRoles(actor, [
           'Pegawai',
           'Pimpinan Tingkat 1',
+          'Pimpinan Tingkat 2',
           'Admin',
           'Pelaksana TURT',
           'Sekretaris Pimpinan Tingkat 1',

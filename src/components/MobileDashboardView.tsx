@@ -31,8 +31,9 @@ import {
   resolveAgendaRecorderName,
 } from '../utils/formatters';
 import { buildMorningBriefText, copyTextToClipboard } from '../utils/morningBrief';
-import { canAccessMenu, canManagePengumuman, hasRole, isSekelikGuest } from '../utils/rbac';
+import { canAccessMenu, canManageNko, canManagePengumuman, canViewNko, hasRole, isSekelikGuest } from '../utils/rbac';
 import { ExpiryRadarCard } from './ExpiryRadarCard';
+import { NkoInfographicCard } from './NkoInfographicCard';
 import { PegawaiInfographicCard } from './PegawaiInfographicCard';
 import { PengumumanCard } from './PengumumanCard';
 import { PortalAplikasiCard } from './PortalAplikasiCard';
@@ -937,6 +938,15 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
         <>
           {canViewExpiryRadar && (
             <ExpiryRadarCard compact alerts={expiryAlerts} onNavigateMenu={setActiveMenu} />
+          )}
+
+          {canViewNko(currentUser) && (
+            <NkoInfographicCard
+              compact
+              records={snapshot.config.nkoRecords || []}
+              canManage={canManageNko(currentUser)}
+              onOpenManager={() => setActiveMenu('kinerja-dokumen')}
+            />
           )}
 
           <PegawaiInfographicCard

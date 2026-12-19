@@ -34,6 +34,7 @@ import {
   X,
 } from 'lucide-react';
 import { MenuLoadingFallback, ModalShell, PaginationControls } from '../components/CommonUI';
+import { NkoManagerSection } from '../components/NkoManagerSection';
 import { PdfReportViewerModal, ReportCoverThumbnail } from '../components/PdfReportViewerModal';
 import { usePintu } from '../context/PintuContext';
 import type {
@@ -61,7 +62,7 @@ import {
   resolvePortalAppIcon,
   resolvePortalAppTheme,
 } from '../utils/portalApps';
-import { canManageKinerjaLinks } from '../utils/rbac';
+import { canManageKinerjaLinks, canManageNko } from '../utils/rbac';
 
 const KINERJA_KATEGORI_LIST: KinerjaLinkKategori[] = [
   'Eviden IKU',
@@ -1607,6 +1608,17 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
           );
         })}
       </div>
+
+      {/* Pengelolaan Data Infografis NKO (Khusus Admin & Pelaksana SDM dan Kinerja) */}
+      {mode === 'dokumen-kinerja' && canManageNko(currentUser) && (
+        <NkoManagerSection
+          records={snapshot.config.nkoRecords || []}
+          onSaveRecords={async (nextRecords) => {
+            await performAction('updateConfig', { nkoRecords: nextRecords });
+          }}
+          notify={notify}
+        />
+      )}
 
       {/* Pencarian Terpadu Lintas Submenu + Filter Kategori */}
       <div className="space-y-2.5 rounded-xl border border-[#E5EAF1] bg-white p-3.5 sm:p-4 dark:border-[#243B61] dark:bg-[#0F1F38]">

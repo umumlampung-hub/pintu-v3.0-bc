@@ -92,6 +92,7 @@ function buildGasConfigObject_() {
     waContacts: cfgObj.waContactsJson ? JSON.parse(cfgObj.waContactsJson) : [],
     portalAplikasi: cfgObj.portalAplikasiJson ? JSON.parse(cfgObj.portalAplikasiJson) : [],
     kinerjaLinks: cfgObj.kinerjaLinksJson ? JSON.parse(cfgObj.kinerjaLinksJson) : [],
+    nkoRecords: cfgObj.nkoRecordsJson ? JSON.parse(cfgObj.nkoRecordsJson) : [],
     defaultPaguByYear: cfgObj.defaultPaguByYearJson ? JSON.parse(cfgObj.defaultPaguByYearJson) : {},
     versiAplikasi: 'PINTU v3.0'
   };
@@ -203,6 +204,11 @@ function getBootstrapCoreSnapshot_(actor) {
   var roles = actor && actor.roles ? actor.roles : ['Sekelik'];
   var isPublicOnly = roles.length === 0 || (roles.length === 1 && roles[0] === 'Sekelik');
   var canAccessKinerja = roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM dan Kinerja') !== -1;
+  var canAccessNko =
+    roles.indexOf('Admin') !== -1 ||
+    roles.indexOf('Pelaksana SDM dan Kinerja') !== -1 ||
+    roles.indexOf('Pimpinan Tingkat 1') !== -1 ||
+    roles.indexOf('Pimpinan Tingkat 2') !== -1;
   var cfgObj = buildGasConfigObject_();
   if (isPublicOnly) {
     cfgObj.portalAplikasi = Array.isArray(cfgObj.portalAplikasi)
@@ -211,6 +217,9 @@ function getBootstrapCoreSnapshot_(actor) {
   }
   if (!canAccessKinerja) {
     cfgObj.kinerjaLinks = [];
+  }
+  if (isPublicOnly || !canAccessNko) {
+    cfgObj.nkoRecords = [];
   }
   return {
     config: cfgObj,
@@ -242,6 +251,11 @@ function getBootstrapSnapshot_(actor) {
   var roles = actor && actor.roles ? actor.roles : ['Sekelik'];
   var isPublicOnly = roles.length === 0 || (roles.length === 1 && roles[0] === 'Sekelik');
   var canAccessKinerja = roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM dan Kinerja') !== -1;
+  var canAccessNko =
+    roles.indexOf('Admin') !== -1 ||
+    roles.indexOf('Pelaksana SDM dan Kinerja') !== -1 ||
+    roles.indexOf('Pimpinan Tingkat 1') !== -1 ||
+    roles.indexOf('Pimpinan Tingkat 2') !== -1;
   var cfgObj = buildGasConfigObject_();
   if (isPublicOnly) {
     cfgObj.portalAplikasi = Array.isArray(cfgObj.portalAplikasi)
@@ -250,6 +264,9 @@ function getBootstrapSnapshot_(actor) {
   }
   if (!canAccessKinerja) {
     cfgObj.kinerjaLinks = [];
+  }
+  if (isPublicOnly || !canAccessNko) {
+    cfgObj.nkoRecords = [];
   }
   var core = {
     config: cfgObj,

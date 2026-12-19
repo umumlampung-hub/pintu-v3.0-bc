@@ -20,6 +20,7 @@ import { BudgetInfographicCard } from '../components/BudgetInfographicCard';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { ExpiryRadarCard } from '../components/ExpiryRadarCard';
 import { MobileDashboardView } from '../components/MobileDashboardView';
+import { NkoInfographicCard } from '../components/NkoInfographicCard';
 import { PegawaiInfographicCard } from '../components/PegawaiInfographicCard';
 import { PengumumanCard } from '../components/PengumumanCard';
 import { PortalAplikasiCard } from '../components/PortalAplikasiCard';
@@ -42,7 +43,14 @@ import {
   resolveAgendaRecorderName,
 } from '../utils/formatters';
 import { buildMorningBriefText, copyTextToClipboard } from '../utils/morningBrief';
-import { canAccessMenu, canManagePengumuman, hasRole, isSekelikGuest } from '../utils/rbac';
+import {
+  canAccessMenu,
+  canManageNko,
+  canManagePengumuman,
+  canViewNko,
+  hasRole,
+  isSekelikGuest,
+} from '../utils/rbac';
 
 export const DashboardView: React.FC = () => {
   const {
@@ -952,6 +960,15 @@ export const DashboardView: React.FC = () => {
         selectedTw={selectedCumulativeTw}
         onSelectTw={setSelectedCumulativeTw}
       />
+
+      {/* Infografis Nilai Kinerja Organisasi (NKO) - Khusus Pimpinan, SDM & Kinerja, dan Admin */}
+      {canViewNko(currentUser) && (
+        <NkoInfographicCard
+          records={snapshot.config.nkoRecords || []}
+          canManage={canManageNko(currentUser)}
+          onOpenManager={() => setActiveMenu('kinerja-dokumen')}
+        />
+      )}
 
       {/* Infografis Data Pegawai (sumber: Manajemen Kehadiran -> Unggah Data Pegawai) */}
       <PegawaiInfographicCard

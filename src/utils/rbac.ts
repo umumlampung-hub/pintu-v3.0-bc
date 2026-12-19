@@ -278,3 +278,20 @@ export function canManageKinerjaLinks(user: UserAccount | null): boolean {
   return hasRole(user, 'Admin', 'Pelaksana SDM dan Kinerja');
 }
 
+export const NKO_VIEWER_ROLES: UserRole[] = [
+  'Admin',
+  'Pelaksana SDM dan Kinerja',
+  'Pimpinan Tingkat 1',
+  'Pimpinan Tingkat 2',
+];
+
+export const NKO_MANAGER_ROLES: UserRole[] = ['Admin', 'Pelaksana SDM dan Kinerja'];
+
+export function canViewNko(user: UserAccount | null): boolean {
+  return hasRole(user, ...NKO_VIEWER_ROLES);
+}
+
+export function canManageNko(user: UserAccount | null): boolean {
+  return hasRole(user, ...NKO_MANAGER_ROLES);
+}
+

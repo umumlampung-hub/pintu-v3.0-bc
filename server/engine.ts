@@ -22,6 +22,9 @@ import type {
   KinerjaSharepointLink,
   KinerjaSubmenuKey,
   MenuId,
+  NkoRecord,
+  NkoTriwulan,
+  NkoUnitJenis,
   PaguBelanjaItem,
   PaguDokumenRecord,
   PemeliharaanJenis,
@@ -297,6 +300,9 @@ export class PintuEngine {
           }
           if (!Array.isArray(parsed.snapshot.config.kinerjaLinks)) {
             parsed.snapshot.config.kinerjaLinks = [];
+          }
+          if (!Array.isArray(parsed.snapshot.config.nkoRecords)) {
+            parsed.snapshot.config.nkoRecords = [];
           }
           if (Array.isArray(parsed.snapshot.users)) {
             for (const u of parsed.snapshot.users) {
@@ -1158,6 +1164,11 @@ export class PintuEngine {
         const cfgClone = structuredClone(this.state.snapshot.config);
         const canAccessKinerja =
           actorRoles.includes('Admin') || actorRoles.includes('Pelaksana SDM dan Kinerja');
+        const canAccessNko =
+          actorRoles.includes('Admin') ||
+          actorRoles.includes('Pelaksana SDM dan Kinerja') ||
+          actorRoles.includes('Pimpinan Tingkat 1') ||
+          actorRoles.includes('Pimpinan Tingkat 2');
         if (isPublic) {
           cfgClone.portalAplikasi = Array.isArray(cfgClone.portalAplikasi)
             ? cfgClone.portalAplikasi.filter((app) => app.aktif !== false && Boolean(app.tampilUntukTamu))
@@ -1165,6 +1176,9 @@ export class PintuEngine {
         }
         if (!canAccessKinerja) {
           cfgClone.kinerjaLinks = [];
+        }
+        if (isPublic || !canAccessNko) {
+          cfgClone.nkoRecords = [];
         }
 
         return {
@@ -1275,8 +1289,16 @@ export class PintuEngine {
         }));
         const canAccessKinerjaFull =
           actorRoles.includes('Admin') || actorRoles.includes('Pelaksana SDM dan Kinerja');
+        const canAccessNkoFull =
+          actorRoles.includes('Admin') ||
+          actorRoles.includes('Pelaksana SDM dan Kinerja') ||
+          actorRoles.includes('Pimpinan Tingkat 1') ||
+          actorRoles.includes('Pimpinan Tingkat 2');
         if (!canAccessKinerjaFull) {
           snap.config.kinerjaLinks = [];
+        }
+        if (!canAccessNkoFull) {
+          snap.config.nkoRecords = [];
         }
         if (isPublic) {
           const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -1287,6 +1309,7 @@ export class PintuEngine {
             ? snap.config.portalAplikasi.filter((app) => app.aktif !== false && Boolean(app.tampilUntukTamu))
             : [];
           snap.config.kinerjaLinks = [];
+          snap.config.nkoRecords = [];
           snap.users = [];
           snap.auditLogs = [];
           snap.authLogs = [];
@@ -4856,10 +4879,13 @@ export class PintuEngine {
         const updateKeys = Object.keys(payload || {}).filter(
           (k) => payload[k] !== undefined && k !== 'action' && k !== 'token',
         );
+        const isOnlyKinerjaOrNkoUpdate =
+          updateKeys.length > 0 && updateKeys.every((k) => k === 'kinerjaLinks' || k === 'nkoRecords');
+        const isOnlyNkoUpdate = updateKeys.length === 1 && updateKeys[0] === 'nkoRecords';
         const isOnlyKinerjaLinksUpdate = updateKeys.length === 1 && updateKeys[0] === 'kinerjaLinks';
         const configEditor = this.requireRoles(
           actor,
-          isOnlyKinerjaLinksUpdate ? ['Admin', 'Pelaksana SDM dan Kinerja'] : ['Admin'],
+          isOnlyKinerjaOrNkoUpdate ? ['Admin', 'Pelaksana SDM dan Kinerja'] : ['Admin'],
         );
         const cfgUpdates = { ...(payload as Partial<AppConfiguration>) };
         if (cfgUpdates.gasWebAppUrl !== undefined && String(cfgUpdates.gasWebAppUrl).trim() !== '') {
@@ -5012,6 +5038,65 @@ export class PintuEngine {
             };
           });
         }
+        if (cfgUpdates.nkoRecords !== undefined) {
+          const validTw: NkoTriwulan[] = ['TW I', 'TW II', 'TW III', 'TW IV'];
+          const validJenis: NkoUnitJenis[] = ['Kanwil', 'KPPN'];
+          const toOptionalScore = (raw: unknown): number | null => {
+            if (raw === null || raw === undefined || String(raw).trim() === '') return null;
+            const n = Number(String(raw).replace(',', '.'));
+            if (!Number.isFinite(n) || n < 0 || n > 150) return null;
+            return Math.round(n * 100) / 100;
+          };
+          const rawNko = Array.isArray(cfgUpdates.nkoRecords) ? cfgUpdates.nkoRecords : [];
+          const dedup = new Map<string, NkoRecord>();
+          for (let idx = 0; idx < rawNko.length; idx++) {
+            const item = rawNko[idx];
+            if (!item || typeof item !== 'object') continue;
+            const tahun = Number(item.tahun);
+            const triwulanRaw = String(item.triwulan || '').trim().toUpperCase().replace(/\s+/g, ' ') as NkoTriwulan;
+            const jenisRaw = String(item.jenisUnit || '').trim().toLowerCase();
+            const jenisUnit: NkoUnitJenis | null =
+              jenisRaw === 'kanwil' ? 'Kanwil' : jenisRaw === 'kppn' ? 'KPPN' : null;
+            const namaUnit = String(item.namaUnit || '').trim().slice(0, 100);
+            const skorNko = toOptionalScore(item.skorNko);
+            if (
+              !Number.isInteger(tahun) ||
+              tahun < 2000 ||
+              tahun > 2100 ||
+              !validTw.includes(triwulanRaw) ||
+              !jenisUnit ||
+              !validJenis.includes(jenisUnit) ||
+              !namaUnit ||
+              skorNko === null
+            ) {
+              throw new Error(`Data NKO baris ${idx + 1} tidak valid. Periksa tahun, triwulan, unit, dan skor.`);
+            }
+            const rawTarget = toOptionalScore(item.target);
+            const target = rawTarget !== null && rawTarget > 0 ? rawTarget : 100;
+            const rawPersp: Partial<NkoRecord['perspektif']> =
+              item.perspektif && typeof item.perspektif === 'object' ? item.perspektif : {};
+            const catatan = String(item.catatan || '').trim().slice(0, 240);
+            const key = `${tahun}|${triwulanRaw}|${jenisUnit}|${namaUnit.toLowerCase()}`;
+            dedup.set(key, {
+              id: String(item.id || `NKO-${tahun}-${triwulanRaw.replace(/\s+/g, '')}-${jenisUnit.toUpperCase()}-${idx + 1}`).trim(),
+              tahun,
+              triwulan: triwulanRaw,
+              jenisUnit,
+              namaUnit,
+              skorNko,
+              target,
+              perspektif: {
+                stakeholder: toOptionalScore(rawPersp.stakeholder),
+                customer: toOptionalScore(rawPersp.customer),
+                internalProcess: toOptionalScore(rawPersp.internalProcess),
+                learningGrowth: toOptionalScore(rawPersp.learningGrowth),
+              },
+              ...(catatan ? { catatan } : {}),
+              updatedAt: new Date().toISOString(),
+            });
+          }
+          cfgUpdates.nkoRecords = Array.from(dedup.values());
+        }
         this.state.snapshot.config = {
           ...this.state.snapshot.config,
           ...cfgUpdates,
@@ -5020,10 +5105,20 @@ export class PintuEngine {
           configEditor,
           'Config',
           'UPDATE',
-          isOnlyKinerjaLinksUpdate ? 'KINERJA_LINKS' : 'APP_CONFIG',
-          isOnlyKinerjaLinksUpdate
-            ? 'Pembaruan daftar tautan SharePoint Manajemen Kinerja'
-            : 'Pembaruan konfigurasi aplikasi',
+          isOnlyNkoUpdate
+            ? 'NKO_RECORDS'
+            : isOnlyKinerjaLinksUpdate
+              ? 'KINERJA_LINKS'
+              : isOnlyKinerjaOrNkoUpdate
+                ? 'KINERJA_CONFIG'
+                : 'APP_CONFIG',
+          isOnlyNkoUpdate
+            ? 'Pembaruan data Nilai Kinerja Organisasi (NKO)'
+            : isOnlyKinerjaLinksUpdate
+              ? 'Pembaruan daftar tautan SharePoint Manajemen Kinerja'
+              : isOnlyKinerjaOrNkoUpdate
+                ? 'Pembaruan data Manajemen Kinerja dan NKO'
+                : 'Pembaruan konfigurasi aplikasi',
         );
         this.persist();
         return this.state.snapshot.config;

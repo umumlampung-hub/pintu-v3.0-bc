@@ -32,6 +32,7 @@ import {
   syncSwSoundPreference,
 } from '../utils/notificationSound';
 import { normalizePengumumanKategori } from '../utils/pengumuman';
+import { sanitizeNkoRecords } from '../utils/nkoExcel';
 import {
   getCurrentPushEndpoint,
   getCurrentPushPayloadIfSubscribed,
@@ -536,6 +537,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
         : [],
       portalAplikasi: sanitizePortalApps(rawConfig.portalAplikasi),
       kinerjaLinks: sanitizeKinerjaLinks(rawConfig.kinerjaLinks),
+      nkoRecords: sanitizeNkoRecords(rawConfig.nkoRecords),
       defaultPaguByYear:
         rawConfig.defaultPaguByYear && typeof rawConfig.defaultPaguByYear === 'object'
           ? rawConfig.defaultPaguByYear
@@ -616,6 +618,7 @@ function sanitizeSnapshotForSekelik(snap: PintuDatabaseSnapshot): PintuDatabaseS
         ? snap.config.portalAplikasi.filter((app) => app.aktif !== false && Boolean(app.tampilUntukTamu))
         : [],
       kinerjaLinks: [],
+      nkoRecords: [],
     },
     ruangan: [],
     kendaraan: [],

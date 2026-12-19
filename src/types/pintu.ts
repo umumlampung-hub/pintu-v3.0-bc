@@ -685,6 +685,30 @@ export interface KinerjaSharepointLink {
   aktif: boolean;
 }
 
+export type NkoTriwulan = 'TW I' | 'TW II' | 'TW III' | 'TW IV';
+
+export type NkoUnitJenis = 'Kanwil' | 'KPPN';
+
+export interface NkoPerspectiveScores {
+  stakeholder: number | null;
+  customer: number | null;
+  internalProcess: number | null;
+  learningGrowth: number | null;
+}
+
+export interface NkoRecord {
+  id: string;
+  tahun: number;
+  triwulan: NkoTriwulan;
+  jenisUnit: NkoUnitJenis;
+  namaUnit: string;
+  skorNko: number;
+  target: number;
+  perspektif: NkoPerspectiveScores;
+  catatan?: string;
+  updatedAt: string;
+}
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export interface AppConfiguration {
@@ -706,6 +730,7 @@ export interface AppConfiguration {
   waContacts: WaContactConfig[];
   portalAplikasi?: PortalAppLink[];
   kinerjaLinks?: KinerjaSharepointLink[];
+  nkoRecords?: NkoRecord[];
   defaultPaguByYear?: Record<string, string>;
   versiAplikasi: string;
 }

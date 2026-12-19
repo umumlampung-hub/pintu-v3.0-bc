@@ -2442,7 +2442,11 @@ function doPost(e) {
           return payload[k] !== undefined && k !== 'action' && k !== 'token';
         });
         var isOnlyKinerjaLinksGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'kinerjaLinks';
-        requireRoles(isOnlyKinerjaLinksGas ? ['Admin', 'Pelaksana SDM dan Kinerja'] : ['Admin']);
+        var isOnlyNkoGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'nkoRecords';
+        var isOnlyKinerjaOrNkoGas =
+          cfgUpdateKeys.length > 0 &&
+          cfgUpdateKeys.every(function (k) { return k === 'kinerjaLinks' || k === 'nkoRecords'; });
+        requireRoles(isOnlyKinerjaOrNkoGas ? ['Admin', 'Pelaksana SDM dan Kinerja'] : ['Admin']);
         if (payload.gasWebAppUrl !== undefined && !isValidGasUrlString_(payload.gasWebAppUrl)) {
           return jsonResponse_(false, 'URL Google Apps Script harus diawali https://script.google.com/macros/s/...');
         }
@@ -2589,6 +2593,66 @@ function doPost(e) {
             newCfgBatch.push({ key: 'kinerjaLinksJson', value: kinerjaJson });
           }
         }
+        var cleanNkoGasResult = null;
+        if (payload.nkoRecords !== undefined) {
+          var validTwGas = ['TW I', 'TW II', 'TW III', 'TW IV'];
+          var rawNkoGas = Array.isArray(payload.nkoRecords) ? payload.nkoRecords : [];
+          var parseOptScoreGas = function (val) {
+            if (val === null || val === undefined || String(val).trim() === '') return null;
+            var n = Number(String(val).replace(',', '.'));
+            if (!isFinite(n) || n < 0 || n > 150) return null;
+            return Math.round(n * 100) / 100;
+          };
+          var nkoDedupMap = {};
+          var nkoKeysOrder = [];
+          for (var ni = 0; ni < rawNkoGas.length; ni++) {
+            var nItem = rawNkoGas[ni];
+            if (!nItem || typeof nItem !== 'object') continue;
+            var nTahun = Number(nItem.tahun);
+            var nTw = String(nItem.triwulan || '').trim().toUpperCase().replace(/\s+/g, ' ');
+            var nJenisRaw = String(nItem.jenisUnit || '').trim().toLowerCase();
+            var nJenis = nJenisRaw === 'kanwil' ? 'Kanwil' : (nJenisRaw === 'kppn' ? 'KPPN' : '');
+            var nNama = String(nItem.namaUnit || '').trim().slice(0, 100);
+            var nSkor = parseOptScoreGas(nItem.skorNko);
+            if (!isFinite(nTahun) || Math.floor(nTahun) !== nTahun || nTahun < 2000 || nTahun > 2100 ||
+                validTwGas.indexOf(nTw) === -1 || !nJenis || !nNama || nSkor === null) {
+              throw new Error('Data NKO baris ' + (ni + 1) + ' tidak valid. Periksa tahun, triwulan, unit, dan skor.');
+            }
+            var nTargetRaw = parseOptScoreGas(nItem.target);
+            var nTarget = (nTargetRaw !== null && nTargetRaw > 0) ? nTargetRaw : 100;
+            var nPersp = (nItem.perspektif && typeof nItem.perspektif === 'object') ? nItem.perspektif : {};
+            var nCatatan = String(nItem.catatan || '').trim().slice(0, 240);
+            var nKey = nTahun + '|' + nTw + '|' + nJenis + '|' + nNama.toLowerCase();
+            var nClean = {
+              id: String(nItem.id || ('NKO-' + nTahun + '-' + nTw.replace(/\s+/g, '') + '-' + nJenis.toUpperCase() + '-' + (ni + 1))).trim(),
+              tahun: nTahun,
+              triwulan: nTw,
+              jenisUnit: nJenis,
+              namaUnit: nNama,
+              skorNko: nSkor,
+              target: nTarget,
+              perspektif: {
+                stakeholder: parseOptScoreGas(nPersp.stakeholder),
+                customer: parseOptScoreGas(nPersp.customer),
+                internalProcess: parseOptScoreGas(nPersp.internalProcess),
+                learningGrowth: parseOptScoreGas(nPersp.learningGrowth)
+              },
+              updatedAt: new Date().toISOString()
+            };
+            if (nCatatan) nClean.catatan = nCatatan;
+            if (!(nKey in nkoDedupMap)) nkoKeysOrder.push(nKey);
+            nkoDedupMap[nKey] = nClean;
+          }
+          cleanNkoGasResult = nkoKeysOrder.map(function (k) { return nkoDedupMap[k]; });
+          var nkoJson = JSON.stringify(cleanNkoGasResult);
+          if ('nkoRecordsJson' in existingCfgValMap) {
+            if (existingCfgValMap.nkoRecordsJson !== nkoJson) {
+              updateRecordById_('DB_CORE', 'Config', 'key', 'nkoRecordsJson', { value: nkoJson });
+            }
+          } else {
+            newCfgBatch.push({ key: 'nkoRecordsJson', value: nkoJson });
+          }
+        }
         if (newCfgBatch.length > 0) {
           appendRecordsBatch_('DB_CORE', 'Config', newCfgBatch);
         }
@@ -2597,12 +2661,21 @@ function doPost(e) {
           actor.nama,
           'Config',
           'UPDATE',
-          isOnlyKinerjaLinksGas ? 'KINERJA_LINKS' : 'APP_CONFIG',
-          isOnlyKinerjaLinksGas ? 'Pembaruan daftar tautan Manajemen Kinerja' : 'Pembaruan konfigurasi aplikasi'
+          isOnlyNkoGas ? 'NKO_RECORDS' : (isOnlyKinerjaLinksGas ? 'KINERJA_LINKS' : (isOnlyKinerjaOrNkoGas ? 'KINERJA_CONFIG' : 'APP_CONFIG')),
+          isOnlyNkoGas
+            ? 'Pembaruan data Nilai Kinerja Organisasi (NKO)'
+            : (isOnlyKinerjaLinksGas
+              ? 'Pembaruan daftar tautan Manajemen Kinerja'
+              : (isOnlyKinerjaOrNkoGas ? 'Pembaruan data Manajemen Kinerja dan NKO' : 'Pembaruan konfigurasi aplikasi'))
         );
         return jsonResponse_(
           true,
-          Object.assign({}, payload, cleanKinerjaGasResult !== null ? { kinerjaLinks: cleanKinerjaGasResult } : {})
+          Object.assign(
+            {},
+            payload,
+            cleanKinerjaGasResult !== null ? { kinerjaLinks: cleanKinerjaGasResult } : {},
+            cleanNkoGasResult !== null ? { nkoRecords: cleanNkoGasResult } : {}
+          )
         );
 
       case 'markNotificationsRead':

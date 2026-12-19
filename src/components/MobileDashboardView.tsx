@@ -647,6 +647,11 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
         }}
       />
 
+      {/* Antrean Layanan Bagian Umum khusus Pelaksana TURT */}
+      {!isSekelik && hasRole(currentUser, 'Pelaksana TURT') && (
+        <TurtActionQueueCard compact snapshot={snapshot} onNavigateMenu={setActiveMenu} />
+      )}
+
       {/* 5. Horizontal Featured Carousel: Agenda Hari Ini */}
       <section id="mobile-featured-agenda" className="space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -930,10 +935,6 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
 
       {!isSekelik && (
         <>
-          {hasRole(currentUser, 'Pelaksana TURT') && (
-            <TurtActionQueueCard compact snapshot={snapshot} onNavigateMenu={setActiveMenu} />
-          )}
-
           {canViewExpiryRadar && (
             <ExpiryRadarCard compact alerts={expiryAlerts} onNavigateMenu={setActiveMenu} />
           )}

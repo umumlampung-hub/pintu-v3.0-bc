@@ -400,6 +400,11 @@ export const DashboardView: React.FC = () => {
         }}
       />
 
+      {/* Antrean Layanan Bagian Umum khusus Pelaksana TURT */}
+      {!isSekelik && hasRole(currentUser, 'Pelaksana TURT') && (
+        <TurtActionQueueCard snapshot={snapshot} onNavigateMenu={setActiveMenu} />
+      )}
+
       {/* KPI Cards */}
       <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${isSekelik ? '' : 'xl:grid-cols-4'}`}>
         <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]">
@@ -467,11 +472,6 @@ export const DashboardView: React.FC = () => {
           </>
         )}
       </div>
-
-      {/* Antrean Layanan Bagian Umum khusus Pelaksana TURT */}
-      {!isSekelik && hasRole(currentUser, 'Pelaksana TURT') && (
-        <TurtActionQueueCard snapshot={snapshot} onNavigateMenu={setActiveMenu} />
-      )}
 
       {/* Ringkasan Ketersediaan Aset & Ruangan Real-Time */}
       {!isSekelik && (

@@ -30,7 +30,8 @@ import {
   sortNkoRecords,
   upsertNkoRecords,
 } from '../utils/nkoExcel';
-import { ModalShell } from './CommonUI';
+import { paginateList } from '../utils/formatters';
+import { ModalShell, PaginationControls } from './CommonUI';
 
 interface NkoManagerSectionProps {
   records: NkoRecord[];
@@ -80,6 +81,7 @@ export const NkoManagerSection: React.FC<NkoManagerSectionProps> = ({
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [filterYear, setFilterYear] = useState<string>('ALL');
   const [filterJenis, setFilterJenis] = useState<'ALL' | NkoUnitJenis>('ALL');
+  const [tablePage, setTablePage] = useState(1);
 
   const [formOpen, setFormOpen] = useState(false);
   const [formState, setFormState] = useState<NkoFormState>(() => createInitialFormState('Kanwil'));
@@ -108,6 +110,11 @@ export const NkoManagerSection: React.FC<NkoManagerSectionProps> = ({
       return true;
     });
   }, [sortedRecords, filterYear, filterJenis]);
+
+  const paginatedRecords = useMemo(
+    () => paginateList(filteredRecords, tablePage, 10),
+    [filteredRecords, tablePage],
+  );
 
   const latestKanwil = useMemo(
     () => sortedRecords.find((r) => r.jenisUnit === 'Kanwil') || null,
@@ -423,7 +430,10 @@ export const NkoManagerSection: React.FC<NkoManagerSectionProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={filterYear}
-                onChange={(e) => setFilterYear(e.target.value)}
+                onChange={(e) => {
+                  setFilterYear(e.target.value);
+                  setTablePage(1);
+                }}
                 aria-label="Filter tahun NKO"
                 className="min-h-[36px] rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-2.5 text-xs font-semibold text-slate-700 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-200 dark:focus:border-pintu-accent"
               >
@@ -436,7 +446,10 @@ export const NkoManagerSection: React.FC<NkoManagerSectionProps> = ({
               </select>
               <select
                 value={filterJenis}
-                onChange={(e) => setFilterJenis(e.target.value as 'ALL' | NkoUnitJenis)}
+                onChange={(e) => {
+                  setFilterJenis(e.target.value as 'ALL' | NkoUnitJenis);
+                  setTablePage(1);
+                }}
                 aria-label="Filter jenis unit NKO"
                 className="min-h-[36px] rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-2.5 text-xs font-semibold text-slate-700 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-200 dark:focus:border-pintu-accent"
               >
@@ -484,7 +497,7 @@ export const NkoManagerSection: React.FC<NkoManagerSectionProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#243B61]">
-                  {filteredRecords.map((rec) => {
+                  {paginatedRecords.rows.map((rec) => {
                     const pred = computeNkoPredikat(rec.skorNko);
                     return (
                       <tr
@@ -553,6 +566,17 @@ export const NkoManagerSection: React.FC<NkoManagerSectionProps> = ({
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {filteredRecords.length > 0 && (
+            <div className="mt-3">
+              <PaginationControls
+                page={paginatedRecords.safePage}
+                totalPages={paginatedRecords.totalPages}
+                totalItems={filteredRecords.length}
+                onPageChange={setTablePage}
+              />
             </div>
           )}
         </div>

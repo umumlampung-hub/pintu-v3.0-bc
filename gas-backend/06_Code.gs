@@ -2209,14 +2209,17 @@ function doPost(e) {
           var reqCreateRoles = normCreateRoles.filter(function (r) { return validUserRoles.indexOf(r) !== -1; });
           var newUserId = 'USR-' + Date.now();
           var newSalt = generateRandomHex_(16);
+          var newNipStr = String(payload.nip || '-').trim() || '-';
+          var newJenisStr = normalizeJenisKepegawaianGas_(payload.jenisKepegawaian, newNipStr);
           var newUserRec = {
             userId: newUserId,
             username: newUsrName,
             email: newEmail,
             nama: String(payload.nama).trim(),
-            nip: String(payload.nip || '-'),
+            nip: newNipStr,
             jabatan: String(payload.jabatan || 'Pegawai'),
             unitId: String(payload.unitId || 'UNIT-UMUM'),
+            jenisKepegawaian: newJenisStr,
             rolesJson: JSON.stringify(reqCreateRoles.length > 0 ? reqCreateRoles : ['Pegawai']),
             passwordHash: hashPasswordKdf_(String(payload.password), newSalt),
             salt: newSalt,
@@ -2270,6 +2273,12 @@ function doPost(e) {
             upd.email = eStr;
           }
           if (payload.nip !== undefined) upd.nip = String(payload.nip || '-');
+          if (payload.jenisKepegawaian !== undefined) {
+            var jRawGas = String(payload.jenisKepegawaian || '').trim();
+            if (jRawGas === 'ASN' || jRawGas === 'Non-ASN / Honorer') {
+              upd.jenisKepegawaian = jRawGas;
+            }
+          }
           if (payload.jabatan !== undefined) upd.jabatan = String(payload.jabatan || 'Pegawai');
           if (payload.noWa !== undefined) upd.noWa = String(payload.noWa || '');
           if (payload.statusAkun !== undefined) {
@@ -2345,6 +2354,100 @@ function doPost(e) {
           return jsonResponse_(true, delRes);
         }
         return jsonResponse_(false, 'Mode manageUser tidak valid');
+
+      case 'syncUsersFromPegawai':
+        requireRoles(['Admin']);
+        var normNipSync_ = function (raw) {
+          var s = String(raw || '').trim().replace(/^'+/, '');
+          if (!s || s === '-') return '';
+          var digits = s.replace(/[\s.\-/]/g, '');
+          return /^\d{8,24}$/.test(digits) ? digits : '';
+        };
+        var pgwSyncList = readTable_('DB_KEPEGAWAIAN', 'DataPegawai');
+        var unitSyncList = readTable_('DB_CORE', 'UnitKerja');
+        var userSyncList = readTable_('DB_CORE', 'Users');
+        var pgwSyncMap = {};
+        for (var psi = 0; psi < pgwSyncList.length; psi++) {
+          var pKey = normNipSync_(pgwSyncList[psi].nip);
+          if (pKey && !pgwSyncMap[pKey]) pgwSyncMap[pKey] = pgwSyncList[psi];
+        }
+        var filterUserIdsMap = null;
+        if (Array.isArray(payload.userIds)) {
+          filterUserIdsMap = {};
+          for (var fui = 0; fui < payload.userIds.length; fui++) {
+            var fid = String(payload.userIds[fui] || '').trim();
+            if (fid) filterUserIdsMap[fid] = true;
+          }
+        }
+        var syncedCountGas = 0;
+        var skippedNonAsnGas = 0;
+        var skippedUnmatchedGas = 0;
+        var updatedUsersGas = [];
+        for (var usi = 0; usi < userSyncList.length; usi++) {
+          var uRow = userSyncList[usi];
+          if (filterUserIdsMap && !filterUserIdsMap[String(uRow.userId)]) continue;
+          var uJenis = normalizeJenisKepegawaianGas_(uRow.jenisKepegawaian, uRow.nip);
+          if (uJenis === 'Non-ASN / Honorer') {
+            skippedNonAsnGas += 1;
+            continue;
+          }
+          var uNipKey = normNipSync_(uRow.nip);
+          var pMatch = uNipKey ? pgwSyncMap[uNipKey] : null;
+          if (!pMatch) {
+            skippedUnmatchedGas += 1;
+            continue;
+          }
+          var syncPatch = {};
+          var pNama = String(pMatch.nama || '').trim();
+          if (pNama && pNama !== String(uRow.nama || '').trim()) syncPatch.nama = pNama;
+          var pJabatan = String(pMatch.jabatan || '').trim();
+          if (pJabatan && pJabatan !== String(uRow.jabatan || '').trim()) syncPatch.jabatan = pJabatan;
+          var resolvedUnitSync = '';
+          if (pMatch.unitId) {
+            for (var ui1 = 0; ui1 < unitSyncList.length; ui1++) {
+              if (String(unitSyncList[ui1].unitId) === String(pMatch.unitId)) {
+                resolvedUnitSync = String(pMatch.unitId);
+                break;
+              }
+            }
+          }
+          if (!resolvedUnitSync && pMatch.unitKerja) {
+            var rawUnitLow = String(pMatch.unitKerja).trim().toLowerCase();
+            for (var ui2 = 0; ui2 < unitSyncList.length; ui2++) {
+              var uk = unitSyncList[ui2];
+              var ukNama = String(uk.namaUnit || '').trim().toLowerCase();
+              var ukKode = String(uk.kodeUnit || '').trim().toLowerCase();
+              if (ukNama === rawUnitLow || ukKode === rawUnitLow || rawUnitLow.indexOf(ukNama) !== -1 || ukNama.indexOf(rawUnitLow) !== -1) {
+                resolvedUnitSync = String(uk.unitId);
+                break;
+              }
+            }
+          }
+          if (resolvedUnitSync && resolvedUnitSync !== String(uRow.unitId || '')) {
+            syncPatch.unitId = resolvedUnitSync;
+          }
+          if (Object.keys(syncPatch).length > 0) {
+            var updSyncRow = updateRecordById_('DB_CORE', 'Users', 'userId', String(uRow.userId), syncPatch);
+            updatedUsersGas.push(sanitizeUser_(updSyncRow));
+            syncedCountGas += 1;
+          }
+        }
+        if (syncedCountGas > 0) {
+          recordAudit_(
+            actor.userId,
+            actor.nama,
+            'Users',
+            'SYNC',
+            'PEGAWAI_SYNC',
+            'Sinkron profil ' + syncedCountGas + ' akun ASN dari Data Pegawai (' + skippedNonAsnGas + ' Non-ASN dilewati)'
+          );
+        }
+        return jsonResponse_(true, {
+          syncedCount: syncedCountGas,
+          skippedNonAsnCount: skippedNonAsnGas,
+          skippedUnmatchedCount: skippedUnmatchedGas,
+          updatedUsers: updatedUsersGas
+        });
 
       case 'saveMasterRecord':
         var masterTargetMap = {

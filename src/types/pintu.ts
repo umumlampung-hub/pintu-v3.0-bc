@@ -69,6 +69,8 @@ export type PengaturanSubmenuId =
   | 'backup-data'
   | 'panduan-setup';
 
+export type JenisKepegawaian = 'ASN' | 'Non-ASN / Honorer';
+
 export interface UserAccount {
   userId: string;
   username: string;
@@ -77,6 +79,7 @@ export interface UserAccount {
   nip: string;
   jabatan: string;
   unitId: string;
+  jenisKepegawaian?: JenisKepegawaian;
   roles: UserRole[];
   availableRoles?: UserRole[];
   statusAkun: AccountStatus;

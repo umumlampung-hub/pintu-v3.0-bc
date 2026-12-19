@@ -6,6 +6,7 @@ import {
   FileSpreadsheet,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   Upload,
@@ -13,7 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
-import type { PegawaiRecord } from '../types/pintu';
+import type { PegawaiRecord, UserRole } from '../types/pintu';
 import { formatTanggalIndo } from '../utils/formatters';
 import {
   downloadPegawaiTemplateWorkbook,
@@ -21,8 +22,17 @@ import {
   parsePegawaiSpreadsheet,
   type ParsedPegawaiRow,
 } from '../utils/pegawaiParser';
-import { hasRole } from '../utils/rbac';
+import {
+  buildUserByNipMap,
+  computePegawaiToUserSyncPreview,
+  computePegawaiUserLinkStatus,
+  isNonAsnUser,
+  resolveUnitIdForPegawai,
+  suggestUsernameFromNama,
+} from '../utils/pegawaiUserLink';
+import { ALL_ROLES, hasRole } from '../utils/rbac';
 import { ModalShell, PaginationControls } from './CommonUI';
+import { PegawaiSyncPreviewModal } from './PegawaiSyncPreviewModal';
 
 interface ManualPegawaiDraft {
   draftId: string;
@@ -107,6 +117,7 @@ function createEmptyDraft(defaultUnitId: string): ManualPegawaiDraft {
 export const PegawaiManagerSection: React.FC = () => {
   const { snapshot, currentUser, performAction, notify } = usePintu();
   const canManageSdm = hasRole(currentUser, 'Admin', 'Pelaksana SDM dan Kinerja');
+  const isAdmin = hasRole(currentUser, 'Admin');
   const defaultUnitId = snapshot.unitKerja[1]?.unitId || snapshot.unitKerja[0]?.unitId || '';
 
   const [inputMode, setInputMode] = useState<'excel' | 'manual'>('excel');
@@ -125,8 +136,20 @@ export const PegawaiManagerSection: React.FC = () => {
   // Table & filter states
   const [searchTerm, setSearchTerm] = useState('');
   const [unitFilter, setUnitFilter] = useState('ALL');
+  const [accountFilter, setAccountFilter] = useState<'ALL' | 'has-account' | 'needs-sync' | 'no-account'>('ALL');
   const [page, setPage] = useState(1);
   const [saving, setSaving] = useState(false);
+
+  // Sync & Admin-only Create Account states
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [syncingUsers, setSyncingUsers] = useState(false);
+  const [createAccountPegawai, setCreateAccountPegawai] = useState<PegawaiRecord | null>(null);
+  const [accUsername, setAccUsername] = useState('');
+  const [accEmail, setAccEmail] = useState('');
+  const [accNoWa, setAccNoWa] = useState('');
+  const [accPassword, setAccPassword] = useState('');
+  const [accRoles, setAccRoles] = useState<UserRole[]>(['Pegawai']);
+  const [accSubmitting, setAccSubmitting] = useState(false);
 
   // Edit modal states
   const [editingPegawai, setEditingPegawai] = useState<PegawaiRecord | null>(null);
@@ -143,6 +166,31 @@ export const PegawaiManagerSection: React.FC = () => {
   });
 
   const pegawaiList = useMemo(() => snapshot.dataPegawai || [], [snapshot.dataPegawai]);
+
+  const userByNip = useMemo(() => buildUserByNipMap(snapshot.users), [snapshot.users]);
+
+  const nonAsnUserCount = useMemo(
+    () => snapshot.users.filter((u) => isNonAsnUser(u)).length,
+    [snapshot.users],
+  );
+
+  const syncPreviewItems = useMemo(
+    () => computePegawaiToUserSyncPreview(pegawaiList, snapshot.users, snapshot.unitKerja),
+    [pegawaiList, snapshot.users, snapshot.unitKerja],
+  );
+
+  const accountCounts = useMemo(() => {
+    let linked = 0;
+    let needsSync = 0;
+    let noAccount = 0;
+    for (const p of pegawaiList) {
+      const info = computePegawaiUserLinkStatus(p, userByNip, snapshot.unitKerja);
+      if (info.status === 'linked') linked += 1;
+      else if (info.status === 'needs-sync') needsSync += 1;
+      else noAccount += 1;
+    }
+    return { linked, needsSync, noAccount };
+  }, [pegawaiList, userByNip, snapshot.unitKerja]);
 
   const existingNipSet = useMemo(
     () => new Set(pegawaiList.map((p) => String(p.nip || '').trim())),
@@ -163,6 +211,12 @@ export const PegawaiManagerSection: React.FC = () => {
         if (unitFilter !== 'ALL' && p.unitId !== unitFilter && p.unitKerja !== unitFilter) {
           return false;
         }
+        if (accountFilter !== 'ALL') {
+          const link = computePegawaiUserLinkStatus(p, userByNip, snapshot.unitKerja);
+          if (accountFilter === 'has-account' && link.status === 'no-account') return false;
+          if (accountFilter === 'needs-sync' && link.status !== 'needs-sync') return false;
+          if (accountFilter === 'no-account' && link.status !== 'no-account') return false;
+        }
         if (!q) return true;
         return (
           p.nama.toLowerCase().includes(q) ||
@@ -174,7 +228,7 @@ export const PegawaiManagerSection: React.FC = () => {
           p.eselon.toLowerCase().includes(q)
         );
       });
-  }, [pegawaiList, searchTerm, unitFilter]);
+  }, [pegawaiList, searchTerm, unitFilter, accountFilter, userByNip, snapshot.unitKerja]);
 
   const pageSize = 10;
   const totalPages = Math.max(1, Math.ceil(filteredPegawai.length / pageSize));
@@ -377,6 +431,88 @@ export const PegawaiManagerSection: React.FC = () => {
       notify('success', `Data pegawai ${p.nama} dihapus.`);
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal menghapus data pegawai.');
+    }
+  };
+
+  const handleConfirmSyncUsers = async () => {
+    if (!isAdmin) return;
+    setSyncingUsers(true);
+    try {
+      const res = (await performAction('syncUsersFromPegawai', {})) as {
+        syncedCount?: number;
+        skippedNonAsnCount?: number;
+      } | null;
+      const synced = res?.syncedCount ?? 0;
+      const skippedNonAsn = res?.skippedNonAsnCount ?? 0;
+      notify(
+        'success',
+        synced > 0
+          ? `Berhasil menyinkronkan ${synced} akun ASN dari Data Pegawai${skippedNonAsn > 0 ? ` (${skippedNonAsn} Non-ASN dilewati)` : ''}.`
+          : 'Semua akun ASN sudah selaras dengan Data Pegawai.',
+      );
+      setSyncModalOpen(false);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menyinkronkan profil user.');
+    } finally {
+      setSyncingUsers(false);
+    }
+  };
+
+  const openCreateAccountModal = (p: PegawaiRecord) => {
+    if (!isAdmin) return;
+    setCreateAccountPegawai(p);
+    setAccUsername(suggestUsernameFromNama(p.nama));
+    setAccEmail('');
+    setAccNoWa('');
+    setAccPassword('');
+    setAccRoles(['Pegawai']);
+  };
+
+  const handleToggleAccRole = (role: UserRole) => {
+    setAccRoles((prev) => (prev.includes(role) ? prev.filter((r) => r !== role) : [...prev, role]));
+  };
+
+  const handleSubmitCreateAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || !createAccountPegawai) return;
+    if (!accUsername.trim() || !accEmail.trim()) {
+      notify('error', 'Username dan email dinas wajib diisi.');
+      return;
+    }
+    if (accPassword.length < 6) {
+      notify('error', 'Kata sandi awal minimal 6 karakter.');
+      return;
+    }
+    if (accRoles.length === 0) {
+      notify('error', 'Pilih minimal 1 peran untuk akun pengguna.');
+      return;
+    }
+    setAccSubmitting(true);
+    try {
+      const resolvedUnitId =
+        resolveUnitIdForPegawai(createAccountPegawai, snapshot.unitKerja) ||
+        snapshot.unitKerja[0]?.unitId ||
+        'UNIT-UMUM';
+      await performAction('manageUser', {
+        mode: 'create',
+        nama: createAccountPegawai.nama.trim(),
+        username: accUsername.trim().toLowerCase(),
+        email: accEmail.trim().toLowerCase(),
+        nip: createAccountPegawai.nip.trim(),
+        jenisKepegawaian: 'ASN',
+        jabatan: createAccountPegawai.jabatan.trim() || 'Pegawai',
+        unitId: resolvedUnitId,
+        noWa: accNoWa.trim() || undefined,
+        statusAkun: 'Aktif',
+        roles: accRoles,
+        password: accPassword,
+      });
+      notify('success', `Akun PINTU untuk ${createAccountPegawai.nama} berhasil dibuat dan terhubung.`);
+      setCreateAccountPegawai(null);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal membuat akun pengguna.');
+    } finally {
+      setAccSubmitting(false);
     }
   };
 
@@ -810,16 +946,22 @@ export const PegawaiManagerSection: React.FC = () => {
 
       {/* Daftar Pegawai Tersimpan */}
       <div className="min-w-0 overflow-hidden rounded-xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-        <div className="mb-4 flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex min-w-0 items-center gap-2">
-            <Users className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
-            <h2 className="font-display truncate text-base font-bold text-slate-900 dark:text-white">
-              Database Pegawai Kanwil ({filteredPegawai.length})
-            </h2>
+        <div className="mb-4 flex min-w-0 flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <Users className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+              <h2 className="font-display truncate text-base font-bold text-slate-900 dark:text-white">
+                Database Pegawai Kanwil ({filteredPegawai.length})
+              </h2>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Koneksi akun: {accountCounts.linked} terhubung · {accountCounts.needsSync} perlu sinkron · {accountCounts.noAccount} belum punya akun
+              {nonAsnUserCount > 0 ? ` (${nonAsnUserCount} akun Non-ASN / Honorer dilewati)` : ''}
+            </p>
           </div>
 
           <div className="grid w-full min-w-0 grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
-            <div className="relative w-full min-w-0 sm:w-56">
+            <div className="relative w-full min-w-0 sm:w-52">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
@@ -839,7 +981,7 @@ export const PegawaiManagerSection: React.FC = () => {
                 setUnitFilter(e.target.value);
                 setPage(1);
               }}
-              className="w-full min-w-0 max-w-full truncate rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 sm:w-52 sm:py-1.5 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              className="w-full min-w-0 max-w-full truncate rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 sm:w-44 sm:py-1.5 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
             >
               <option value="ALL">Semua Unit Kerja</option>
               {snapshot.unitKerja.map((u) => (
@@ -848,6 +990,31 @@ export const PegawaiManagerSection: React.FC = () => {
                 </option>
               ))}
             </select>
+
+            <select
+              value={accountFilter}
+              onChange={(e) => {
+                setAccountFilter(e.target.value as 'ALL' | 'has-account' | 'needs-sync' | 'no-account');
+                setPage(1);
+              }}
+              className="w-full min-w-0 max-w-full truncate rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 sm:w-44 sm:py-1.5 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            >
+              <option value="ALL">Semua Status Akun</option>
+              <option value="has-account">Sudah Punya Akun</option>
+              <option value="needs-sync">Perlu Sinkron</option>
+              <option value="no-account">Belum Punya Akun</option>
+            </select>
+
+            {isAdmin && syncPreviewItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSyncModalOpen(true)}
+                className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-amber-900 hover:bg-amber-100 sm:min-h-0 sm:w-auto dark:border-amber-700/70 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-900/50"
+              >
+                <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+                Sinkronkan Profil User ({syncPreviewItems.length})
+              </button>
+            )}
 
             {pegawaiList.length > 0 && (
               <button
@@ -871,55 +1038,82 @@ export const PegawaiManagerSection: React.FC = () => {
                 : 'Tidak ada data pegawai yang cocok dengan filter pencarian.'}
             </div>
           ) : (
-            pagedPegawai.map((p) => (
-              <div
-                key={p.pegawaiId}
-                className="min-w-0 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]"
-              >
-                <div className="flex min-w-0 items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{p.nama}</p>
-                    <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
-                      NIP {p.nip}
+            pagedPegawai.map((p) => {
+              const linkInfo = computePegawaiUserLinkStatus(p, userByNip, snapshot.unitKerja);
+              return (
+                <div
+                  key={p.pegawaiId}
+                  className="min-w-0 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]"
+                >
+                  <div className="flex min-w-0 items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{p.nama}</p>
+                      <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                        NIP {p.nip}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                      {p.eselon || 'Non-Eselon'}
+                    </span>
+                  </div>
+
+                  <div className="mt-2 space-y-1 text-xs text-slate-700 dark:text-slate-200">
+                    <p className="font-medium break-words text-slate-800 dark:text-slate-100">{p.jabatan || '-'}</p>
+                    <p className="text-[11px] break-words text-slate-500 dark:text-slate-400">
+                      {p.unitKerja || '-'}
+                      {p.pangkatGol ? ` · ${p.pangkatGol}` : ''}
+                      {p.pendidikanTerakhir ? ` · ${p.pendidikanTerakhir}` : ''}
+                      {p.tanggalLahir ? ` · Lahir ${formatTanggalIndo(p.tanggalLahir)}` : ''}
                     </p>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold ${linkInfo.badgeClass}`}>
+                        {linkInfo.label}
+                      </span>
+                      {linkInfo.matchedUser && (
+                        <span className="font-mono-tabular text-[10px] text-slate-500 dark:text-slate-400">
+                          @{linkInfo.matchedUser.username}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <span className="shrink-0 text-[11px] font-semibold text-pintu-ink dark:text-pintu-accent-dark">
-                    {p.eselon || 'Non-Eselon'}
-                  </span>
-                </div>
 
-                <div className="mt-2 space-y-1 text-xs text-slate-700 dark:text-slate-200">
-                  <p className="font-medium break-words text-slate-800 dark:text-slate-100">{p.jabatan || '-'}</p>
-                  <p className="text-[11px] break-words text-slate-500 dark:text-slate-400">
-                    {p.unitKerja || '-'}
-                    {p.pangkatGol ? ` · ${p.pangkatGol}` : ''}
-                    {p.pendidikanTerakhir ? ` · ${p.pendidikanTerakhir}` : ''}
-                    {p.tanggalLahir ? ` · Lahir ${formatTanggalIndo(p.tanggalLahir)}` : ''}
-                  </p>
+                  {(canManageSdm || (isAdmin && linkInfo.status === 'no-account')) && (
+                    <div className="mt-3 flex flex-wrap items-center justify-end gap-3 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
+                      {isAdmin && linkInfo.status === 'no-account' && (
+                        <button
+                          type="button"
+                          onClick={() => openCreateAccountModal(p)}
+                          className="inline-flex min-h-[34px] items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                        >
+                          <UserPlus className="h-3.5 w-3.5" />
+                          Buat Akun
+                        </button>
+                      )}
+                      {canManageSdm && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(p)}
+                            className="inline-flex min-h-[34px] items-center gap-1 text-xs font-semibold text-pintu-ink hover:underline dark:text-pintu-accent-dark"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Ubah
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePegawai(p)}
+                            className="inline-flex min-h-[34px] items-center gap-1 text-xs font-semibold text-rose-600 hover:underline dark:text-rose-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Hapus
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
-
-                {canManageSdm && (
-                  <div className="mt-3 flex items-center justify-end gap-3 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(p)}
-                      className="inline-flex min-h-[34px] items-center gap-1 text-xs font-semibold text-pintu-ink hover:underline dark:text-pintu-accent-dark"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      Ubah
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeletePegawai(p)}
-                      className="inline-flex min-h-[34px] items-center gap-1 text-xs font-semibold text-rose-600 hover:underline dark:text-rose-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Hapus
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))
+              );
+            })
           )}
         </div>
 
@@ -935,63 +1129,89 @@ export const PegawaiManagerSection: React.FC = () => {
                 <th className="py-2.5 pr-3 font-medium">Pendidikan</th>
                 <th className="py-2.5 pr-3 font-medium">Eselon</th>
                 <th className="py-2.5 pr-3 font-medium">Jabatan</th>
+                <th className="py-2.5 pr-3 font-medium">Akun PINTU</th>
                 {canManageSdm && <th className="py-2.5 text-right font-medium">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
               {pagedPegawai.length === 0 ? (
                 <tr>
-                  <td colSpan={canManageSdm ? 8 : 7} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={canManageSdm ? 9 : 8} className="py-8 text-center text-slate-500 dark:text-slate-400">
                     {pegawaiList.length === 0
                       ? 'Belum ada data pegawai tersimpan. Silakan unggah file Excel atau isi form di atas.'
                       : 'Tidak ada data pegawai yang cocok dengan filter pencarian.'}
                   </td>
                 </tr>
               ) : (
-                pagedPegawai.map((p) => (
-                  <tr key={p.pegawaiId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                    <td className="py-3 pr-3">
-                      <p className="font-semibold text-slate-900 dark:text-white">{p.nama}</p>
-                      <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
-                        NIP {p.nip}
-                      </p>
-                    </td>
-                    <td className="font-mono-tabular whitespace-nowrap py-3 pr-3 text-slate-700 dark:text-slate-300">
-                      {p.tanggalLahir ? formatTanggalIndo(p.tanggalLahir) : '-'}
-                    </td>
-                    <td className="py-3 pr-3 text-slate-700 dark:text-slate-200">{p.pangkatGol || '-'}</td>
-                    <td className="py-3 pr-3 text-slate-700 dark:text-slate-200">{p.unitKerja || '-'}</td>
-                    <td className="py-3 pr-3 text-slate-700 dark:text-slate-200">{p.pendidikanTerakhir || '-'}</td>
-                    <td className="py-3 pr-3 whitespace-nowrap">
-                      <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:bg-[#091830] dark:text-slate-300">
-                        {p.eselon || 'Non-Eselon'}
-                      </span>
-                    </td>
-                    <td className="py-3 pr-3 text-slate-800 dark:text-slate-100">{p.jabatan || '-'}</td>
-                    {canManageSdm && (
-                      <td className="py-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(p)}
-                            className="inline-flex items-center gap-1 text-pintu-ink hover:underline dark:text-pintu-accent-dark"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                            Ubah
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeletePegawai(p)}
-                            className="inline-flex items-center gap-1 text-rose-600 hover:underline dark:text-rose-400"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            Hapus
-                          </button>
+                pagedPegawai.map((p) => {
+                  const linkInfo = computePegawaiUserLinkStatus(p, userByNip, snapshot.unitKerja);
+                  return (
+                    <tr key={p.pegawaiId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-3 pr-3">
+                        <p className="font-semibold text-slate-900 dark:text-white">{p.nama}</p>
+                        <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                          NIP {p.nip}
+                        </p>
+                      </td>
+                      <td className="font-mono-tabular whitespace-nowrap py-3 pr-3 text-slate-700 dark:text-slate-300">
+                        {p.tanggalLahir ? formatTanggalIndo(p.tanggalLahir) : '-'}
+                      </td>
+                      <td className="py-3 pr-3 text-slate-700 dark:text-slate-200">{p.pangkatGol || '-'}</td>
+                      <td className="py-3 pr-3 text-slate-700 dark:text-slate-200">{p.unitKerja || '-'}</td>
+                      <td className="py-3 pr-3 text-slate-700 dark:text-slate-200">{p.pendidikanTerakhir || '-'}</td>
+                      <td className="py-3 pr-3 whitespace-nowrap">
+                        <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:bg-[#091830] dark:text-slate-300">
+                          {p.eselon || 'Non-Eselon'}
+                        </span>
+                      </td>
+                      <td className="py-3 pr-3 text-slate-800 dark:text-slate-100">{p.jabatan || '-'}</td>
+                      <td className="py-3 pr-3 whitespace-nowrap">
+                        <div className="flex flex-col items-start gap-0.5">
+                          <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold ${linkInfo.badgeClass}`}>
+                            {linkInfo.label}
+                          </span>
+                          {linkInfo.matchedUser && (
+                            <span className="font-mono-tabular text-[10px] text-slate-500 dark:text-slate-400">
+                              @{linkInfo.matchedUser.username}
+                            </span>
+                          )}
                         </div>
                       </td>
-                    )}
-                  </tr>
-                ))
+                      {canManageSdm && (
+                        <td className="py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            {isAdmin && linkInfo.status === 'no-account' && (
+                              <button
+                                type="button"
+                                onClick={() => openCreateAccountModal(p)}
+                                className="inline-flex items-center gap-1 text-emerald-700 hover:underline dark:text-emerald-400"
+                              >
+                                <UserPlus className="h-3.5 w-3.5" />
+                                Buat Akun
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(p)}
+                              className="inline-flex items-center gap-1 text-pintu-ink hover:underline dark:text-pintu-accent-dark"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              Ubah
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePegawai(p)}
+                              className="inline-flex items-center gap-1 text-rose-600 hover:underline dark:text-rose-400"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Hapus
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1133,6 +1353,142 @@ export const PegawaiManagerSection: React.FC = () => {
             </button>
           </div>
         </form>
+      </ModalShell>
+
+      <PegawaiSyncPreviewModal
+        open={syncModalOpen}
+        onClose={() => setSyncModalOpen(false)}
+        items={syncPreviewItems}
+        nonAsnCount={nonAsnUserCount}
+        submitting={syncingUsers}
+        onConfirm={handleConfirmSyncUsers}
+      />
+
+      {/* Modal Buat Akun User dari Data Pegawai (Khusus Admin) */}
+      <ModalShell
+        open={Boolean(createAccountPegawai)}
+        onClose={() => {
+          if (!accSubmitting) setCreateAccountPegawai(null);
+        }}
+        title="Buat Akun PINTU dari Data Pegawai"
+        subtitle={
+          createAccountPegawai
+            ? `${createAccountPegawai.nama} · NIP ${createAccountPegawai.nip}`
+            : undefined
+        }
+        maxWidthClass="max-w-xl"
+      >
+        {createAccountPegawai && (
+          <form onSubmit={handleSubmitCreateAccount} className="space-y-4 text-xs">
+            <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3 text-[11px] text-slate-600 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-300">
+              <p className="font-semibold text-slate-900 dark:text-white">{createAccountPegawai.nama}</p>
+              <p className="mt-0.5">
+                {createAccountPegawai.jabatan || '-'} · {createAccountPegawai.unitKerja || '-'}
+              </p>
+              <p className="font-mono-tabular mt-0.5 text-slate-500 dark:text-slate-400">
+                Jenis: ASN · NIP {createAccountPegawai.nip}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block font-medium text-slate-700 dark:text-slate-300">
+                  Username <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={accUsername}
+                  onChange={(e) => setAccUsername(e.target.value)}
+                  placeholder="contoh: budi.santoso"
+                  className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium text-slate-700 dark:text-slate-300">
+                  Email Dinas <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={accEmail}
+                  onChange={(e) => setAccEmail(e.target.value)}
+                  placeholder="nama@kemenkeu.go.id"
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium text-slate-700 dark:text-slate-300">
+                  Kata Sandi Awal (min. 6) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={accPassword}
+                  onChange={(e) => setAccPassword(e.target.value)}
+                  placeholder="Minimal 6 karakter"
+                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium text-slate-700 dark:text-slate-300">
+                  Nomor WhatsApp (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={accNoWa}
+                  onChange={(e) => setAccNoWa(e.target.value)}
+                  placeholder="62812xxxxxxxx"
+                  className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block font-medium text-slate-700 dark:text-slate-300">
+                Peran Pengguna (RBAC) <span className="text-rose-500">*</span>
+              </label>
+              <div className="flex flex-wrap gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-3 dark:border-[#1E3557] dark:bg-[#091830]">
+                {ALL_ROLES.filter((r) => r !== 'Sekelik').map((role) => {
+                  const selected = accRoles.includes(role);
+                  return (
+                    <button
+                      key={role}
+                      type="button"
+                      onClick={() => handleToggleAccRole(role)}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                        selected
+                          ? 'bg-pintu-primary text-pintu-on-primary dark:bg-pintu-accent dark:text-pintu-on-accent'
+                          : 'border border-[#E5EAF1] bg-white text-slate-600 hover:bg-slate-100 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-300'
+                      }`}
+                    >
+                      {role}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
+              <button
+                type="button"
+                disabled={accSubmitting}
+                onClick={() => setCreateAccountPegawai(null)}
+                className="rounded-lg border border-[#E5EAF1] px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={accSubmitting}
+                className="rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50"
+              >
+                {accSubmitting ? 'Membuat Akun...' : 'Buat Akun'}
+              </button>
+            </div>
+          </form>
+        )}
       </ModalShell>
     </div>
   );

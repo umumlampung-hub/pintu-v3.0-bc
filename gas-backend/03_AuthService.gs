@@ -466,6 +466,14 @@ function resolveAvatarUrl_(rawUrl) {
   return '';
 }
 
+function normalizeJenisKepegawaianGas_(rawJenis, rawNip) {
+  var j = String(rawJenis || '').trim();
+  if (j === 'Non-ASN / Honorer') return 'Non-ASN / Honorer';
+  if (j === 'ASN') return 'ASN';
+  var digits = String(rawNip || '').trim().replace(/^'+/, '').replace(/[\s.\-/]/g, '');
+  return /^\d{15,24}$/.test(digits) ? 'ASN' : 'Non-ASN / Honorer';
+}
+
 function sanitizeUser_(u) {
   return {
     userId: u.userId,
@@ -475,6 +483,7 @@ function sanitizeUser_(u) {
     nip: u.nip,
     jabatan: u.jabatan,
     unitId: u.unitId,
+    jenisKepegawaian: normalizeJenisKepegawaianGas_(u.jenisKepegawaian, u.nip),
     roles: normalizeRolesList_(u.rolesJson, ['Pegawai']),
     statusAkun: u.statusAkun,
     avatarUrl: u.avatarUrl || '',

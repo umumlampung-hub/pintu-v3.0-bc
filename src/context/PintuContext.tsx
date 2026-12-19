@@ -199,8 +199,17 @@ function normalizeUserAccount(raw: unknown): UserAccount | null {
     approvalEmailSkippedReason: _approvalEmailSkippedReason,
     ...cleanCandidate
   } = candidate as Partial<UserAccount> & Record<string, unknown>;
+  const rawJenis = cleanCandidate.jenisKepegawaian;
+  const nipDigits = String(cleanCandidate.nip || '').trim().replace(/^'+/, '').replace(/[\s.\-/]/g, '');
+  const jenisKepegawaian: UserAccount['jenisKepegawaian'] =
+    rawJenis === 'Non-ASN / Honorer' || rawJenis === 'ASN'
+      ? rawJenis
+      : /^\d{15,24}$/.test(nipDigits)
+        ? 'ASN'
+        : 'Non-ASN / Honorer';
   return {
     ...(cleanCandidate as UserAccount),
+    jenisKepegawaian,
     roles,
     availableRoles,
   };
@@ -593,13 +602,18 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
     hunianRumdin: arr(data.hunianRumdin),
     helpdeskSarpras: arr<HelpdeskSarprasTicket>(data.helpdeskSarpras),
     pengumuman: sanitizePengumumanList(data.pengumuman),
-    users: arr<UserAccount>(data.users).map((u) => ({
-      ...u,
-      roles: normalizeUserRoles(u?.roles, ['Pegawai']),
-      ...(Array.isArray(u?.availableRoles)
-        ? { availableRoles: normalizeUserRoles(u.availableRoles, ['Pegawai']) }
-        : {}),
-    })),
+    users: arr<UserAccount>(data.users).map((u) => {
+      const normalized = normalizeUserAccount(u);
+      const roles = normalizeUserRoles(u?.roles, ['Pegawai']);
+      return {
+        ...u,
+        jenisKepegawaian: normalized?.jenisKepegawaian || 'Non-ASN / Honorer',
+        roles,
+        ...(Array.isArray(u?.availableRoles)
+          ? { availableRoles: normalizeUserRoles(u.availableRoles, ['Pegawai']) }
+          : {}),
+      };
+    }),
     auditLogs: arr(data.auditLogs),
     authLogs: arr(data.authLogs),
     notifications: rawNotifs,
@@ -994,6 +1008,9 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   ...(payload.username !== undefined ? { username: String(payload.username) } : {}),
                   ...(payload.email !== undefined ? { email: String(payload.email) } : {}),
                   ...(payload.nip !== undefined ? { nip: String(payload.nip) } : {}),
+                  ...(payload.jenisKepegawaian === 'ASN' || payload.jenisKepegawaian === 'Non-ASN / Honorer'
+                    ? { jenisKepegawaian: payload.jenisKepegawaian }
+                    : {}),
                   ...(payload.jabatan !== undefined ? { jabatan: String(payload.jabatan) } : {}),
                   ...(payload.unitId !== undefined ? { unitId: String(payload.unitId) } : {}),
                   ...(payload.noWa !== undefined ? { noWa: String(payload.noWa) } : {}),
@@ -1013,6 +1030,21 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             };
           }
           return prev;
+        }
+        case 'syncUsersFromPegawai': {
+          const resObj = result && typeof result === 'object' ? (result as { updatedUsers?: unknown[] }) : null;
+          const updatedList = Array.isArray(resObj?.updatedUsers) ? resObj!.updatedUsers : [];
+          if (updatedList.length === 0) return prev;
+          const byId = new Map<string, UserAccount>();
+          for (const rawU of updatedList) {
+            const normU = normalizeUserAccount(rawU);
+            if (normU) byId.set(normU.userId, normU);
+          }
+          return {
+            ...prev,
+            users: prev.users.map((u) => (byId.has(u.userId) ? { ...u, ...byId.get(u.userId)! } : u)),
+            lastSyncedAt: nowIso,
+          };
         }
         case 'saveRencanaBelanja':
         case 'updateRencanaBelanja': {

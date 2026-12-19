@@ -53,7 +53,7 @@ var SHEET_SCHEMAS = {
   DB_CORE: {
     Config: ['key', 'value'],
     UnitKerja: ['unitId', 'kodeUnit', 'namaUnit', 'tingkatPimpinan', 'namaPimpinan', 'nipPimpinan', 'jabatanPimpinan'],
-    Users: ['userId', 'username', 'email', 'nama', 'nip', 'jabatan', 'unitId', 'rolesJson', 'passwordHash', 'salt', 'statusAkun', 'avatarUrl', 'noWa', 'resetCode', 'resetExpiry', 'createdAt', 'lastLoginAt'],
+    Users: ['userId', 'username', 'email', 'nama', 'nip', 'jabatan', 'unitId', 'jenisKepegawaian', 'rolesJson', 'passwordHash', 'salt', 'statusAkun', 'avatarUrl', 'noWa', 'resetCode', 'resetExpiry', 'createdAt', 'lastLoginAt'],
     KategoriKegiatan: ['kategoriId', 'namaKategori', 'kodeWarna', 'deskripsi'],
     Ruangan: ['ruanganId', 'namaRuangan', 'kapasitas', 'lokasi', 'isVirtualDefault'],
     Kendaraan: ['kendaraanId', 'kode', 'nopol', 'merkJenis', 'kapasitas', 'status', 'konsumsiBbmKmPerLiter'],

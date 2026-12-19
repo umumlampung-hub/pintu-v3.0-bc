@@ -22,6 +22,7 @@ import {
   Pencil,
   PlugZap,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Shield,
@@ -31,11 +32,13 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
+import { PegawaiSyncPreviewModal } from '../components/PegawaiSyncPreviewModal';
 import { usePintu } from '../context/PintuContext';
 import { fetchGasScriptBundle, testGasEndpoint } from '../services/pintuApi';
 import type {
   ATKMasterItem,
   Driver,
+  JenisKepegawaian,
   KategoriKegiatan,
   Kendaraan,
   PengaturanSubmenuId,
@@ -58,6 +61,15 @@ import {
   type LastBackupRecord,
 } from '../utils/backup';
 import { downloadCsv, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
+import {
+  buildPegawaiByNipMap,
+  computePegawaiToUserSyncPreview,
+  computeUserPegawaiLinkStatus,
+  inferJenisKepegawaian,
+  isNonAsnUser,
+  resolveUnitIdForPegawai,
+  suggestUsernameFromNama,
+} from '../utils/pegawaiUserLink';
 import {
   PORTAL_APP_COLOR_OPTIONS,
   PORTAL_APP_ICON_OPTIONS,
@@ -227,12 +239,16 @@ export const PengaturanView: React.FC = () => {
   const [userUsername, setUserUsername] = useState('');
   const [userEmail, setUserEmail] = useState('');
   const [userNip, setUserNip] = useState('');
+  const [userJenisKepegawaian, setUserJenisKepegawaian] = useState<JenisKepegawaian>('ASN');
   const [userJabatan, setUserJabatan] = useState('');
   const [userUnitId, setUserUnitId] = useState('UNIT-UMUM');
   const [userNoWa, setUserNoWa] = useState('');
   const [userStatus, setUserStatus] = useState<UserAccount['statusAkun']>('Aktif');
   const [userRoles, setUserRoles] = useState<UserRole[]>(['Pegawai']);
   const [userPassword, setUserPassword] = useState('');
+  const [userLinkFilter, setUserLinkFilter] = useState<'Semua' | 'linked' | 'non-asn' | 'unlinked'>('Semua');
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [syncingUsers, setSyncingUsers] = useState(false);
 
   // Modal Rekam / Ubah / Hapus Struktur Unit Kerja & Pimpinan Aktif
   const [unitModalOpen, setUnitModalOpen] = useState(false);
@@ -464,6 +480,7 @@ export const PengaturanView: React.FC = () => {
     setUserUsername('');
     setUserEmail('');
     setUserNip('');
+    setUserJenisKepegawaian('ASN');
     setUserJabatan('Pelaksana');
     setUserUnitId(snapshot.unitKerja[0]?.unitId || 'UNIT-UMUM');
     setUserNoWa('');
@@ -483,6 +500,7 @@ export const PengaturanView: React.FC = () => {
     setUserUsername(user.username);
     setUserEmail(user.email);
     setUserNip(user.nip || '');
+    setUserJenisKepegawaian(inferJenisKepegawaian(user));
     setUserJabatan(user.jabatan || '');
     setUserUnitId(user.unitId || snapshot.unitKerja[0]?.unitId || 'UNIT-UMUM');
     setUserNoWa(user.noWa || '');
@@ -490,6 +508,47 @@ export const PengaturanView: React.FC = () => {
     setUserRoles(user.roles.length > 0 ? user.roles : ['Pegawai']);
     setUserPassword('');
     setUserModalOpen(true);
+  };
+
+  const handlePickPegawaiForUser = (pegawaiId: string) => {
+    if (!pegawaiId) return;
+    const found = (snapshot.dataPegawai || []).find((p) => p.pegawaiId === pegawaiId);
+    if (!found) return;
+    setUserJenisKepegawaian('ASN');
+    setUserNip(found.nip || '');
+    setUserNama(found.nama || '');
+    setUserJabatan(found.jabatan || '');
+    const resolvedUnitId = resolveUnitIdForPegawai(found, snapshot.unitKerja);
+    if (resolvedUnitId) setUserUnitId(resolvedUnitId);
+    if (!editingUser && !userUsername.trim()) {
+      const suggested = suggestUsernameFromNama(found.nama);
+      if (suggested) setUserUsername(suggested);
+    }
+  };
+
+  const handleConfirmSyncUsers = async () => {
+    if (!isAdmin) return;
+    setSyncingUsers(true);
+    try {
+      const res = (await performAction('syncUsersFromPegawai', {})) as {
+        syncedCount?: number;
+        skippedNonAsnCount?: number;
+        skippedUnmatchedCount?: number;
+      } | null;
+      const synced = res?.syncedCount ?? 0;
+      const skippedNonAsn = res?.skippedNonAsnCount ?? 0;
+      notify(
+        'success',
+        synced > 0
+          ? `Berhasil menyinkronkan ${synced} akun ASN dari Data Pegawai${skippedNonAsn > 0 ? ` (${skippedNonAsn} Non-ASN dilewati)` : ''}.`
+          : 'Tidak ada akun ASN yang perlu disinkronkan.',
+      );
+      setSyncModalOpen(false);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menyinkronkan data user dari Data Pegawai.');
+    } finally {
+      setSyncingUsers(false);
+    }
   };
 
   const handleToggleFormRole = (role: UserRole) => {
@@ -532,6 +591,7 @@ export const PengaturanView: React.FC = () => {
           username: userUsername.trim().toLowerCase(),
           email: userEmail.trim().toLowerCase(),
           nip: userNip.trim() || '-',
+          jenisKepegawaian: userJenisKepegawaian,
           jabatan: userJabatan.trim() || 'Pegawai',
           unitId: userUnitId,
           noWa: userNoWa.trim(),
@@ -571,6 +631,7 @@ export const PengaturanView: React.FC = () => {
           username: userUsername.trim().toLowerCase(),
           email: userEmail.trim().toLowerCase(),
           nip: userNip.trim() || '-',
+          jenisKepegawaian: userJenisKepegawaian,
           jabatan: userJabatan.trim() || 'Pegawai',
           unitId: userUnitId,
           noWa: userNoWa.trim() || undefined,
@@ -1347,21 +1408,63 @@ export const PengaturanView: React.FC = () => {
     return { total: snapshot.users.length, active, pending, inactive };
   }, [snapshot.users]);
 
+  const pegawaiByNip = useMemo(
+    () => buildPegawaiByNipMap(snapshot.dataPegawai || []),
+    [snapshot.dataPegawai],
+  );
+
+  const pegawaiPickerList = useMemo(
+    () => [...(snapshot.dataPegawai || [])].sort((a, b) => a.nama.localeCompare(b.nama, 'id')),
+    [snapshot.dataPegawai],
+  );
+
+  const syncPreviewItems = useMemo(
+    () => computePegawaiToUserSyncPreview(snapshot.dataPegawai || [], snapshot.users, snapshot.unitKerja),
+    [snapshot.dataPegawai, snapshot.users, snapshot.unitKerja],
+  );
+
+  const nonAsnUserCount = useMemo(
+    () => snapshot.users.filter((u) => isNonAsnUser(u)).length,
+    [snapshot.users],
+  );
+
+  const userLinkCounts = useMemo(() => {
+    let linked = 0;
+    let nonAsn = 0;
+    let unlinked = 0;
+    for (const u of snapshot.users) {
+      const info = computeUserPegawaiLinkStatus(u, pegawaiByNip);
+      if (info.status === 'linked') linked += 1;
+      else if (info.status === 'non-asn') nonAsn += 1;
+      else unlinked += 1;
+    }
+    return { linked, nonAsn, unlinked };
+  }, [snapshot.users, pegawaiByNip]);
+
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
     return snapshot.users.filter((u) => {
       if (userStatusFilter !== 'Semua' && u.statusAkun !== userStatusFilter) return false;
+      if (userLinkFilter !== 'Semua') {
+        const info = computeUserPegawaiLinkStatus(u, pegawaiByNip);
+        if (userLinkFilter === 'linked' && info.status !== 'linked') return false;
+        if (userLinkFilter === 'non-asn' && info.status !== 'non-asn') return false;
+        if (userLinkFilter === 'unlinked' && info.status !== 'unlinked-asn' && info.status !== 'missing-nip') {
+          return false;
+        }
+      }
       if (!q) return true;
       const unitCode = snapshot.unitKerja.find((uk) => uk.unitId === u.unitId)?.kodeUnit || u.unitId;
       return (
         u.nama.toLowerCase().includes(q) ||
         u.username.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
+        (u.nip || '').toLowerCase().includes(q) ||
         u.jabatan.toLowerCase().includes(q) ||
         unitCode.toLowerCase().includes(q)
       );
     });
-  }, [snapshot.users, snapshot.unitKerja, userSearch, userStatusFilter]);
+  }, [snapshot.users, snapshot.unitKerja, userSearch, userStatusFilter, userLinkFilter, pegawaiByNip]);
 
   const auditModules = useMemo(() => {
     return Array.from(new Set(snapshot.auditLogs.map((l) => l.module).filter(Boolean))).sort();
@@ -1968,19 +2071,31 @@ export const PengaturanView: React.FC = () => {
                 </p>
               </div>
               {isAdmin && (
-                <button
-                  type="button"
-                  onClick={openCreateUserModal}
-                  className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-pintu-primary px-3.5 py-2 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary dark:bg-pintu-accent dark:text-pintu-on-accent dark:hover:opacity-90"
-                >
-                  <UserPlus className="h-3.5 w-3.5" />
-                  Rekam User
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {syncPreviewItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSyncModalOpen(true)}
+                      className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 dark:border-amber-700/70 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Sinkronkan dari Data Pegawai ({syncPreviewItems.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={openCreateUserModal}
+                    className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-pintu-primary px-3.5 py-2 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary dark:bg-pintu-accent dark:text-pintu-on-accent dark:hover:opacity-90"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    Rekam User
+                  </button>
+                </div>
               )}
             </div>
 
             {/* Search & Status Filter Strip */}
-            <div className="mb-4 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="mb-3 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
               <div className="relative flex-1 lg:max-w-sm">
                 <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
@@ -1990,7 +2105,7 @@ export const PengaturanView: React.FC = () => {
                     setUserSearch(e.target.value);
                     setUserPage(1);
                   }}
-                  placeholder="Cari nama, username, email, atau unit..."
+                  placeholder="Cari nama, NIP, username, email, atau unit..."
                   className="h-10 w-full rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] pr-3 pl-9 text-xs text-slate-900 outline-none focus:border-pintu-primary focus:bg-white dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:focus:border-pintu-accent"
                 />
               </div>
@@ -2022,6 +2137,34 @@ export const PengaturanView: React.FC = () => {
               </div>
             </div>
 
+            {/* Filter Koneksi Data Pegawai & Kepegawaian */}
+            <div className="mb-4 flex gap-1.5 overflow-x-auto pb-1">
+              {(
+                [
+                  { id: 'Semua', label: `Semua Koneksi (${snapshot.users.length})` },
+                  { id: 'linked', label: `Terhubung Pegawai (${userLinkCounts.linked})` },
+                  { id: 'non-asn', label: `Non-ASN / Honorer (${userLinkCounts.nonAsn})` },
+                  { id: 'unlinked', label: `Belum Terhubung (${userLinkCounts.unlinked})` },
+                ] as const
+              ).map((lf) => (
+                <button
+                  key={lf.id}
+                  type="button"
+                  onClick={() => {
+                    setUserLinkFilter(lf.id);
+                    setUserPage(1);
+                  }}
+                  className={`min-h-[30px] shrink-0 rounded-lg px-2.5 text-[11px] font-medium whitespace-nowrap transition ${
+                    userLinkFilter === lf.id
+                      ? 'bg-[#E9EFF8] text-pintu-ink ring-1 ring-pintu-primary/30 dark:bg-[#152A4A] dark:text-pintu-accent-dark dark:ring-pintu-accent/40'
+                      : 'border border-[#E5EAF1] bg-white text-slate-500 hover:text-slate-800 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-400 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {lf.label}
+                </button>
+              ))}
+            </div>
+
             {/* Mobile User Cards */}
             <div className="space-y-3 md:hidden">
               {pagedUsers.rows.length === 0 ? (
@@ -2033,6 +2176,7 @@ export const PengaturanView: React.FC = () => {
                   const unitName = snapshot.unitKerja.find((uk) => uk.unitId === u.unitId)?.kodeUnit || u.unitId;
                   const isSelf = currentUser?.userId === u.userId;
                   const isRoleExpanded = expandedRoleUserId === u.userId;
+                  const linkInfo = computeUserPegawaiLinkStatus(u, pegawaiByNip);
                   const initials = (u.nama || 'US')
                     .split(' ')
                     .filter(Boolean)
@@ -2061,9 +2205,17 @@ export const PengaturanView: React.FC = () => {
                         <StatusLabel status={u.statusAkun} />
                       </div>
 
-                      <div className="space-y-0.5 rounded-xl bg-white px-3 py-2 text-[11px] text-slate-600 dark:bg-[#0C1E3A] dark:text-slate-300">
+                      <div className="space-y-1.5 rounded-xl bg-white px-3 py-2 text-[11px] text-slate-600 dark:bg-[#0C1E3A] dark:text-slate-300">
                         <p className="font-medium text-slate-800 dark:text-slate-100">{u.jabatan}</p>
-                        <p className="font-mono-tabular truncate text-slate-500 dark:text-slate-400">{u.email}</p>
+                        <p className="font-mono-tabular truncate text-slate-500 dark:text-slate-400">
+                          {u.nip && u.nip !== '-' ? `NIP ${u.nip} · ` : ''}
+                          {u.email}
+                        </p>
+                        <div>
+                          <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold ${linkInfo.badgeClass}`}>
+                            {linkInfo.label}
+                          </span>
+                        </div>
                       </div>
 
                       {/* Active Roles & Collapsible Role Editor */}
@@ -2199,6 +2351,7 @@ export const PengaturanView: React.FC = () => {
                     pagedUsers.rows.map((u) => {
                       const unitName = snapshot.unitKerja.find((uk) => uk.unitId === u.unitId)?.kodeUnit || u.unitId;
                       const isSelf = currentUser?.userId === u.userId;
+                      const linkInfo = computeUserPegawaiLinkStatus(u, pegawaiByNip);
                       return (
                         <tr key={u.userId}>
                           <td className="py-3 pr-3 align-top">
@@ -2208,7 +2361,13 @@ export const PengaturanView: React.FC = () => {
                             </p>
                             <p className="text-[11px] text-slate-500 dark:text-slate-400">
                               {u.jabatan} · {unitName}
+                              {u.nip && u.nip !== '-' ? ` · NIP ${u.nip}` : ''}
                             </p>
+                            <div className="mt-1">
+                              <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold ${linkInfo.badgeClass}`}>
+                                {linkInfo.label}
+                              </span>
+                            </div>
                           </td>
                           <td className="py-3 pr-3 align-top">
                             <StatusLabel status={u.statusAkun} />
@@ -5004,6 +5163,63 @@ export const PengaturanView: React.FC = () => {
         maxWidthClass="max-w-2xl"
       >
         <form onSubmit={handleSubmitUserForm} className="space-y-4 text-xs">
+          {/* Jenis Kepegawaian & Pemilih Data Pegawai */}
+          <div className="space-y-2.5 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3 dark:border-[#1E3557] dark:bg-[#091830]">
+            <div>
+              <label className="mb-1.5 block font-medium text-slate-700 dark:text-slate-300">
+                Jenis Kepegawaian
+              </label>
+              <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[#E5EAF1] bg-white p-1 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+                {(['ASN', 'Non-ASN / Honorer'] as const).map((jenis) => {
+                  const active = userJenisKepegawaian === jenis;
+                  return (
+                    <button
+                      key={jenis}
+                      type="button"
+                      onClick={() => setUserJenisKepegawaian(jenis)}
+                      className={`min-h-[34px] rounded-md px-3 text-[11px] font-semibold transition ${
+                        active
+                          ? 'bg-pintu-primary text-pintu-on-primary dark:bg-pintu-accent dark:text-pintu-on-accent'
+                          : 'text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/50'
+                      }`}
+                    >
+                      {jenis}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {userJenisKepegawaian === 'ASN' ? (
+              pegawaiPickerList.length > 0 && (
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700 dark:text-slate-300">
+                    Ambil dari Data Pegawai (Opsional)
+                  </label>
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      handlePickPegawaiForUser(e.target.value);
+                      e.target.value = '';
+                    }}
+                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                  >
+                    <option value="">— Pilih pegawai untuk isi otomatis NIP, Nama, Jabatan &amp; Unit —</option>
+                    {pegawaiPickerList.map((p) => (
+                      <option key={p.pegawaiId} value={p.pegawaiId}>
+                        {p.nama} — NIP {p.nip} ({p.unitKerja || '-'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )
+            ) : (
+              <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                Akun Non-ASN / Honorer dikecualikan dari pencocokan NIP wajib dan tidak akan ditimpa saat sinkronisasi Data Pegawai.
+              </p>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block font-medium text-slate-700 dark:text-slate-300">
@@ -5173,6 +5389,15 @@ export const PengaturanView: React.FC = () => {
           </div>
         </form>
       </ModalShell>
+
+      <PegawaiSyncPreviewModal
+        open={syncModalOpen}
+        onClose={() => setSyncModalOpen(false)}
+        items={syncPreviewItems}
+        nonAsnCount={nonAsnUserCount}
+        submitting={syncingUsers}
+        onConfirm={handleConfirmSyncUsers}
+      />
 
       {/* Modal Konfirmasi Hapus User (Khusus Admin) */}
       <ModalShell

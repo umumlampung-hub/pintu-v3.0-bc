@@ -17,6 +17,7 @@ import type {
   HelpdeskSarprasTicket,
   HelpdeskStatus,
   HunianRumdin,
+  JenisKepegawaian,
   KinerjaDokumenBagian,
   KinerjaLinkKategori,
   KinerjaSharepointLink,
@@ -309,6 +310,10 @@ export class PintuEngine {
               u.roles = normalizeUserRolesList(u.roles, ['Pegawai']);
               if (Array.isArray(u.availableRoles)) {
                 u.availableRoles = normalizeUserRolesList(u.availableRoles, u.roles);
+              }
+              if (u.jenisKepegawaian !== 'ASN' && u.jenisKepegawaian !== 'Non-ASN / Honorer') {
+                const digits = String(u.nip || '').trim().replace(/^'+/, '').replace(/[\s.\-/]/g, '');
+                u.jenisKepegawaian = /^\d{15,24}$/.test(digits) ? 'ASN' : 'Non-ASN / Honorer';
               }
             }
           }
@@ -4592,6 +4597,16 @@ export class PintuEngine {
           const username = String(payload.username || email.split('@')[0] || '').trim().toLowerCase();
           const password = String(payload.password || '');
           const nip = String(payload.nip || '-').trim() || '-';
+          const rawJenis = String(payload.jenisKepegawaian || '').trim();
+          const nipDigits = nip.replace(/^'+/, '').replace(/[\s.\-/]/g, '');
+          const jenisKepegawaian: JenisKepegawaian =
+            rawJenis === 'Non-ASN / Honorer'
+              ? 'Non-ASN / Honorer'
+              : rawJenis === 'ASN'
+                ? 'ASN'
+                : /^\d{15,24}$/.test(nipDigits)
+                  ? 'ASN'
+                  : 'Non-ASN / Honorer';
           const jabatan = String(payload.jabatan || 'Pegawai').trim() || 'Pegawai';
           const unitId = String(payload.unitId || 'UNIT-UMUM').trim() || 'UNIT-UMUM';
           const noWa = payload.noWa ? String(payload.noWa).trim() : undefined;
@@ -4629,6 +4644,7 @@ export class PintuEngine {
             nip,
             jabatan,
             unitId,
+            jenisKepegawaian,
             roles,
             statusAkun,
             noWa,
@@ -4688,6 +4704,12 @@ export class PintuEngine {
           target.email = email;
         }
         if (payload.nip !== undefined) target.nip = String(payload.nip).trim() || '-';
+        if (payload.jenisKepegawaian !== undefined) {
+          const jRaw = String(payload.jenisKepegawaian || '').trim();
+          if (jRaw === 'ASN' || jRaw === 'Non-ASN / Honorer') {
+            target.jenisKepegawaian = jRaw;
+          }
+        }
         if (payload.jabatan !== undefined) target.jabatan = String(payload.jabatan).trim() || 'Pegawai';
         if (payload.noWa !== undefined) target.noWa = String(payload.noWa).trim() || undefined;
         if (payload.statusAkun !== undefined) {
@@ -4744,6 +4766,106 @@ export class PintuEngine {
         this.addAudit(admin, 'Users', 'UPDATE', targetId, `Perbarui akun ${target.username}`);
         this.persist();
         return target;
+      }
+
+      case 'syncUsersFromPegawai': {
+        const admin = this.requireRoles(actor, ['Admin']);
+        const normNip = (raw?: string) => {
+          const s = String(raw || '').trim().replace(/^'+/, '');
+          if (!s || s === '-') return '';
+          const digits = s.replace(/[\s.\-/]/g, '');
+          return /^\d{8,24}$/.test(digits) ? digits : '';
+        };
+        const getJenis = (u: UserAccount): JenisKepegawaian => {
+          if (u.jenisKepegawaian === 'Non-ASN / Honorer') return 'Non-ASN / Honorer';
+          if (u.jenisKepegawaian === 'ASN') return 'ASN';
+          return normNip(u.nip).length >= 15 ? 'ASN' : 'Non-ASN / Honorer';
+        };
+        const pegawaiList = Array.isArray(this.state.snapshot.dataPegawai) ? this.state.snapshot.dataPegawai : [];
+        const unitList = Array.isArray(this.state.snapshot.unitKerja) ? this.state.snapshot.unitKerja : [];
+        const pgwByNip = new Map<string, PegawaiRecord>();
+        for (const p of pegawaiList) {
+          const key = normNip(p.nip);
+          if (key && !pgwByNip.has(key)) pgwByNip.set(key, p);
+        }
+        const filterIds = Array.isArray(payload.userIds)
+          ? new Set((payload.userIds as unknown[]).map((id) => String(id || '').trim()).filter(Boolean))
+          : null;
+
+        let syncedCount = 0;
+        let skippedNonAsnCount = 0;
+        let skippedUnmatchedCount = 0;
+        const updatedUsers: UserAccount[] = [];
+
+        for (const user of this.state.snapshot.users) {
+          if (filterIds && !filterIds.has(user.userId)) continue;
+          if (getJenis(user) === 'Non-ASN / Honorer') {
+            skippedNonAsnCount += 1;
+            continue;
+          }
+          const key = normNip(user.nip);
+          const matched = key ? pgwByNip.get(key) : undefined;
+          if (!matched) {
+            skippedUnmatchedCount += 1;
+            continue;
+          }
+          let changed = false;
+          const nextNama = String(matched.nama || '').trim();
+          if (nextNama && nextNama !== user.nama) {
+            user.nama = nextNama;
+            changed = true;
+          }
+          const nextJabatan = String(matched.jabatan || '').trim();
+          if (nextJabatan && nextJabatan !== user.jabatan) {
+            user.jabatan = nextJabatan;
+            changed = true;
+          }
+          let resolvedUnitId: string | null = null;
+          if (matched.unitId && unitList.some((uk) => uk.unitId === matched.unitId)) {
+            resolvedUnitId = matched.unitId;
+          } else {
+            const rawUnitName = String(matched.unitKerja || '').trim().toLowerCase();
+            if (rawUnitName) {
+              const found =
+                unitList.find(
+                  (uk) =>
+                    uk.namaUnit.trim().toLowerCase() === rawUnitName ||
+                    uk.kodeUnit.trim().toLowerCase() === rawUnitName,
+                ) ||
+                unitList.find(
+                  (uk) =>
+                    rawUnitName.includes(uk.namaUnit.trim().toLowerCase()) ||
+                    uk.namaUnit.trim().toLowerCase().includes(rawUnitName),
+                );
+              resolvedUnitId = found ? found.unitId : null;
+            }
+          }
+          if (resolvedUnitId && resolvedUnitId !== user.unitId) {
+            user.unitId = resolvedUnitId;
+            changed = true;
+          }
+          if (changed) {
+            syncedCount += 1;
+            updatedUsers.push(structuredClone(user));
+          }
+        }
+
+        if (syncedCount > 0) {
+          this.addAudit(
+            admin,
+            'Users',
+            'SYNC',
+            'PEGAWAI_SYNC',
+            `Sinkron profil ${syncedCount} akun ASN dari Data Pegawai (${skippedNonAsnCount} Non-ASN dilewati)`,
+          );
+          this.persist();
+        }
+        return {
+          syncedCount,
+          skippedNonAsnCount,
+          skippedUnmatchedCount,
+          updatedUsers,
+        };
       }
 
       case 'saveMasterRecord': {

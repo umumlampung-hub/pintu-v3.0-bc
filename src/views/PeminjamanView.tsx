@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { FormAssetAvailabilityStrip, RealTimeAvailabilityWidget } from '../components/AvailabilityWidget';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
+import { PegawaiSelectField } from '../components/PegawaiSelectField';
 import { usePintu } from '../context/PintuContext';
 import { callPintuApi } from '../services/pintuApi';
 import type {
@@ -114,7 +115,6 @@ export const PeminjamanView: React.FC = () => {
   const [sipManualKodeAset, setSipManualKodeAset] = useState('');
   const [sipSpesifikasiSn, setSipSpesifikasiSn] = useState('');
   const [sipSumberPeminjam, setSipSumberPeminjam] = useState<'pegawai' | 'manual'>('pegawai');
-  const [sipPegawaiSearch, setSipPegawaiSearch] = useState('');
   const [sipPegawaiId, setSipPegawaiId] = useState('');
   const [sipManualNama, setSipManualNama] = useState('');
   const [sipManualNip, setSipManualNip] = useState('');
@@ -197,18 +197,6 @@ export const PeminjamanView: React.FC = () => {
   const sortedPegawai = useMemo(() => {
     return [...(snapshot.dataPegawai || [])].sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
   }, [snapshot.dataPegawai]);
-
-  const filteredSipPegawai = useMemo(() => {
-    const q = sipPegawaiSearch.trim().toLowerCase();
-    if (!q) return sortedPegawai;
-    return sortedPegawai.filter(
-      (p) =>
-        p.nama.toLowerCase().includes(q) ||
-        p.nip.toLowerCase().includes(q) ||
-        (p.jabatan || '').toLowerCase().includes(q) ||
-        (p.unitKerja || '').toLowerCase().includes(q),
-    );
-  }, [sortedPegawai, sipPegawaiSearch]);
 
   const laptopMasterList = useMemo(() => {
     const laptops = snapshot.peralatan.filter((p) => p.kategori === 'Laptop');
@@ -572,7 +560,6 @@ export const PeminjamanView: React.FC = () => {
     setSipManualKodeAset('');
     setSipSpesifikasiSn('');
     setSipSumberPeminjam(sortedPegawai.length > 0 ? 'pegawai' : 'manual');
-    setSipPegawaiSearch('');
     setSipPegawaiId(sortedPegawai[0]?.pegawaiId || '');
     setSipManualNama('');
     setSipManualNip('');
@@ -606,7 +593,6 @@ export const PeminjamanView: React.FC = () => {
     setSipManualKodeAset(matchedMaster ? '' : rec.kodeAset || '');
     setSipSpesifikasiSn(rec.spesifikasiAtauSn || '');
     setSipSumberPeminjam(matchedPegawai ? 'pegawai' : 'manual');
-    setSipPegawaiSearch('');
     setSipPegawaiId(matchedPegawai?.pegawaiId || sortedPegawai[0]?.pegawaiId || '');
     setSipManualNama(matchedPegawai ? '' : rec.namaPeminjam);
     setSipManualNip(matchedPegawai ? '' : rec.nipPeminjam || '');
@@ -2821,49 +2807,19 @@ export const PeminjamanView: React.FC = () => {
             </div>
 
             {sipSumberPeminjam === 'pegawai' ? (
-              sortedPegawai.length === 0 ? (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
-                  Database Pegawai masih kosong. Gunakan mode{' '}
-                  <button
-                    type="button"
-                    onClick={() => setSipSumberPeminjam('manual')}
-                    className="font-semibold underline"
-                  >
-                    Input Manual Pegawai
-                  </button>{' '}
-                  untuk mencatat pemegang laptop.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={sipPegawaiSearch}
-                      onChange={(e) => setSipPegawaiSearch(e.target.value)}
-                      placeholder="Cari nama, NIP, atau jabatan pegawai..."
-                      className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white py-2 pr-3 pl-8 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
-                    />
-                  </div>
-                  <select
-                    required
-                    value={sipPegawaiId}
-                    onChange={(e) => setSipPegawaiId(e.target.value)}
-                    className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
-                  >
-                    {filteredSipPegawai.length === 0 ? (
-                      <option value="">-- Tidak ada pegawai yang cocok --</option>
-                    ) : (
-                      filteredSipPegawai.map((p) => (
-                        <option key={p.pegawaiId} value={p.pegawaiId}>
-                          {p.nama}
-                          {p.jabatan ? ` — ${p.jabatan}` : ''} (NIP {p.nip})
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-              )
+              <PegawaiSelectField
+                pegawaiList={sortedPegawai}
+                value={sipPegawaiId}
+                onChange={(nextId) => setSipPegawaiId(nextId)}
+                label="Pilih Pegawai (Data Pegawai)"
+                required
+                emptyMessage="Data Pegawai di Manajemen Kehadiran masih kosong. Gunakan mode Input Manual Pegawai (Non-ASN / Pihak Luar) atau unggah data pegawai terlebih dahulu."
+                emptyActionLabel="Buka Data Pegawai"
+                onEmptyAction={() => {
+                  setSipModalOpen(false);
+                  setActiveMenu('kehadiran-pegawai');
+                }}
+              />
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>

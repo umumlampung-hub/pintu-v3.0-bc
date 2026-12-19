@@ -12,10 +12,10 @@ import {
   Search,
   Trash2,
   Upload,
-  UserCheck,
   Users,
 } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
+import { PegawaiSelectField } from '../components/PegawaiSelectField';
 import { usePintu } from '../context/PintuContext';
 import { callPintuApi } from '../services/pintuApi';
 import type { HunianRumdin } from '../types/pintu';
@@ -25,7 +25,7 @@ import { canApproveTransactions, hasRole } from '../utils/rbac';
 const MAX_SIP_FILE_BYTES = 3 * 1024 * 1024;
 
 export const RumahDinasView: React.FC = () => {
-  const { snapshot, currentUser, token, performAction, notify } = usePintu();
+  const { snapshot, currentUser, token, performAction, notify, setActiveMenu } = usePintu();
   const today = getTodayWib();
 
   const [page, setPage] = useState(1);
@@ -48,7 +48,6 @@ export const RumahDinasView: React.FC = () => {
   const [histRumdinId, setHistRumdinId] = useState(snapshot.rumahDinas[0]?.rumdinId || '');
   const [histStatus, setHistStatus] = useState<'Aktif' | 'Selesai'>('Aktif');
   const [histSumberPenghuni, setHistSumberPenghuni] = useState<'pegawai' | 'eksternal'>('pegawai');
-  const [histPegawaiSearch, setHistPegawaiSearch] = useState('');
   const [histPegawaiId, setHistPegawaiId] = useState(snapshot.dataPegawai?.[0]?.pegawaiId || '');
   const [histNamaEksternal, setHistNamaEksternal] = useState('');
   const [histNipEksternal, setHistNipEksternal] = useState('');
@@ -83,18 +82,6 @@ export const RumahDinasView: React.FC = () => {
     return [...(snapshot.dataPegawai || [])].sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
   }, [snapshot.dataPegawai]);
 
-  const filteredPegawai = useMemo(() => {
-    const q = histPegawaiSearch.trim().toLowerCase();
-    if (!q) return sortedPegawai;
-    return sortedPegawai.filter(
-      (p) =>
-        p.nama.toLowerCase().includes(q) ||
-        p.nip.toLowerCase().includes(q) ||
-        (p.jabatan || '').toLowerCase().includes(q) ||
-        (p.unitKerja || '').toLowerCase().includes(q),
-    );
-  }, [sortedPegawai, histPegawaiSearch]);
-
   useEffect(() => {
     if (!histRumdinId && snapshot.rumahDinas.length > 0) {
       setHistRumdinId(snapshot.rumahDinas[0].rumdinId);
@@ -102,14 +89,14 @@ export const RumahDinasView: React.FC = () => {
   }, [snapshot.rumahDinas, histRumdinId]);
 
   useEffect(() => {
-    if (filteredPegawai.length === 0) {
+    if (sortedPegawai.length === 0) {
       setHistPegawaiId('');
       return;
     }
-    if (!filteredPegawai.some((p) => p.pegawaiId === histPegawaiId)) {
-      setHistPegawaiId(filteredPegawai[0].pegawaiId);
+    if (!sortedPegawai.some((p) => p.pegawaiId === histPegawaiId)) {
+      setHistPegawaiId(sortedPegawai[0].pegawaiId);
     }
-  }, [filteredPegawai, histPegawaiId]);
+  }, [sortedPegawai, histPegawaiId]);
 
   const activeOccupantByRumdinId = useMemo(() => {
     const map = new Map<string, HunianRumdin>();
@@ -183,7 +170,6 @@ export const RumahDinasView: React.FC = () => {
     setHistRumdinId(presetRumdinId || snapshot.rumahDinas[0]?.rumdinId || '');
     setHistStatus('Aktif');
     setHistSumberPenghuni(sortedPegawai.length > 0 ? 'pegawai' : 'eksternal');
-    setHistPegawaiSearch('');
     setHistPegawaiId(sortedPegawai[0]?.pegawaiId || '');
     setHistNamaEksternal('');
     setHistNipEksternal('');
@@ -997,58 +983,19 @@ export const RumahDinasView: React.FC = () => {
             </div>
 
             {histSumberPenghuni === 'pegawai' ? (
-              <div className="space-y-2">
-                {sortedPegawai.length === 0 ? (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
-                    Database Pegawai masih kosong. Gunakan tombol{' '}
-                    <button
-                      type="button"
-                      onClick={() => setHistSumberPenghuni('eksternal')}
-                      className="font-semibold underline"
-                    >
-                      Pihak Eksternal (Manual)
-                    </button>{' '}
-                    atau unggah data pegawai terlebih dahulu di menu Ketidakhadiran &amp; Plh.
-                  </div>
-                ) : (
-                  <>
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                      <input
-                        type="text"
-                        value={histPegawaiSearch}
-                        onChange={(e) => setHistPegawaiSearch(e.target.value)}
-                        placeholder="Cari nama, NIP, atau jabatan pegawai..."
-                        className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white py-2 pr-3 pl-8 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
-                        <UserCheck className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
-                        Pilih Nama Penghuni (Database Pegawai) *
-                      </label>
-                      <select
-                        required
-                        value={histPegawaiId}
-                        onChange={(e) => setHistPegawaiId(e.target.value)}
-                        disabled={filteredPegawai.length === 0}
-                        className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 disabled:opacity-60 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
-                      >
-                        {filteredPegawai.length === 0 ? (
-                          <option value="">-- Tidak ada pegawai cocok dengan pencarian --</option>
-                        ) : (
-                          filteredPegawai.map((p) => (
-                            <option key={p.pegawaiId} value={p.pegawaiId}>
-                              {p.nama}
-                              {p.jabatan ? ` — ${p.jabatan}` : ''} (NIP {p.nip})
-                            </option>
-                          ))
-                        )}
-                      </select>
-                    </div>
-                  </>
-                )}
-              </div>
+              <PegawaiSelectField
+                pegawaiList={sortedPegawai}
+                value={histPegawaiId}
+                onChange={(nextId) => setHistPegawaiId(nextId)}
+                label="Pilih Nama Penghuni (Data Pegawai)"
+                required
+                emptyMessage="Data Pegawai di Manajemen Kehadiran masih kosong. Gunakan mode Pihak Eksternal (Manual) atau unggah data pegawai terlebih dahulu."
+                emptyActionLabel="Buka Data Pegawai"
+                onEmptyAction={() => {
+                  setHistoryFormOpen(false);
+                  setActiveMenu('kehadiran-pegawai');
+                }}
+              />
             ) : (
               <div className="space-y-3">
                 <div>

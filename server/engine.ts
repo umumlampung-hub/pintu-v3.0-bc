@@ -3343,17 +3343,78 @@ export class PintuEngine {
           throw new Error('Jam selesai lembur harus lebih besar dari jam mulai.');
         }
         const durasiJam = Number((diffMin / 60).toFixed(2));
-        const targetPegawai =
-          (user.roles.includes('Admin') || user.roles.includes('Pelaksana SDM dan Kinerja')) && payload.pegawaiId
-            ? this.state.snapshot.users.find((u) => u.userId === String(payload.pegawaiId)) || user
-            : user;
+        const normNipLembur = (raw?: string) => {
+          const s = String(raw || '').trim().replace(/^'+/, '');
+          if (!s || s === '-') return '';
+          const digits = s.replace(/[\s.\-/]/g, '');
+          return /^\d{8,24}$/.test(digits) ? digits : '';
+        };
+        const pegawaiList = Array.isArray(this.state.snapshot.dataPegawai) ? this.state.snapshot.dataPegawai : [];
+        const unitList = Array.isArray(this.state.snapshot.unitKerja) ? this.state.snapshot.unitKerja : [];
+        const resolveLemburUnitId = (pgw: PegawaiRecord, fallbackUnitId: string): string => {
+          if (pgw.unitId && unitList.some((uk) => uk.unitId === pgw.unitId)) return pgw.unitId;
+          const rawName = String(pgw.unitKerja || '').trim().toLowerCase();
+          if (rawName) {
+            const matchedUnit =
+              unitList.find((uk) => uk.namaUnit.trim().toLowerCase() === rawName || uk.kodeUnit.trim().toLowerCase() === rawName) ||
+              unitList.find((uk) => rawName.includes(uk.namaUnit.trim().toLowerCase()) || uk.namaUnit.trim().toLowerCase().includes(rawName));
+            if (matchedUnit) return matchedUnit.unitId;
+          }
+          return pgw.unitId || fallbackUnitId;
+        };
+
+        const canPickOther = user.roles.includes('Admin') || user.roles.includes('Pelaksana SDM dan Kinerja');
+        const requestedId = canPickOther && payload.pegawaiId ? String(payload.pegawaiId).trim() : '';
+
+        let resolvedPegawaiId = user.userId;
+        let resolvedNama = user.nama;
+        let resolvedNip = user.nip || '-';
+        let resolvedUnitId = user.unitId;
+
+        if (requestedId) {
+          const matchedPgw = pegawaiList.find((p) => p.pegawaiId === requestedId);
+          if (matchedPgw) {
+            const pgwNipKey = normNipLembur(matchedPgw.nip);
+            const linkedUser = pgwNipKey
+              ? this.state.snapshot.users.find((u) => normNipLembur(u.nip) === pgwNipKey)
+              : undefined;
+            resolvedPegawaiId = linkedUser ? linkedUser.userId : matchedPgw.pegawaiId;
+            resolvedNama = matchedPgw.nama;
+            resolvedNip = matchedPgw.nip || '-';
+            resolvedUnitId = resolveLemburUnitId(matchedPgw, linkedUser?.unitId || user.unitId);
+          } else {
+            const matchedUser = this.state.snapshot.users.find((u) => u.userId === requestedId);
+            if (matchedUser) {
+              const userNipKey = normNipLembur(matchedUser.nip);
+              const matchedPgwByNip = userNipKey
+                ? pegawaiList.find((p) => normNipLembur(p.nip) === userNipKey)
+                : undefined;
+              resolvedPegawaiId = matchedUser.userId;
+              resolvedNama = matchedPgwByNip?.nama || matchedUser.nama;
+              resolvedNip = matchedPgwByNip?.nip || matchedUser.nip || '-';
+              resolvedUnitId = matchedPgwByNip
+                ? resolveLemburUnitId(matchedPgwByNip, matchedUser.unitId)
+                : matchedUser.unitId;
+            }
+          }
+        } else {
+          const selfNipKey = normNipLembur(user.nip);
+          const selfPgw = selfNipKey
+            ? pegawaiList.find((p) => normNipLembur(p.nip) === selfNipKey)
+            : undefined;
+          if (selfPgw) {
+            resolvedNama = selfPgw.nama;
+            resolvedNip = selfPgw.nip || resolvedNip;
+            resolvedUnitId = resolveLemburUnitId(selfPgw, user.unitId);
+          }
+        }
 
         const item: PengajuanLembur = {
           lemburId: `LMB-${Date.now()}`,
-          pegawaiId: targetPegawai.userId,
-          namaPegawai: targetPegawai.nama,
-          nip: targetPegawai.nip || '-',
-          unitId: targetPegawai.unitId,
+          pegawaiId: resolvedPegawaiId,
+          namaPegawai: resolvedNama,
+          nip: resolvedNip,
+          unitId: resolvedUnitId,
           tanggal,
           jamMulai,
           jamSelesai,

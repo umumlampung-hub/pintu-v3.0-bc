@@ -1495,11 +1495,44 @@ export const HelpdeskSarprasView: React.FC = () => {
                     </label>
                     <input
                       type="text"
+                      list="helpdesk-pegawai-datalist"
                       value={editPetugas}
                       onChange={(e) => setEditPetugas(e.target.value)}
-                      placeholder="Nama petugas"
+                      placeholder="Pilih dari Data Pegawai / ketik vendor"
                       className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
                     />
+                    <datalist id="helpdesk-pegawai-datalist">
+                      {[...(snapshot.dataPegawai || [])]
+                        .sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
+                        .map((p) => (
+                          <option
+                            key={p.pegawaiId}
+                            value={p.nama}
+                          >
+                            {`${p.jabatan || ''}${p.nip && p.nip !== '-' ? ` · NIP ${p.nip}` : ''}`.trim()}
+                          </option>
+                        ))}
+                    </datalist>
+                    {(snapshot.dataPegawai || []).length > 0 && (
+                      <select
+                        defaultValue=""
+                        onChange={(e) => {
+                          if (e.target.value) setEditPetugas(e.target.value);
+                          e.target.value = '';
+                        }}
+                        className="mt-1.5 min-h-[34px] w-full rounded-lg border border-[#E5EAF1] bg-white px-2 py-1 text-[11px] text-slate-700 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200"
+                      >
+                        <option value="">— Pilih dari Data Pegawai —</option>
+                        {[...(snapshot.dataPegawai || [])]
+                          .sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
+                          .map((p) => (
+                            <option key={p.pegawaiId} value={p.nama}>
+                              {p.nama}
+                              {p.nip && p.nip !== '-' ? ` (NIP ${p.nip})` : ''}
+                            </option>
+                          ))}
+                      </select>
+                    )}
                   </div>
 
                   <div>

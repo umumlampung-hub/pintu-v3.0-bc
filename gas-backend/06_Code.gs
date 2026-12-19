@@ -1185,13 +1185,75 @@ function doPost(e) {
         if (lmbDiff <= 0) {
           return jsonResponse_(false, 'Jam selesai lembur harus lebih besar dari jam mulai.');
         }
-        var lmbTarget = actor;
-        if ((roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM dan Kinerja') !== -1) && payload.pegawaiId) {
-          var allPgwUsers = readTable_('DB_CORE', 'Users');
-          for (var lu = 0; lu < allPgwUsers.length; lu++) {
-            if (String(allPgwUsers[lu].userId) === String(payload.pegawaiId)) {
-              lmbTarget = sanitizeUser_(allPgwUsers[lu]);
+        function normNipLemburGas_(raw) {
+          var s = String(raw || '').trim().replace(/^'+/, '');
+          if (!s || s === '-') return '';
+          var digits = s.replace(/[\s.\-\/]/g, '');
+          return /^\d{8,24}$/.test(digits) ? digits : '';
+        }
+        var lmbAllPgw = readTable_('DB_KEPEGAWAIAN', 'DataPegawai');
+        var lmbAllUsers = readTable_('DB_CORE', 'Users');
+        var lmbPegawaiId = actor.userId;
+        var lmbNama = actor.nama;
+        var lmbNip = actor.nip || '-';
+        var lmbUnitId = actor.unitId;
+        var lmbCanPickOther = roles.indexOf('Admin') !== -1 || roles.indexOf('Pelaksana SDM dan Kinerja') !== -1;
+        var lmbReqId = lmbCanPickOther && payload.pegawaiId ? String(payload.pegawaiId).trim() : '';
+        if (lmbReqId) {
+          var lmbMatchedPgw = null;
+          for (var lp = 0; lp < lmbAllPgw.length; lp++) {
+            if (String(lmbAllPgw[lp].pegawaiId) === lmbReqId) {
+              lmbMatchedPgw = lmbAllPgw[lp];
               break;
+            }
+          }
+          if (lmbMatchedPgw) {
+            var lmbPgwNipKey = normNipLemburGas_(lmbMatchedPgw.nip);
+            var lmbLinkedUser = null;
+            if (lmbPgwNipKey) {
+              for (var llu = 0; llu < lmbAllUsers.length; llu++) {
+                if (normNipLemburGas_(lmbAllUsers[llu].nip) === lmbPgwNipKey) {
+                  lmbLinkedUser = sanitizeUser_(lmbAllUsers[llu]);
+                  break;
+                }
+              }
+            }
+            lmbPegawaiId = lmbLinkedUser ? lmbLinkedUser.userId : String(lmbMatchedPgw.pegawaiId);
+            lmbNama = String(lmbMatchedPgw.nama || lmbNama);
+            lmbNip = String(lmbMatchedPgw.nip || '-');
+            lmbUnitId = String(lmbMatchedPgw.unitId || (lmbLinkedUser ? lmbLinkedUser.unitId : actor.unitId));
+          } else {
+            for (var lu = 0; lu < lmbAllUsers.length; lu++) {
+              if (String(lmbAllUsers[lu].userId) === lmbReqId) {
+                var lmbTarget = sanitizeUser_(lmbAllUsers[lu]);
+                var lmbTargetNipKey = normNipLemburGas_(lmbTarget.nip);
+                var lmbTargetPgw = null;
+                if (lmbTargetNipKey) {
+                  for (var lp2 = 0; lp2 < lmbAllPgw.length; lp2++) {
+                    if (normNipLemburGas_(lmbAllPgw[lp2].nip) === lmbTargetNipKey) {
+                      lmbTargetPgw = lmbAllPgw[lp2];
+                      break;
+                    }
+                  }
+                }
+                lmbPegawaiId = lmbTarget.userId;
+                lmbNama = lmbTargetPgw ? String(lmbTargetPgw.nama || lmbTarget.nama) : lmbTarget.nama;
+                lmbNip = lmbTargetPgw ? String(lmbTargetPgw.nip || lmbTarget.nip || '-') : (lmbTarget.nip || '-');
+                lmbUnitId = lmbTargetPgw ? String(lmbTargetPgw.unitId || lmbTarget.unitId) : lmbTarget.unitId;
+                break;
+              }
+            }
+          }
+        } else {
+          var lmbSelfNipKey = normNipLemburGas_(actor.nip);
+          if (lmbSelfNipKey) {
+            for (var lps = 0; lps < lmbAllPgw.length; lps++) {
+              if (normNipLemburGas_(lmbAllPgw[lps].nip) === lmbSelfNipKey) {
+                lmbNama = String(lmbAllPgw[lps].nama || lmbNama);
+                lmbNip = String(lmbAllPgw[lps].nip || lmbNip);
+                lmbUnitId = String(lmbAllPgw[lps].unitId || lmbUnitId);
+                break;
+              }
             }
           }
         }
@@ -1199,10 +1261,10 @@ function doPost(e) {
         var lmbDocId = rawLmbDoc ? savePrivateDriveFile_(rawLmbDoc, payload.namaDokumen || ('lembur_' + Date.now() + '.pdf'), 'SuratLembur') : '';
         var lmb = {
           lemburId: 'LMB-' + Date.now(),
-          pegawaiId: lmbTarget.userId,
-          namaPegawai: lmbTarget.nama,
-          nip: lmbTarget.nip || '-',
-          unitId: lmbTarget.unitId,
+          pegawaiId: lmbPegawaiId,
+          namaPegawai: lmbNama,
+          nip: lmbNip,
+          unitId: lmbUnitId,
           tanggal: lmbTgl,
           jamMulai: lmbStartStr,
           jamSelesai: lmbEndStr,

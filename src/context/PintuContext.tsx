@@ -117,7 +117,8 @@ interface PintuContextValue {
   setAuthModalMode: (mode: 'login' | 'register' | 'forgot' | 'profile' | null) => void;
   refreshData: (silent?: boolean) => Promise<void>;
   performAction: <T = unknown>(action: string, payload?: Record<string, unknown>, forceLocal?: boolean) => Promise<T>;
-  loginUser: (username: string, password: string, role?: UserRole) => Promise<void>;
+  loginUser: (username: string, password: string, role?: UserRole) => Promise<LoginStepResult>;
+  completeRoleLogin: (roleSelectionToken: string, role: UserRole) => Promise<void>;
   claimInitialAdmin: (password: string, username?: string) => Promise<void>;
   switchUserRole: (role: UserRole) => Promise<void>;
   logoutUser: () => void;
@@ -128,6 +129,20 @@ interface PintuContextValue {
   pushSyncError: string;
   retryPushSync: () => Promise<boolean>;
 }
+
+export type LoginStepResult =
+  | { requiresRoleSelection: false }
+  | {
+      requiresRoleSelection: true;
+      roleSelectionToken: string;
+      availableRoles: UserRole[];
+      userPreview: {
+        nama: string;
+        username: string;
+        unitId: string;
+        avatarUrl?: string;
+      };
+    };
 
 const PintuContext = createContext<PintuContextValue | null>(null);
 
@@ -2179,16 +2194,33 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [token, currentUser?.userId, currentUser?.roles?.[0], runPushRoleSync]);
 
   const loginUser = useCallback(
-    async (username: string, password: string, role?: UserRole) => {
+    async (username: string, password: string, role?: UserRole): Promise<LoginStepResult> => {
       const pushSub = await getCurrentPushPayloadIfSubscribed().catch(() => null);
-      const res = await callPintuApi<{ token: string; user: UserAccount }>('login', {
+      const res = await callPintuApi<{
+        token?: string;
+        user?: UserAccount;
+        requiresRoleSelection?: boolean;
+        roleSelectionToken?: string;
+        availableRoles?: UserRole[];
+        userPreview?: { nama: string; username: string; unitId: string; avatarUrl?: string };
+      }>('login', {
         username,
         password,
         role: role || undefined,
+        requireRoleChoice: !role,
         ...(pushSub ? { pushEndpoint: pushSub.endpoint, pushSub } : {}),
       });
+      if (res.requiresRoleSelection && res.roleSelectionToken && Array.isArray(res.availableRoles)) {
+        const cleanedRoles = normalizeUserRoles(res.availableRoles, ['Pegawai']);
+        return {
+          requiresRoleSelection: true,
+          roleSelectionToken: res.roleSelectionToken,
+          availableRoles: cleanedRoles,
+          userPreview: res.userPreview || { nama: username, username, unitId: '' },
+        };
+      }
       const normalizedUser = normalizeUserAccount(res.user);
-      if (!normalizedUser) {
+      if (!normalizedUser || !res.token) {
         throw new Error('Data akun pengguna tidak valid.');
       }
       tokenRef.current = res.token;
@@ -2197,6 +2229,30 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCurrentUser(normalizedUser);
       setAuthModalMode(null);
       notify('success', `Selamat datang, ${normalizedUser.nama} (${normalizedUser.roles[0] || normalizedUser.roles.join(', ')})`);
+      void runPushRoleSync(res.token, { warnOnError: true, force: true });
+      return { requiresRoleSelection: false };
+    },
+    [notify, runPushRoleSync],
+  );
+
+  const completeRoleLogin = useCallback(
+    async (roleSelectionToken: string, role: UserRole) => {
+      const pushSub = await getCurrentPushPayloadIfSubscribed().catch(() => null);
+      const res = await callPintuApi<{ token: string; user: UserAccount }>('login', {
+        roleSelectionToken,
+        role,
+        ...(pushSub ? { pushEndpoint: pushSub.endpoint, pushSub } : {}),
+      });
+      const normalizedUser = normalizeUserAccount(res.user);
+      if (!normalizedUser || !res.token) {
+        throw new Error('Data akun pengguna tidak valid.');
+      }
+      tokenRef.current = res.token;
+      currentUserRef.current = normalizedUser;
+      setToken(res.token);
+      setCurrentUser(normalizedUser);
+      setAuthModalMode(null);
+      notify('success', `Selamat datang, ${normalizedUser.nama} (${normalizedUser.roles[0] || role})`);
       void runPushRoleSync(res.token, { warnOnError: true, force: true });
     },
     [notify, runPushRoleSync],
@@ -2321,6 +2377,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         refreshData,
         performAction,
         loginUser,
+        completeRoleLogin,
         claimInitialAdmin,
         switchUserRole,
         logoutUser,

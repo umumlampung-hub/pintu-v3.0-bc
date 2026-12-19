@@ -112,8 +112,27 @@ function verifySessionToken_(token) {
   var expected = Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(encoded, secret));
   if (!constantTimeEqual_(sig, expected)) return null;
   var payload = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(encoded)).getDataAsString());
+  if (payload.purpose === 'role_select') return null;
   if (!payload.exp || Date.now() > payload.exp) return null;
   return payload;
+}
+
+function verifyRoleSelectionToken_(token) {
+  if (!token || token.indexOf('.') === -1) return null;
+  var parts = token.split('.');
+  var encoded = parts[0];
+  var sig = parts[1];
+  var secret = getDbIds_().HMAC_SECRET;
+  var expected = Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(encoded, secret));
+  if (!constantTimeEqual_(sig, expected)) return null;
+  try {
+    var payload = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(encoded)).getDataAsString());
+    if (payload.purpose !== 'role_select') return null;
+    if (!payload.exp || Date.now() > payload.exp) return null;
+    return payload;
+  } catch (e) {
+    return null;
+  }
 }
 
 function checkRateLimit_(username) {
@@ -251,6 +270,51 @@ function getUserRolesByActor_(actor, usernameOrEmail) {
 }
 
 function authenticateUser_(usernameOrEmail, password, selectedRole, authPayload) {
+  var safePayload = authPayload || {};
+  var roleSelToken = String(safePayload.roleSelectionToken || '').trim();
+  var requestedRole = String(selectedRole || '').trim() ? normalizeRoleName_(selectedRole) : '';
+
+  if (roleSelToken) {
+    var pendingClaims = verifyRoleSelectionToken_(roleSelToken);
+    if (!pendingClaims || !pendingClaims.userId) {
+      throw new Error('Sesi pemilihan peran telah kedaluwarsa. Silakan masukkan kembali username dan kata sandi.');
+    }
+    var pendingUsers = readTable_('DB_CORE', 'Users');
+    var pendingUser = null;
+    for (var pi = 0; pi < pendingUsers.length; pi++) {
+      if (String(pendingUsers[pi].userId) === String(pendingClaims.userId)) {
+        pendingUser = pendingUsers[pi];
+        break;
+      }
+    }
+    if (!pendingUser || pendingUser.statusAkun !== 'Aktif') {
+      throw new Error('Akun pengguna tidak aktif atau tidak ditemukan.');
+    }
+    var pendingRoles = normalizeRolesList_(pendingUser.rolesJson, ['Pegawai']);
+    if (!requestedRole || pendingRoles.indexOf(requestedRole) === -1) {
+      recordAuthLog_(pendingUser.username, 'LOGIN_DENIED', false, 'Role "' + requestedRole + '" tidak dimiliki akun');
+      throw new Error('Role "' + requestedRole + '" tidak dimiliki oleh akun ' + pendingUser.username + '.');
+    }
+    var selActiveRoles = [requestedRole];
+    updateRecordById_('DB_CORE', 'Users', 'userId', pendingUser.userId, { lastLoginAt: new Date().toISOString() });
+    recordAuthLog_(pendingUser.username, 'LOGIN_SUCCESS', true, 'Login berhasil (' + requestedRole + ')');
+    var selToken = signSessionToken_({
+      userId: pendingUser.userId,
+      username: pendingUser.username,
+      roles: selActiveRoles,
+      unitId: pendingUser.unitId,
+      exp: Date.now() + PINTU_CONFIG.SESSION_TTL_HOURS * 3600 * 1000
+    });
+    var selSanitized = sanitizeUser_(pendingUser);
+    selSanitized.avatarUrl = resolveAvatarUrl_(pendingUser.avatarUrl);
+    selSanitized.availableRoles = pendingRoles.slice();
+    selSanitized.roles = selActiveRoles;
+    if (typeof rebindPushEndpointOnAuth_ === 'function') {
+      try { rebindPushEndpointOnAuth_(selSanitized, safePayload); } catch (ePushSel) {}
+    }
+    return { token: selToken, user: selSanitized };
+  }
+
   var key = String(usernameOrEmail || '').trim().toLowerCase();
   var rl = checkRateLimit_(key);
   if (rl.blocked) {
@@ -281,7 +345,25 @@ function authenticateUser_(usernameOrEmail, password, selectedRole, authPayload)
   }
 
   var roles = normalizeRolesList_(user.rolesJson, ['Pegawai']);
-  var requestedRole = String(selectedRole || '').trim() ? normalizeRoleName_(selectedRole) : '';
+  if (!requestedRole && safePayload.requireRoleChoice === true && roles.length > 1) {
+    clearRateLimit_(key);
+    recordAuthLog_(user.username, 'LOGIN_ROLE_PROMPT', true, 'Menunggu pemilihan peran (' + roles.length + ' peran)');
+    return {
+      requiresRoleSelection: true,
+      roleSelectionToken: signSessionToken_({
+        userId: user.userId,
+        purpose: 'role_select',
+        exp: Date.now() + 5 * 60 * 1000
+      }),
+      availableRoles: roles.slice(),
+      userPreview: {
+        nama: user.nama,
+        username: user.username,
+        unitId: user.unitId,
+        avatarUrl: resolveAvatarUrl_(user.avatarUrl)
+      }
+    };
+  }
   var activeRoles = [roles[0] || 'Pegawai'];
   if (requestedRole) {
     if (roles.indexOf(requestedRole) === -1) {

@@ -23,6 +23,7 @@ import { MobileDashboardView } from '../components/MobileDashboardView';
 import { PegawaiInfographicCard } from '../components/PegawaiInfographicCard';
 import { PengumumanCard } from '../components/PengumumanCard';
 import { PortalAplikasiCard } from '../components/PortalAplikasiCard';
+import { TurtActionQueueCard } from '../components/TurtActionQueueCard';
 import { usePintu } from '../context/PintuContext';
 import type { HunianRumdin } from '../types/pintu';
 import {
@@ -466,6 +467,11 @@ export const DashboardView: React.FC = () => {
           </>
         )}
       </div>
+
+      {/* Antrean Layanan Bagian Umum khusus Pelaksana TURT */}
+      {!isSekelik && hasRole(currentUser, 'Pelaksana TURT') && (
+        <TurtActionQueueCard snapshot={snapshot} onNavigateMenu={setActiveMenu} />
+      )}
 
       {/* Ringkasan Ketersediaan Aset & Ruangan Real-Time */}
       {!isSekelik && (

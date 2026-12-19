@@ -36,6 +36,7 @@ import { ExpiryRadarCard } from './ExpiryRadarCard';
 import { PegawaiInfographicCard } from './PegawaiInfographicCard';
 import { PengumumanCard } from './PengumumanCard';
 import { PortalAplikasiCard } from './PortalAplikasiCard';
+import { TurtActionQueueCard } from './TurtActionQueueCard';
 import { UserAvatar } from './UserAvatar';
 
 interface MobileDashboardViewProps {
@@ -929,6 +930,10 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
 
       {!isSekelik && (
         <>
+          {hasRole(currentUser, 'Pelaksana TURT') && (
+            <TurtActionQueueCard compact snapshot={snapshot} onNavigateMenu={setActiveMenu} />
+          )}
+
           {canViewExpiryRadar && (
             <ExpiryRadarCard compact alerts={expiryAlerts} onNavigateMenu={setActiveMenu} />
           )}

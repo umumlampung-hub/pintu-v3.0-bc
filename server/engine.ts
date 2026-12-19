@@ -413,6 +413,38 @@ export class PintuEngine {
     return `${encoded}.${sig}`;
   }
 
+  private signRoleSelectionToken(user: UserAccount): string {
+    const payload = {
+      userId: user.userId,
+      purpose: 'role_select',
+      exp: Date.now() + 5 * 60 * 1000,
+    };
+    const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+    return `${encoded}.${sig}`;
+  }
+
+  private verifyRoleSelectionToken(token?: string): UserAccount | null {
+    if (!token || !token.includes('.')) return null;
+    const [encoded, sig] = token.split('.');
+    const expected = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+    if (!constantTimeEqualStr(sig, expected)) return null;
+    try {
+      const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8')) as {
+        userId: string;
+        purpose?: string;
+        exp: number;
+      };
+      if (parsed.purpose !== 'role_select') return null;
+      if (!parsed.exp || Date.now() > parsed.exp) return null;
+      const user = this.state.snapshot.users.find((u) => u.userId === parsed.userId);
+      if (!user || user.statusAkun !== 'Aktif') return null;
+      return user;
+    } catch {
+      return null;
+    }
+  }
+
   public verifyToken(token?: string): UserAccount | null {
     if (!token || !token.includes('.')) return null;
     const [encoded, sig] = token.split('.');
@@ -421,9 +453,11 @@ export class PintuEngine {
     try {
       const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8')) as {
         userId: string;
+        purpose?: string;
         roles?: UserRole[];
         exp: number;
       };
+      if (parsed.purpose === 'role_select') return null;
       if (!parsed.exp || Date.now() > parsed.exp) return null;
       const user = this.state.snapshot.users.find((u) => u.userId === parsed.userId);
       if (!user || user.statusAkun !== 'Aktif') return null;
@@ -1374,11 +1408,35 @@ export class PintuEngine {
       }
 
       case 'login': {
-        const usernameOrEmail = String(payload.username || '').trim().toLowerCase();
-        const password = String(payload.password || '');
+        const roleSelectionToken = String(payload.roleSelectionToken || '').trim();
         const requestedRole = String(payload.role || '').trim()
           ? normalizeUserRoleValue(payload.role)
           : ('' as UserRole);
+
+        if (roleSelectionToken) {
+          const pendingUser = this.verifyRoleSelectionToken(roleSelectionToken);
+          if (!pendingUser) {
+            throw new Error('Sesi pemilihan peran telah kedaluwarsa. Silakan masukkan kembali username dan kata sandi.');
+          }
+          if (!requestedRole || !pendingUser.roles.includes(requestedRole)) {
+            this.addAuthLog(pendingUser.username, 'LOGIN_DENIED', false, `Role "${requestedRole || '-'}" tidak dimiliki akun`);
+            this.persist();
+            throw new Error(`Role "${requestedRole || '-'}" tidak dimiliki oleh akun ${pendingUser.username}.`);
+          }
+          const sessionUser: UserAccount = {
+            ...pendingUser,
+            roles: [requestedRole],
+            availableRoles: [...pendingUser.roles],
+          };
+          this.syncPushEndpointOnAuth(sessionUser, payload);
+          pendingUser.lastLoginAt = new Date().toISOString();
+          this.addAuthLog(pendingUser.username, 'LOGIN_SUCCESS', true, `Autentikasi berhasil (${requestedRole})`);
+          this.persist();
+          return { token: this.signToken(sessionUser), user: sessionUser };
+        }
+
+        const usernameOrEmail = String(payload.username || '').trim().toLowerCase();
+        const password = String(payload.password || '');
         const rl = this.failedAttempts.get(usernameOrEmail);
         if (rl && rl.lockedUntil > Date.now()) {
           this.addAuthLog(usernameOrEmail, 'LOGIN_BLOCKED', false, 'Rate limit aktif 15 menit');
@@ -1410,6 +1468,23 @@ export class PintuEngine {
           this.addAuthLog(user.username, 'LOGIN_DENIED', false, `Status akun ${user.statusAkun}`);
           this.persist();
           throw new Error(`Akun berstatus "${user.statusAkun}". Hubungi Admin untuk aktivasi.`);
+        }
+
+        if (!requestedRole && payload.requireRoleChoice === true && user.roles.length > 1) {
+          this.failedAttempts.delete(usernameOrEmail);
+          this.addAuthLog(user.username, 'LOGIN_ROLE_PROMPT', true, `Menunggu pemilihan peran (${user.roles.length} peran)`);
+          this.persist();
+          return {
+            requiresRoleSelection: true,
+            roleSelectionToken: this.signRoleSelectionToken(user),
+            availableRoles: [...user.roles],
+            userPreview: {
+              nama: user.nama,
+              username: user.username,
+              unitId: user.unitId,
+              avatarUrl: user.avatarUrl || '',
+            },
+          };
         }
 
         let activeRoles: UserRole[] = [user.roles[0] || 'Pegawai'];

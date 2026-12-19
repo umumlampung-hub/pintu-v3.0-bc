@@ -168,8 +168,63 @@ const NkoQuarterlyTrendChart: React.FC<TrendChartProps> = ({
     .map((pt, i) => (pt.kppnScore !== null ? { x: getX(i), y: getY(pt.kppnScore), val: pt.kppnScore, tw: pt.tw } : null))
     .filter((c): c is { x: number; y: number; val: number; tw: NkoTriwulan } => c !== null);
 
-  const toLinePath = (coords: Array<{ x: number; y: number }>) =>
-    coords.map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
+  const toLinePath = (coords: Array<{ x: number; y: number }>) => {
+    const n = coords.length;
+    if (n === 0) return '';
+    if (n === 1) return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+    if (n === 2) {
+      const midX = (coords[0].x + coords[1].x) / 2;
+      return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)} C ${midX.toFixed(1)} ${coords[0].y.toFixed(1)}, ${midX.toFixed(1)} ${coords[1].y.toFixed(1)}, ${coords[1].x.toFixed(1)} ${coords[1].y.toFixed(1)}`;
+    }
+
+    // Fritsch–Carlson monotone cubic spline (smooth, zero overshoot on peaks/valleys)
+    const dx: number[] = [];
+    const dy: number[] = [];
+    const slopes: number[] = [];
+    for (let i = 0; i < n - 1; i++) {
+      dx[i] = coords[i + 1].x - coords[i].x;
+      dy[i] = coords[i + 1].y - coords[i].y;
+      slopes[i] = dx[i] !== 0 ? dy[i] / dx[i] : 0;
+    }
+
+    const tangents: number[] = new Array(n).fill(0);
+    tangents[0] = slopes[0];
+    tangents[n - 1] = slopes[n - 2];
+    for (let i = 1; i < n - 1; i++) {
+      if (slopes[i - 1] * slopes[i] <= 0) {
+        tangents[i] = 0;
+      } else {
+        tangents[i] = (slopes[i - 1] + slopes[i]) / 2;
+      }
+    }
+
+    for (let i = 0; i < n - 1; i++) {
+      if (slopes[i] === 0) {
+        tangents[i] = 0;
+        tangents[i + 1] = 0;
+      } else {
+        const a = tangents[i] / slopes[i];
+        const b = tangents[i + 1] / slopes[i];
+        const hypot = Math.hypot(a, b);
+        if (hypot > 3) {
+          const factor = 3 / hypot;
+          tangents[i] = factor * a * slopes[i];
+          tangents[i + 1] = factor * b * slopes[i];
+        }
+      }
+    }
+
+    let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+    for (let i = 0; i < n - 1; i++) {
+      const segDx = dx[i] / 3;
+      const cp1x = coords[i].x + segDx;
+      const cp1y = coords[i].y + tangents[i] * segDx;
+      const cp2x = coords[i + 1].x - segDx;
+      const cp2y = coords[i + 1].y - tangents[i + 1] * segDx;
+      d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${coords[i + 1].x.toFixed(1)} ${coords[i + 1].y.toFixed(1)}`;
+    }
+    return d;
+  };
 
   const toAreaPath = (coords: Array<{ x: number; y: number }>) => {
     if (coords.length < 2) return '';

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Check, CheckSquare, ChevronDown, ChevronUp, Copy, Crown, Forward, NotebookPen, Send } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
+import { MtlExecutiveDashboard } from '../components/MtlExecutiveDashboard';
 import { usePintu } from '../context/PintuContext';
 import type { AgendaItem } from '../types/pintu';
 import { computeExpiryAlerts } from '../utils/expiryRadar';
@@ -13,7 +14,7 @@ import {
   paginateList,
 } from '../utils/formatters';
 import { buildMorningBriefText, copyTextToClipboard } from '../utils/morningBrief';
-import { hasRole } from '../utils/rbac';
+import { canViewMtlDashboard, hasRole } from '../utils/rbac';
 
 export const RuangPimpinanView: React.FC = () => {
   const { snapshot, currentUser, performAction, notify, setSelectedAgendaDetail } = usePintu();
@@ -53,6 +54,8 @@ export const RuangPimpinanView: React.FC = () => {
     'Sekretaris Pimpinan Tingkat 1',
     'Sekretaris Pimpinan Tingkat 2',
   );
+  const canViewExecutiveBrief = canGenerateBrief;
+  const canShowMtlDashboard = canViewMtlDashboard(currentUser);
 
   const morningBrief = useMemo(() => {
     return snapshot.agenda
@@ -136,6 +139,32 @@ export const RuangPimpinanView: React.FC = () => {
     }
   };
 
+  if (!canViewExecutiveBrief && canShowMtlDashboard) {
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-col gap-2 rounded-xl border border-[#E5EAF1] bg-pintu-primary p-6 text-pintu-on-primary dark:border-[#1E3557]">
+          <div className="flex items-center gap-2 text-xs font-semibold text-pintu-accent">
+            <Crown className="h-4 w-4 shrink-0" />
+            <span>Ruang Pimpinan</span>
+          </div>
+          <h1 className="font-display mt-1 text-xl font-bold text-pintu-on-primary">
+            Dashboard Monitoring MTL DAMS &amp; MTL DKRO
+          </h1>
+          <p className="text-xs text-pintu-on-primary-muted">
+            Ringkasan eksekutif dan infografis progres tindak lanjut DAMS &amp; DKRO untuk Pelaksana SDM dan Kinerja.
+          </p>
+        </div>
+
+        <MtlExecutiveDashboard
+          damsRecords={snapshot.config.mtlDamsRecords || []}
+          dkroRecords={snapshot.config.mtlDkroRecords || []}
+          unitKerja={snapshot.unitKerja || []}
+          currentUser={currentUser}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 rounded-xl border border-[#E5EAF1] bg-pintu-primary p-6 text-pintu-on-primary lg:flex-row lg:items-center lg:justify-between dark:border-[#1E3557]">
@@ -174,6 +203,16 @@ export const RuangPimpinanView: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Dashboard & Infografis Monitoring MTL DAMS & DKRO (khusus Pimpinan 1, Pimpinan 2 sesuai unit, & Pelaksana SDM dan Kinerja) */}
+      {canShowMtlDashboard && (
+        <MtlExecutiveDashboard
+          damsRecords={snapshot.config.mtlDamsRecords || []}
+          dkroRecords={snapshot.config.mtlDkroRecords || []}
+          unitKerja={snapshot.unitKerja || []}
+          currentUser={currentUser}
+        />
+      )}
 
       {/* Generator Morning Brief Siap Bagikan */}
       {canGenerateBrief && briefPanelOpen && (

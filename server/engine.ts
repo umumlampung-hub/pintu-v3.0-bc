@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createKanwilSeedData } from '../src/data/kanwilSeed.ts';
+import { matchUicFieldToUnit } from '../src/utils/mtlAccess.ts';
 import {
   isValidPushEndpointUrl,
   type PushDispatchBundle,
@@ -1189,8 +1190,27 @@ export class PintuEngine {
         }
         if (!canAccessKinerja) {
           cfgClone.kinerjaLinks = [];
+        }
+        const canViewAllMtlCore =
+          actorRoles.includes('Admin') ||
+          actorRoles.includes('Pelaksana SDM dan Kinerja') ||
+          actorRoles.includes('Pimpinan Tingkat 1');
+        const isPimpinan2Core = !canViewAllMtlCore && actorRoles.includes('Pimpinan Tingkat 2');
+        if (isPublic || (!canViewAllMtlCore && !isPimpinan2Core)) {
           cfgClone.mtlDamsRecords = [];
           cfgClone.mtlDkroRecords = [];
+        } else if (isPimpinan2Core) {
+          const myUnit = this.state.snapshot.unitKerja.find((u) => u.unitId === actor?.unitId);
+          cfgClone.mtlDamsRecords = myUnit
+            ? (cfgClone.mtlDamsRecords || []).filter(
+                (r) => matchUicFieldToUnit(r.uicUtama, myUnit) || matchUicFieldToUnit(r.uicPendukung, myUnit),
+              )
+            : [];
+          cfgClone.mtlDkroRecords = myUnit
+            ? (cfgClone.mtlDkroRecords || []).filter(
+                (r) => matchUicFieldToUnit(r.uicUtama, myUnit) || matchUicFieldToUnit(r.uicPendukung, myUnit),
+              )
+            : [];
         }
         if (isPublic || !canAccessNko) {
           cfgClone.nkoRecords = [];
@@ -1311,8 +1331,27 @@ export class PintuEngine {
           actorRoles.includes('Pimpinan Tingkat 2');
         if (!canAccessKinerjaFull) {
           snap.config.kinerjaLinks = [];
+        }
+        const canViewAllMtlFull =
+          actorRoles.includes('Admin') ||
+          actorRoles.includes('Pelaksana SDM dan Kinerja') ||
+          actorRoles.includes('Pimpinan Tingkat 1');
+        const isPimpinan2Full = !canViewAllMtlFull && actorRoles.includes('Pimpinan Tingkat 2');
+        if (isPublic || (!canViewAllMtlFull && !isPimpinan2Full)) {
           snap.config.mtlDamsRecords = [];
           snap.config.mtlDkroRecords = [];
+        } else if (isPimpinan2Full) {
+          const myUnit = this.state.snapshot.unitKerja.find((u) => u.unitId === actor?.unitId);
+          snap.config.mtlDamsRecords = myUnit
+            ? (snap.config.mtlDamsRecords || []).filter(
+                (r) => matchUicFieldToUnit(r.uicUtama, myUnit) || matchUicFieldToUnit(r.uicPendukung, myUnit),
+              )
+            : [];
+          snap.config.mtlDkroRecords = myUnit
+            ? (snap.config.mtlDkroRecords || []).filter(
+                (r) => matchUicFieldToUnit(r.uicUtama, myUnit) || matchUicFieldToUnit(r.uicPendukung, myUnit),
+              )
+            : [];
         }
         if (!canAccessNkoFull) {
           snap.config.nkoRecords = [];

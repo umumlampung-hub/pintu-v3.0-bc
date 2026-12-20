@@ -202,6 +202,96 @@ function readPengumumanList_() {
   });
 }
 
+function normalizeMtlTextGas_(val) {
+  return String(val || '')
+    .toLowerCase()
+    .replace(/[–—]/g, '-')
+    .replace(/\s*-\s*/g, ' ')
+    .replace(/[()[\]{}.,:]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function buildUnitMatchTokensGas_(unit) {
+  var set = {};
+  var out = [];
+  function add(raw) {
+    var clean = normalizeMtlTextGas_(raw);
+    if (clean.length >= 3 && !set[clean]) {
+      set[clean] = true;
+      out.push(clean);
+    }
+  }
+  add(unit.kodeUnit);
+  add(unit.namaUnit);
+  var stripped = String(unit.namaUnit || '').replace(/^(bidang|bagian|subbagian|subbidang|seksi)\s+/i, '').trim();
+  add(stripped);
+  var withoutParens = String(unit.namaUnit || '').replace(/\([^)]*\)/g, '').trim();
+  add(withoutParens);
+  add(withoutParens.replace(/^(bidang|bagian|subbagian|subbidang|seksi)\s+/i, '').trim());
+  var parenMatches = String(unit.namaUnit || '').match(/\(([^)]+)\)/g) || [];
+  for (var i = 0; i < parenMatches.length; i++) {
+    var inner = parenMatches[i].slice(1, -1).trim();
+    add(inner);
+    add('bidang ' + inner);
+    add('bagian ' + inner);
+  }
+  out.sort(function (a, b) { return b.length - a.length; });
+  return out;
+}
+
+function matchUicToUnitGas_(rawUic, tokens) {
+  if (!rawUic || !tokens || tokens.length === 0) return false;
+  var parts = String(rawUic).split(/[,;/|\n]+/);
+  for (var i = 0; i < parts.length; i++) {
+    var entry = normalizeMtlTextGas_(parts[i]);
+    if (!entry) continue;
+    for (var j = 0; j < tokens.length; j++) {
+      var token = tokens[j];
+      if (entry === token) return true;
+      var escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      var rx = new RegExp('(^|\\s)' + escaped + '(\\s|$)', 'i');
+      if (rx.test(entry)) return true;
+    }
+  }
+  return false;
+}
+
+function scopeMtlConfigForActor_(cfgObj, roles, isPublicOnly, actor, unitList) {
+  var canViewAllMtl =
+    roles.indexOf('Admin') !== -1 ||
+    roles.indexOf('Pelaksana SDM dan Kinerja') !== -1 ||
+    roles.indexOf('Pimpinan Tingkat 1') !== -1;
+  var isPimpinan2 = !canViewAllMtl && roles.indexOf('Pimpinan Tingkat 2') !== -1;
+  if (isPublicOnly || (!canViewAllMtl && !isPimpinan2)) {
+    cfgObj.mtlDamsRecords = [];
+    cfgObj.mtlDkroRecords = [];
+    return;
+  }
+  if (isPimpinan2) {
+    var myUnit = null;
+    var actorUnitId = actor && actor.unitId ? String(actor.unitId) : '';
+    for (var ui = 0; ui < unitList.length; ui++) {
+      if (String(unitList[ui].unitId) === actorUnitId) {
+        myUnit = unitList[ui];
+        break;
+      }
+    }
+    if (!myUnit) {
+      cfgObj.mtlDamsRecords = [];
+      cfgObj.mtlDkroRecords = [];
+      return;
+    }
+    var tokens = buildUnitMatchTokensGas_(myUnit);
+    cfgObj.mtlDamsRecords = (cfgObj.mtlDamsRecords || []).filter(function (r) {
+      return matchUicToUnitGas_(r && r.uicUtama, tokens) || matchUicToUnitGas_(r && r.uicPendukung, tokens);
+    });
+    cfgObj.mtlDkroRecords = (cfgObj.mtlDkroRecords || []).filter(function (r) {
+      return matchUicToUnitGas_(r && r.uicUtama, tokens) || matchUicToUnitGas_(r && r.uicPendukung, tokens);
+    });
+  }
+}
+
 function getBootstrapCoreSnapshot_(actor) {
   var roles = actor && actor.roles ? actor.roles : ['Sekelik'];
   var isPublicOnly = roles.length === 0 || (roles.length === 1 && roles[0] === 'Sekelik');
@@ -211,6 +301,7 @@ function getBootstrapCoreSnapshot_(actor) {
     roles.indexOf('Pelaksana SDM dan Kinerja') !== -1 ||
     roles.indexOf('Pimpinan Tingkat 1') !== -1 ||
     roles.indexOf('Pimpinan Tingkat 2') !== -1;
+  var unitList = readTable_('DB_CORE', 'UnitKerja');
   var cfgObj = buildGasConfigObject_();
   if (isPublicOnly) {
     cfgObj.portalAplikasi = Array.isArray(cfgObj.portalAplikasi)
@@ -219,15 +310,14 @@ function getBootstrapCoreSnapshot_(actor) {
   }
   if (!canAccessKinerja) {
     cfgObj.kinerjaLinks = [];
-    cfgObj.mtlDamsRecords = [];
-    cfgObj.mtlDkroRecords = [];
   }
+  scopeMtlConfigForActor_(cfgObj, roles, isPublicOnly, actor, unitList);
   if (isPublicOnly || !canAccessNko) {
     cfgObj.nkoRecords = [];
   }
   return {
     config: cfgObj,
-    unitKerja: readTable_('DB_CORE', 'UnitKerja'),
+    unitKerja: unitList,
     kategoriKegiatan: readTable_('DB_CORE', 'KategoriKegiatan'),
     agenda: buildBootstrapAgenda_(isPublicOnly),
     pengumuman: isPublicOnly ? [] : readPengumumanList_(),
@@ -260,6 +350,7 @@ function getBootstrapSnapshot_(actor) {
     roles.indexOf('Pelaksana SDM dan Kinerja') !== -1 ||
     roles.indexOf('Pimpinan Tingkat 1') !== -1 ||
     roles.indexOf('Pimpinan Tingkat 2') !== -1;
+  var unitListFull = readTable_('DB_CORE', 'UnitKerja');
   var cfgObj = buildGasConfigObject_();
   if (isPublicOnly) {
     cfgObj.portalAplikasi = Array.isArray(cfgObj.portalAplikasi)
@@ -268,15 +359,14 @@ function getBootstrapSnapshot_(actor) {
   }
   if (!canAccessKinerja) {
     cfgObj.kinerjaLinks = [];
-    cfgObj.mtlDamsRecords = [];
-    cfgObj.mtlDkroRecords = [];
   }
+  scopeMtlConfigForActor_(cfgObj, roles, isPublicOnly, actor, unitListFull);
   if (isPublicOnly || !canAccessNko) {
     cfgObj.nkoRecords = [];
   }
   var core = {
     config: cfgObj,
-    unitKerja: readTable_('DB_CORE', 'UnitKerja'),
+    unitKerja: unitListFull,
     kategoriKegiatan: readTable_('DB_CORE', 'KategoriKegiatan'),
     agenda: buildBootstrapAgenda_(isPublicOnly),
     sessionValid: Boolean(actor && !isPublicOnly),

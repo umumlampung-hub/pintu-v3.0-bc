@@ -135,6 +135,7 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
   'Pelaksana SDM dan Kinerja': [
     'dashboard',
     'kalender',
+    'ruang-pimpinan',
     'kehadiran-cuti',
     'kehadiran-plh',
     'kehadiran-lembur',
@@ -295,3 +296,21 @@ export function canManageNko(user: UserAccount | null): boolean {
   return hasRole(user, ...NKO_MANAGER_ROLES);
 }
 
+export const MTL_DASHBOARD_ROLES: UserRole[] = [
+  'Pimpinan Tingkat 1',
+  'Pimpinan Tingkat 2',
+  'Pelaksana SDM dan Kinerja',
+];
+
+export function canViewMtlDashboard(user: UserAccount | null): boolean {
+  return hasRole(user, ...MTL_DASHBOARD_ROLES);
+}
+
+export function isMtlScopedToUnit(user: UserAccount | null): boolean {
+  if (!user) return false;
+  const roles = getEffectiveRoles(user);
+  if (roles.includes('Pimpinan Tingkat 1') || roles.includes('Pelaksana SDM dan Kinerja')) {
+    return false;
+  }
+  return roles.includes('Pimpinan Tingkat 2');
+}

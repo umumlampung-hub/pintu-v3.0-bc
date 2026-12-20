@@ -712,6 +712,21 @@ export interface NkoRecord {
   updatedAt: string;
 }
 
+export interface MtlDamsRecord {
+  id: string;
+  idMtl: string;
+  sumberMtl: string;
+  perihalMtl: string;
+  uraianMtl: string;
+  parameterPenyelesaian: string;
+  uicUtama: string;
+  uicPendukung?: string;
+  batasWaktu?: string; // YYYY-MM-DD
+  progress: string;
+  tautanDokumen?: string;
+  updatedAt: string;
+}
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export interface AppConfiguration {
@@ -734,6 +749,7 @@ export interface AppConfiguration {
   portalAplikasi?: PortalAppLink[];
   kinerjaLinks?: KinerjaSharepointLink[];
   nkoRecords?: NkoRecord[];
+  mtlDamsRecords?: MtlDamsRecord[];
   defaultPaguByYear?: Record<string, string>;
   versiAplikasi: string;
 }

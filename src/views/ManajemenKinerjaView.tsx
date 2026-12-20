@@ -34,6 +34,7 @@ import {
   X,
 } from 'lucide-react';
 import { MenuLoadingFallback, ModalShell, PaginationControls } from '../components/CommonUI';
+import { MtlDamsManagerSection } from '../components/MtlDamsManagerSection';
 import { NkoManagerSection } from '../components/NkoManagerSection';
 import { PdfReportViewerModal, ReportCoverThumbnail } from '../components/PdfReportViewerModal';
 import { usePintu } from '../context/PintuContext';
@@ -115,7 +116,7 @@ const SUBMENU_CONFIGS: SubmenuMeta[] = [
     label: 'Monitoring MTL DAMS',
     shortLabel: 'MTL DAMS',
     title: 'Monitoring MTL DAMS',
-    subtitle: 'Pintasan folder kerja OneDrive dan Google Drive untuk pemantauan Matriks Tindak Lanjut (MTL) DAMS.',
+    subtitle: 'Input terstruktur, unggah Excel, dan pemantauan progres Matriks Tindak Lanjut (MTL) DAMS.',
     defaultKategori: 'MTL DAMS',
     icon: ListChecks,
   },
@@ -548,11 +549,13 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
       }
     }
 
+    counts['mtl-dams'] = (snapshot.config.mtlDamsRecords || []).length;
+
     return {
       counts,
       filledPegawaiSubkatCount: filledPegawaiSubkats.size,
     };
-  }, [allLinks]);
+  }, [allLinks, snapshot.config.mtlDamsRecords]);
 
   const submenuAllLinks = useMemo(
     () => allLinks.filter((item) => item && resolveLinkSubmenu(item) === mode),
@@ -1541,7 +1544,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{activeMeta.subtitle}</p>
         </div>
 
-        {canManage && (
+        {canManage && mode !== 'mtl-dams' && (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {inactiveCount > 0 && (
               <button
@@ -1620,6 +1623,18 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
         />
       )}
 
+      {mode === 'mtl-dams' ? (
+        <MtlDamsManagerSection
+          records={snapshot.config.mtlDamsRecords || []}
+          unitKerja={snapshot.unitKerja || []}
+          canManage={canManage}
+          onSaveRecords={async (nextRecords) => {
+            await performAction('updateConfig', { mtlDamsRecords: nextRecords });
+          }}
+          notify={notify}
+        />
+      ) : (
+      <>
       {/* Pencarian Terpadu Lintas Submenu + Filter Kategori */}
       <div className="space-y-2.5 rounded-xl border border-[#E5EAF1] bg-white p-3.5 sm:p-4 dark:border-[#243B61] dark:bg-[#0F1F38]">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
@@ -2502,6 +2517,8 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
             </div>
           )}
         </section>
+      )}
+      </>
       )}
 
       {/* Modal Tambah / Ubah Kartu / Unggah Laporan PDF */}

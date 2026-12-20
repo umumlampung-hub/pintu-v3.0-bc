@@ -2608,9 +2608,12 @@ function doPost(e) {
         });
         var isOnlyKinerjaLinksGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'kinerjaLinks';
         var isOnlyNkoGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'nkoRecords';
+        var isOnlyMtlDamsGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'mtlDamsRecords';
         var isOnlyKinerjaOrNkoGas =
           cfgUpdateKeys.length > 0 &&
-          cfgUpdateKeys.every(function (k) { return k === 'kinerjaLinks' || k === 'nkoRecords'; });
+          cfgUpdateKeys.every(function (k) {
+            return k === 'kinerjaLinks' || k === 'nkoRecords' || k === 'mtlDamsRecords';
+          });
         requireRoles(isOnlyKinerjaOrNkoGas ? ['Admin', 'Pelaksana SDM dan Kinerja'] : ['Admin']);
         if (payload.gasWebAppUrl !== undefined && !isValidGasUrlString_(payload.gasWebAppUrl)) {
           return jsonResponse_(false, 'URL Google Apps Script harus diawali https://script.google.com/macros/s/...');
@@ -2818,6 +2821,81 @@ function doPost(e) {
             newCfgBatch.push({ key: 'nkoRecordsJson', value: nkoJson });
           }
         }
+        var cleanMtlDamsGasResult = null;
+        if (payload.mtlDamsRecords !== undefined) {
+          var rawMtlGas = Array.isArray(payload.mtlDamsRecords) ? payload.mtlDamsRecords : [];
+          var mtlDedupMap = {};
+          var mtlKeysOrder = [];
+          var mtlNowIso = new Date().toISOString();
+          for (var mi = 0; mi < rawMtlGas.length; mi++) {
+            var mItem = rawMtlGas[mi];
+            if (!mItem || typeof mItem !== 'object') continue;
+            var mId = String(mItem.idMtl || '').trim().slice(0, 80);
+            var mSumber = String(mItem.sumberMtl || '').trim().slice(0, 120);
+            var mPerihal = String(mItem.perihalMtl || '').trim().slice(0, 250);
+            if (!mId || !mSumber || !mPerihal) {
+              throw new Error('Data MTL DAMS baris ' + (mi + 1) + ' tidak valid. ID MTL, Sumber MTL, dan Perihal MTL wajib diisi.');
+            }
+            var mBatasRaw = String(mItem.batasWaktu || '').trim();
+            var mBatasClean = '';
+            if (mBatasRaw && mBatasRaw !== '-') {
+              if (/^\d{4}-\d{2}-\d{2}$/.test(mBatasRaw)) {
+                mBatasClean = mBatasRaw;
+              } else if (/^\d{4}-\d{2}-\d{2}T/.test(mBatasRaw)) {
+                mBatasClean = mBatasRaw.slice(0, 10);
+              } else {
+                var dmyMatch = mBatasRaw.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/);
+                if (dmyMatch) {
+                  var dVal = Number(dmyMatch[1]);
+                  var mVal = Number(dmyMatch[2]);
+                  var yVal = Number(dmyMatch[3]);
+                  if (mVal >= 1 && mVal <= 12 && dVal >= 1 && dVal <= 31 && yVal >= 2000 && yVal <= 2100) {
+                    mBatasClean = ('000' + yVal).slice(-4) + '-' + ('0' + mVal).slice(-2) + '-' + ('0' + dVal).slice(-2);
+                  }
+                }
+              }
+              if (!mBatasClean) {
+                throw new Error('Batas Waktu pada MTL DAMS "' + mId + '" tidak valid (gunakan format YYYY-MM-DD).');
+              }
+            }
+            var mTautanRaw = String(mItem.tautanDokumen || '').trim();
+            var mTautanClean = '';
+            if (mTautanRaw && mTautanRaw !== '-') {
+              if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(mTautanRaw)) {
+                throw new Error('Tautan Dokumen Pendukung pada MTL DAMS "' + mId + '" harus diawali https:// atau http://.');
+              }
+              mTautanClean = mTautanRaw;
+            }
+            var mUicPendukung = String(mItem.uicPendukung || '').trim().slice(0, 240);
+            var mProgress = String(mItem.progress || 'Belum Dimulai').trim().slice(0, 120) || 'Belum Dimulai';
+            var mKey = mId.toLowerCase();
+            var mClean = {
+              id: String(mItem.id || ('MTL-' + (mId.replace(/[^a-zA-Z0-9_-]/g, '') || (mi + 1)))).trim(),
+              idMtl: mId,
+              sumberMtl: mSumber,
+              perihalMtl: mPerihal,
+              uraianMtl: String(mItem.uraianMtl || '').trim().slice(0, 2000),
+              parameterPenyelesaian: String(mItem.parameterPenyelesaian || '').trim().slice(0, 1000),
+              uicUtama: String(mItem.uicUtama || '').trim().slice(0, 120),
+              progress: mProgress,
+              updatedAt: mtlNowIso
+            };
+            if (mUicPendukung) mClean.uicPendukung = mUicPendukung;
+            if (mBatasClean) mClean.batasWaktu = mBatasClean;
+            if (mTautanClean) mClean.tautanDokumen = mTautanClean;
+            if (!(mKey in mtlDedupMap)) mtlKeysOrder.push(mKey);
+            mtlDedupMap[mKey] = mClean;
+          }
+          cleanMtlDamsGasResult = mtlKeysOrder.map(function (k) { return mtlDedupMap[k]; });
+          var mtlJson = JSON.stringify(cleanMtlDamsGasResult);
+          if ('mtlDamsRecordsJson' in existingCfgValMap) {
+            if (existingCfgValMap.mtlDamsRecordsJson !== mtlJson) {
+              updateRecordById_('DB_CORE', 'Config', 'key', 'mtlDamsRecordsJson', { value: mtlJson });
+            }
+          } else {
+            newCfgBatch.push({ key: 'mtlDamsRecordsJson', value: mtlJson });
+          }
+        }
         if (newCfgBatch.length > 0) {
           appendRecordsBatch_('DB_CORE', 'Config', newCfgBatch);
         }
@@ -2826,12 +2904,18 @@ function doPost(e) {
           actor.nama,
           'Config',
           'UPDATE',
-          isOnlyNkoGas ? 'NKO_RECORDS' : (isOnlyKinerjaLinksGas ? 'KINERJA_LINKS' : (isOnlyKinerjaOrNkoGas ? 'KINERJA_CONFIG' : 'APP_CONFIG')),
+          isOnlyNkoGas
+            ? 'NKO_RECORDS'
+            : (isOnlyMtlDamsGas
+              ? 'MTL_DAMS_RECORDS'
+              : (isOnlyKinerjaLinksGas ? 'KINERJA_LINKS' : (isOnlyKinerjaOrNkoGas ? 'KINERJA_CONFIG' : 'APP_CONFIG'))),
           isOnlyNkoGas
             ? 'Pembaruan data Nilai Kinerja Organisasi (NKO)'
-            : (isOnlyKinerjaLinksGas
-              ? 'Pembaruan daftar tautan Manajemen Kinerja'
-              : (isOnlyKinerjaOrNkoGas ? 'Pembaruan data Manajemen Kinerja dan NKO' : 'Pembaruan konfigurasi aplikasi'))
+            : (isOnlyMtlDamsGas
+              ? 'Pembaruan data Monitor MTL DAMS'
+              : (isOnlyKinerjaLinksGas
+                ? 'Pembaruan daftar tautan Manajemen Kinerja'
+                : (isOnlyKinerjaOrNkoGas ? 'Pembaruan data Manajemen Kinerja, MTL DAMS, dan NKO' : 'Pembaruan konfigurasi aplikasi')))
         );
         return jsonResponse_(
           true,
@@ -2839,7 +2923,8 @@ function doPost(e) {
             {},
             payload,
             cleanKinerjaGasResult !== null ? { kinerjaLinks: cleanKinerjaGasResult } : {},
-            cleanNkoGasResult !== null ? { nkoRecords: cleanNkoGasResult } : {}
+            cleanNkoGasResult !== null ? { nkoRecords: cleanNkoGasResult } : {},
+            cleanMtlDamsGasResult !== null ? { mtlDamsRecords: cleanMtlDamsGasResult } : {}
           )
         );
 

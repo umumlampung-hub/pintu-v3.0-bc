@@ -207,7 +207,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       todayPlh: snapshot.penunjukanPlh.filter((p) => p.tanggalMulai <= today && p.tanggalSelesai >= today).length,
       kinerjaDokumenCount: countSub('dokumen-kinerja'),
       kinerjaLaporanCount: countSub('laporan'),
-      kinerjaMtlDamsCount: countSub('mtl-dams'),
+      kinerjaMtlDamsCount: (snapshot.config.mtlDamsRecords || []).length,
       kinerjaMtlDkroCount: countSub('mtl-dkro'),
       kinerjaPrestasiCount: countSub('prestasi-unit'),
       realisasiCount: snapshot.realisasiBelanja.length,
@@ -1187,7 +1187,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           {
                             id: 'kinerja-mtl-dams' as MenuId,
                             label: 'Monitoring MTL DAMS',
-                            meta: layananSummary.kinerjaMtlDamsCount > 0 ? `${layananSummary.kinerjaMtlDamsCount} tautan` : undefined,
+                            meta: layananSummary.kinerjaMtlDamsCount > 0 ? `${layananSummary.kinerjaMtlDamsCount} MTL` : undefined,
                             icon: ListChecks,
                           },
                           {

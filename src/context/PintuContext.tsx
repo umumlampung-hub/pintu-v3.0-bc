@@ -33,6 +33,7 @@ import {
 } from '../utils/notificationSound';
 import { normalizePengumumanKategori } from '../utils/pengumuman';
 import { sanitizeNkoRecords } from '../utils/nkoExcel';
+import { sanitizeMtlDamsRecords } from '../utils/mtlDamsExcel';
 import {
   getCurrentPushEndpoint,
   getCurrentPushPayloadIfSubscribed,
@@ -547,6 +548,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
       portalAplikasi: sanitizePortalApps(rawConfig.portalAplikasi),
       kinerjaLinks: sanitizeKinerjaLinks(rawConfig.kinerjaLinks),
       nkoRecords: sanitizeNkoRecords(rawConfig.nkoRecords),
+      mtlDamsRecords: sanitizeMtlDamsRecords(rawConfig.mtlDamsRecords),
       defaultPaguByYear:
         rawConfig.defaultPaguByYear && typeof rawConfig.defaultPaguByYear === 'object'
           ? rawConfig.defaultPaguByYear
@@ -633,6 +635,7 @@ function sanitizeSnapshotForSekelik(snap: PintuDatabaseSnapshot): PintuDatabaseS
         : [],
       kinerjaLinks: [],
       nkoRecords: [],
+      mtlDamsRecords: [],
     },
     ruangan: [],
     kendaraan: [],

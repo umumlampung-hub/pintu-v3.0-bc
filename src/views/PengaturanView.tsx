@@ -32,6 +32,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
+import { PegawaiSelectField } from '../components/PegawaiSelectField';
 import { PegawaiSyncPreviewModal } from '../components/PegawaiSyncPreviewModal';
 import { usePintu } from '../context/PintuContext';
 import { fetchGasScriptBundle, testGasEndpoint } from '../services/pintuApi';
@@ -41,6 +42,7 @@ import type {
   JenisKepegawaian,
   KategoriKegiatan,
   Kendaraan,
+  PegawaiRecord,
   PengaturanSubmenuId,
   PeralatanElektronik,
   PortalAppColorKey,
@@ -67,6 +69,7 @@ import {
   computeUserPegawaiLinkStatus,
   inferJenisKepegawaian,
   isNonAsnUser,
+  normalizeNipKey,
   resolveUnitIdForPegawai,
   suggestUsernameFromNama,
 } from '../utils/pegawaiUserLink';
@@ -96,10 +99,29 @@ const TABS: Array<{ id: PengaturanSubmenuId; label: string }> = [
   { id: 'panduan-setup', label: 'Panduan & Checklist' },
 ];
 
+function findMatchingPegawai(
+  list: PegawaiRecord[],
+  nip?: string | null,
+  nama?: string | null,
+): PegawaiRecord | null {
+  const nipKey = normalizeNipKey(nip);
+  if (nipKey) {
+    const byNip = list.find((p) => normalizeNipKey(p.nip) === nipKey);
+    if (byNip) return byNip;
+  }
+  const nameKey = String(nama || '').trim().toLowerCase();
+  if (nameKey) {
+    const byName = list.find((p) => p.nama.trim().toLowerCase() === nameKey);
+    if (byName) return byName;
+  }
+  return null;
+}
+
 export const PengaturanView: React.FC = () => {
   const {
     snapshot,
     currentUser,
+    setActiveMenu,
     pengaturanSubmenu,
     setPengaturanSubmenu,
     themeMode,
@@ -205,10 +227,12 @@ export const PengaturanView: React.FC = () => {
   } | null>(null);
   const [deletingMaster, setDeletingMaster] = useState(false);
 
-  // WA & Penandatangan
+  // WA & Penandatangan (terhubung ke Data Pegawai sebagai single source)
+  const [signerPegawaiId, setSignerPegawaiId] = useState('');
   const [signerNama, setSignerNama] = useState(snapshot.config.pejabatPenandatanganNama);
   const [signerNip, setSignerNip] = useState(snapshot.config.pejabatPenandatanganNip);
   const [signerJabatan, setSignerJabatan] = useState(snapshot.config.pejabatPenandatanganJabatan);
+  const [newWaPegawaiId, setNewWaPegawaiId] = useState('');
   const [newWaNama, setNewWaNama] = useState('');
   const [newWaJabatan, setNewWaJabatan] = useState('');
   const [newWaNo, setNewWaNo] = useState('');
@@ -258,6 +282,7 @@ export const PengaturanView: React.FC = () => {
   const [unitKode, setUnitKode] = useState('');
   const [unitNama, setUnitNama] = useState('');
   const [unitTingkat, setUnitTingkat] = useState<1 | 2>(2);
+  const [unitPimpinanPegawaiId, setUnitPimpinanPegawaiId] = useState('');
   const [unitNamaPimpinan, setUnitNamaPimpinan] = useState('');
   const [unitNipPimpinan, setUnitNipPimpinan] = useState('');
   const [unitJabatanPimpinan, setUnitJabatanPimpinan] = useState('');
@@ -664,6 +689,71 @@ export const PengaturanView: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    const matched = findMatchingPegawai(
+      snapshot.dataPegawai || [],
+      snapshot.config.pejabatPenandatanganNip,
+      snapshot.config.pejabatPenandatanganNama,
+    );
+    setSignerPegawaiId(matched?.pegawaiId || '');
+    setSignerNama(snapshot.config.pejabatPenandatanganNama);
+    setSignerNip(snapshot.config.pejabatPenandatanganNip);
+    setSignerJabatan(snapshot.config.pejabatPenandatanganJabatan);
+  }, [
+    snapshot.config.pejabatPenandatanganNama,
+    snapshot.config.pejabatPenandatanganNip,
+    snapshot.config.pejabatPenandatanganJabatan,
+    snapshot.dataPegawai,
+  ]);
+
+  const handleSelectWaPegawai = (nextId: string, matched: PegawaiRecord | null) => {
+    setNewWaPegawaiId(nextId);
+    if (!matched) {
+      setNewWaNama('');
+      setNewWaJabatan('');
+      return;
+    }
+    setNewWaNama(matched.nama);
+    setNewWaJabatan(matched.jabatan || 'Pelaksana TURT');
+    // Isi otomatis nomor WA bila tersedia pada akun user dengan NIP/nama yang sama
+    const nipKey = normalizeNipKey(matched.nip);
+    const nameKey = matched.nama.trim().toLowerCase();
+    const matchedUser =
+      (nipKey
+        ? snapshot.users.find((u) => normalizeNipKey(u.nip) === nipKey && Boolean(u.noWa?.trim()))
+        : undefined) ||
+      snapshot.users.find(
+        (u) => u.nama.trim().toLowerCase() === nameKey && Boolean(u.noWa?.trim()),
+      );
+    if (matchedUser?.noWa) {
+      setNewWaNo(matchedUser.noWa);
+    }
+  };
+
+  const handleSelectSignerPegawai = (nextId: string, matched: PegawaiRecord | null) => {
+    setSignerPegawaiId(nextId);
+    if (!matched) {
+      return;
+    }
+    setSignerNama(matched.nama);
+    setSignerNip(matched.nip || '-');
+    if (matched.jabatan) {
+      setSignerJabatan(matched.jabatan);
+    }
+  };
+
+  const handleSelectUnitPimpinan = (nextId: string, matched: PegawaiRecord | null) => {
+    setUnitPimpinanPegawaiId(nextId);
+    if (!matched) {
+      return;
+    }
+    setUnitNamaPimpinan(matched.nama);
+    setUnitNipPimpinan(matched.nip || '-');
+    setUnitJabatanPimpinan(
+      matched.jabatan || (unitNama.trim() ? `Kepala ${unitNama.trim()}` : ''),
+    );
+  };
+
   const openCreateUnitModal = () => {
     if (!isAdmin) {
       notify('error', 'Hanya Admin yang dapat merekam unit kerja baru.');
@@ -673,6 +763,7 @@ export const PengaturanView: React.FC = () => {
     setUnitKode('');
     setUnitNama('');
     setUnitTingkat(2);
+    setUnitPimpinanPegawaiId('');
     setUnitNamaPimpinan('');
     setUnitNipPimpinan('');
     setUnitJabatanPimpinan('');
@@ -684,10 +775,16 @@ export const PengaturanView: React.FC = () => {
       notify('error', 'Hanya Admin yang dapat mengubah unit kerja.');
       return;
     }
+    const matched = findMatchingPegawai(
+      snapshot.dataPegawai || [],
+      unit.nipPimpinan,
+      unit.namaPimpinan,
+    );
     setEditingUnit(unit);
     setUnitKode(unit.kodeUnit);
     setUnitNama(unit.namaUnit);
     setUnitTingkat(unit.tingkatPimpinan);
+    setUnitPimpinanPegawaiId(matched?.pegawaiId || '');
     setUnitNamaPimpinan(unit.namaPimpinan);
     setUnitNipPimpinan(unit.nipPimpinan || '');
     setUnitJabatanPimpinan(unit.jabatanPimpinan || '');
@@ -701,7 +798,7 @@ export const PengaturanView: React.FC = () => {
       return;
     }
     if (!unitKode.trim() || !unitNama.trim() || !unitNamaPimpinan.trim()) {
-      notify('error', 'Kode unit, nama unit kerja, dan nama pimpinan aktif wajib diisi.');
+      notify('error', 'Kode unit, nama unit kerja, dan pimpinan aktif (dari Data Pegawai) wajib diisi.');
       return;
     }
 
@@ -3937,122 +4034,194 @@ export const PengaturanView: React.FC = () => {
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="space-y-4 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-                Nomor WhatsApp Pelaksana TURT
-              </h2>
+              <div>
+                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+                  Nomor WhatsApp Pelaksana TURT
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Nama dan jabatan petugas terhubung langsung ke Data Pegawai sebagai single source.
+                </p>
+              </div>
               <div className="space-y-2 text-xs">
-                {snapshot.config.waContacts.map((w) => (
-                  <div key={w.id} className="flex items-center justify-between rounded-lg border border-[#E5EAF1] p-2.5 dark:border-[#1E3557]">
-                    <div>
-                      <p className="font-semibold text-slate-900 dark:text-white">{w.nama} (Pelaksana TURT)</p>
-                      <p className="font-mono-tabular text-slate-500 dark:text-slate-400">{w.noWa} · {w.jabatan}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = snapshot.config.waContacts.filter((x) => x.id !== w.id);
-                        performAction('updateConfig', { waContacts: next })
-                          .then(() => notify('success', 'Kontak WA dihapus.'))
-                          .catch((err) => notify('error', err instanceof Error ? err.message : 'Gagal menghapus kontak WA.'));
-                      }}
-                      className="text-rose-600 hover:underline dark:text-rose-400"
-                    >
-                      Hapus
-                    </button>
+                {snapshot.config.waContacts.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-[#E5EAF1] px-3 py-4 text-center text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                    Belum ada kontak WA Pelaksana TURT tersimpan.
+                  </p>
+                ) : (
+                  snapshot.config.waContacts.map((w) => {
+                    const isLinked = Boolean(findMatchingPegawai(pegawaiPickerList, null, w.nama));
+                    return (
+                      <div key={w.id} className="flex items-start justify-between gap-2 rounded-lg border border-[#E5EAF1] p-2.5 dark:border-[#1E3557]">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900 dark:text-white">{w.nama} (Pelaksana TURT)</p>
+                          <p className="font-mono-tabular text-slate-500 dark:text-slate-400">{w.noWa} · {w.jabatan}</p>
+                          {!isLinked && (
+                            <p className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-300">
+                              Belum tertaut Data Pegawai
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = snapshot.config.waContacts.filter((x) => x.id !== w.id);
+                            performAction('updateConfig', { waContacts: next })
+                              .then(() => notify('success', 'Kontak WA dihapus.'))
+                              .catch((err) => notify('error', err instanceof Error ? err.message : 'Gagal menghapus kontak WA.'));
+                          }}
+                          className="shrink-0 font-medium text-rose-600 hover:underline dark:text-rose-400"
+                        >
+                          Hapus
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+              <div className="space-y-3 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
+                <PegawaiSelectField
+                  pegawaiList={pegawaiPickerList}
+                  value={newWaPegawaiId}
+                  onChange={handleSelectWaPegawai}
+                  label="Nama Petugas (Data Pegawai)"
+                  allowEmpty
+                  emptyOptionLabel="-- Pilih Petugas dari Data Pegawai --"
+                  searchPlaceholder="Cari nama, NIP, atau jabatan petugas..."
+                  onEmptyAction={() => setActiveMenu('kehadiran-pegawai')}
+                  compact
+                />
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                      No WA (628xxx)
+                    </label>
+                    <input
+                      type="text"
+                      value={newWaNo}
+                      onChange={(e) => setNewWaNo(e.target.value)}
+                      placeholder="Contoh: 6281234567890"
+                      className="font-mono-tabular min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                    />
                   </div>
-                ))}
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                      Jabatan (otomatis dari Data Pegawai)
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={newWaJabatan}
+                      placeholder="Terisi saat pegawai dipilih"
+                      className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#081326] dark:text-slate-200"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={pegawaiPickerList.length === 0}
+                  onClick={() => {
+                    if (!newWaPegawaiId || !newWaNama.trim()) {
+                      notify('error', 'Pilih nama petugas terlebih dahulu dari Data Pegawai.');
+                      return;
+                    }
+                    if (!newWaNo.trim()) {
+                      notify('error', 'Nomor WhatsApp petugas wajib diisi.');
+                      return;
+                    }
+                    const next = [
+                      ...snapshot.config.waContacts,
+                      {
+                        id: `wa-${Date.now()}`,
+                        nama: newWaNama.trim(),
+                        jabatan: newWaJabatan.trim() || 'Pelaksana TURT',
+                        peran: 'Pelaksana TURT' as const,
+                        noWa: newWaNo.trim(),
+                      },
+                    ];
+                    performAction('updateConfig', { waContacts: next })
+                      .then(() => {
+                        setNewWaPegawaiId('');
+                        setNewWaNama('');
+                        setNewWaNo('');
+                        setNewWaJabatan('');
+                        notify('success', 'Kontak WA Pelaksana TURT ditambahkan.');
+                      })
+                      .catch((err) => notify('error', err instanceof Error ? err.message : 'Gagal menyimpan kontak WA.'));
+                  }}
+                  className="min-h-[40px] rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0"
+                >
+                  Simpan Kontak WA
+                </button>
               </div>
-              <div className="grid grid-cols-2 gap-2 pt-2">
-                <input
-                  type="text"
-                  value={newWaNama}
-                  onChange={(e) => setNewWaNama(e.target.value)}
-                  placeholder="Nama Petugas"
-                  className="rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-                />
-                <input
-                  type="text"
-                  value={newWaNo}
-                  onChange={(e) => setNewWaNo(e.target.value)}
-                  placeholder="No WA (628xxx)"
-                  className="font-mono-tabular rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-                />
-                <input
-                  type="text"
-                  value={newWaJabatan}
-                  onChange={(e) => setNewWaJabatan(e.target.value)}
-                  placeholder="Jabatan"
-                  className="rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-                />
-                <input
-                  type="text"
-                  readOnly
-                  value="Pelaksana TURT"
-                  aria-label="Peran kontak WhatsApp"
-                  className="rounded-lg border border-[#E5EAF1] bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:border-[#1E3557] dark:bg-[#081326] dark:text-slate-200"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!newWaNama || !newWaNo) return;
-                  const next = [
-                    ...snapshot.config.waContacts,
-                    { id: `wa-${Date.now()}`, nama: newWaNama, jabatan: newWaJabatan, peran: 'Pelaksana TURT' as const, noWa: newWaNo },
-                  ];
-                  performAction('updateConfig', { waContacts: next })
-                    .then(() => {
-                      setNewWaNama('');
-                      setNewWaNo('');
-                      setNewWaJabatan('');
-                      notify('success', 'Kontak WA Pelaksana TURT ditambahkan.');
-                    })
-                    .catch((err) => notify('error', err instanceof Error ? err.message : 'Gagal menyimpan kontak WA.'));
-                }}
-                className="rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
-              >
-                Simpan Kontak WA
-              </button>
             </div>
 
             <div className="space-y-4 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-                Pejabat Penandatangan Laporan PDF
-              </h2>
-              <div className="space-y-2.5 text-xs">
-                <input
-                  type="text"
-                  value={signerJabatan}
-                  onChange={(e) => setSignerJabatan(e.target.value)}
-                  placeholder="Jabatan Penandatangan"
-                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              <div>
+                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+                  Pejabat Penandatangan Laporan PDF
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Pilih pejabat dari Data Pegawai agar nama dan NIP selalu konsisten di seluruh laporan PDF.
+                </p>
+              </div>
+              <div className="space-y-3 text-xs">
+                <PegawaiSelectField
+                  pegawaiList={pegawaiPickerList}
+                  value={signerPegawaiId}
+                  onChange={handleSelectSignerPegawai}
+                  label="Nama Pejabat Penandatangan (Data Pegawai)"
+                  allowEmpty
+                  emptyOptionLabel="-- Pilih Pejabat dari Data Pegawai --"
+                  searchPlaceholder="Cari nama, NIP, atau jabatan pejabat..."
+                  onEmptyAction={() => setActiveMenu('kehadiran-pegawai')}
                 />
-                <input
-                  type="text"
-                  value={signerNama}
-                  onChange={(e) => setSignerNama(e.target.value)}
-                  placeholder="Nama Pejabat"
-                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-                />
-                <input
-                  type="text"
-                  value={signerNip}
-                  onChange={(e) => setSignerNip(e.target.value)}
-                  placeholder="NIP Pejabat"
-                  className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-                />
+                {!signerPegawaiId && signerNama.trim() && (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+                    Nilai saat ini ({signerNama}) belum terhubung ke Data Pegawai. Pilih pejabat dari Data Pegawai untuk menyinkronkan nama dan NIP.
+                  </p>
+                )}
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                      Jabatan Penandatangan
+                    </label>
+                    <input
+                      type="text"
+                      value={signerJabatan}
+                      onChange={(e) => setSignerJabatan(e.target.value)}
+                      placeholder="Contoh: Kepala Bagian Umum / Plh."
+                      className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                      NIP Pejabat (otomatis dari Data Pegawai)
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={signerNip}
+                      placeholder="Terisi otomatis"
+                      className="font-mono-tabular min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-slate-50 px-3 py-2 text-xs text-slate-700 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#081326] dark:text-slate-200"
+                    />
+                  </div>
+                </div>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    if (!signerNama.trim()) {
+                      notify('error', 'Pilih pejabat penandatangan dari Data Pegawai terlebih dahulu.');
+                      return;
+                    }
                     performAction('updateConfig', {
-                      pejabatPenandatanganNama: signerNama,
-                      pejabatPenandatanganNip: signerNip,
-                      pejabatPenandatanganJabatan: signerJabatan,
+                      pejabatPenandatanganNama: signerNama.trim(),
+                      pejabatPenandatanganNip: signerNip.trim() || '-',
+                      pejabatPenandatanganJabatan: signerJabatan.trim(),
                     })
                       .then(() => notify('success', 'Pejabat penandatangan laporan diperbarui.'))
-                      .catch((err) => notify('error', err instanceof Error ? err.message : 'Gagal memperbarui penandatangan.'))
-                  }
-                  className="rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
+                      .catch((err) => notify('error', err instanceof Error ? err.message : 'Gagal memperbarui penandatangan.'));
+                  }}
+                  className="min-h-[40px] rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-0"
                 >
                   Simpan Penandatangan
                 </button>
@@ -4115,6 +4284,11 @@ export const PengaturanView: React.FC = () => {
                     <p className="font-mono-tabular mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                       NIP: {u.nipPimpinan || '-'}
                     </p>
+                    {!findMatchingPegawai(pegawaiPickerList, u.nipPimpinan, u.namaPimpinan) && (
+                      <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+                        Belum tertaut Data Pegawai
+                      </p>
+                    )}
                   </div>
 
                   {isAdmin && (
@@ -4174,7 +4348,12 @@ export const PengaturanView: React.FC = () => {
                         {u.namaUnit}
                       </td>
                       <td className="py-3 pr-3 align-top font-medium text-slate-800 dark:text-slate-200">
-                        {u.namaPimpinan}
+                        <p>{u.namaPimpinan}</p>
+                        {!findMatchingPegawai(pegawaiPickerList, u.nipPimpinan, u.namaPimpinan) && (
+                          <p className="mt-0.5 text-[11px] font-normal text-amber-700 dark:text-amber-300">
+                            Belum tertaut Data Pegawai
+                          </p>
+                        )}
                       </td>
                       <td className="py-3 pr-3 align-top">
                         <p className="text-slate-700 dark:text-slate-300">{u.jabatanPimpinan}</p>
@@ -5503,32 +5682,42 @@ export const PengaturanView: React.FC = () => {
               />
             </div>
 
+            <div className="sm:col-span-2">
+              <PegawaiSelectField
+                pegawaiList={pegawaiPickerList}
+                value={unitPimpinanPegawaiId}
+                onChange={handleSelectUnitPimpinan}
+                label="Nama Pimpinan Aktif (Data Pegawai)"
+                required={!unitNamaPimpinan.trim()}
+                allowEmpty={Boolean(editingUnit && unitNamaPimpinan.trim())}
+                emptyOptionLabel="-- Pilih Pimpinan dari Data Pegawai --"
+                searchPlaceholder="Cari nama, NIP, jabatan, atau unit pimpinan..."
+                onEmptyAction={() => {
+                  setUnitModalOpen(false);
+                  setActiveMenu('kehadiran-pegawai');
+                }}
+              />
+              {!unitPimpinanPegawaiId && editingUnit && unitNamaPimpinan.trim() && (
+                <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+                  Pimpinan saat ini ({unitNamaPimpinan}) belum terhubung ke Data Pegawai. Pilih dari daftar di atas untuk menyinkronkan nama dan NIP.
+                </p>
+              )}
+            </div>
+
             <div>
               <label className="mb-1 block font-medium text-slate-700 dark:text-slate-300">
-                Nama Pimpinan Aktif <span className="text-rose-500">*</span>
+                NIP Pimpinan (otomatis dari Data Pegawai)
               </label>
               <input
                 type="text"
-                required
-                value={unitNamaPimpinan}
-                onChange={(e) => setUnitNamaPimpinan(e.target.value)}
-                placeholder="Nama lengkap & gelar pimpinan"
-                className="w-full rounded-lg border border-[#E5EAF1] px-3 py-2 text-xs dark:border-[#1E3557] dark:bg-[#091830]"
+                readOnly
+                value={unitNipPimpinan}
+                placeholder="Terisi otomatis"
+                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-slate-50 px-3 py-2 text-xs text-slate-700 dark:border-[#1E3557] dark:bg-[#081326] dark:text-slate-200"
               />
             </div>
 
             <div>
-              <label className="mb-1 block font-medium text-slate-700 dark:text-slate-300">NIP Pimpinan</label>
-              <input
-                type="text"
-                value={unitNipPimpinan}
-                onChange={(e) => setUnitNipPimpinan(e.target.value)}
-                placeholder="18 digit NIP"
-                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] px-3 py-2 text-xs dark:border-[#1E3557] dark:bg-[#091830]"
-              />
-            </div>
-
-            <div className="sm:col-span-2">
               <label className="mb-1 block font-medium text-slate-700 dark:text-slate-300">
                 Jabatan Pimpinan
               </label>

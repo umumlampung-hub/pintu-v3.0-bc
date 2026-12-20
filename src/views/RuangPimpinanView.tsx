@@ -14,7 +14,7 @@ import {
   paginateList,
 } from '../utils/formatters';
 import { buildMorningBriefText, copyTextToClipboard } from '../utils/morningBrief';
-import { canViewMtlDashboard, hasRole } from '../utils/rbac';
+import { canViewMtlDashboard, canViewNko, hasRole } from '../utils/rbac';
 
 export const RuangPimpinanView: React.FC = () => {
   const { snapshot, currentUser, performAction, notify, setSelectedAgendaDetail } = usePintu();
@@ -33,6 +33,7 @@ export const RuangPimpinanView: React.FC = () => {
   const [includeTomorrow, setIncludeTomorrow] = useState(true);
   const [includeSdm, setIncludeSdm] = useState(true);
   const [includePendingAndExpiry, setIncludePendingAndExpiry] = useState(true);
+  const [includeMtlAndNko, setIncludeMtlAndNko] = useState(true);
   const [selectedWaContactId, setSelectedWaContactId] = useState('');
   const [briefCopied, setBriefCopied] = useState(false);
   const [followUpPage, setFollowUpPage] = useState(1);
@@ -56,6 +57,7 @@ export const RuangPimpinanView: React.FC = () => {
   );
   const canViewExecutiveBrief = canGenerateBrief;
   const canShowMtlDashboard = canViewMtlDashboard(currentUser);
+  const canViewMtlOrNko = canShowMtlDashboard || canViewNko(currentUser);
 
   const morningBrief = useMemo(() => {
     return snapshot.agenda
@@ -80,9 +82,21 @@ export const RuangPimpinanView: React.FC = () => {
         includeTomorrow,
         includeSdm,
         includePendingAndExpiry,
+        includeMtlAndNko: canViewMtlOrNko && includeMtlAndNko,
+        currentUser,
         urgentExpiryCount,
       }),
-    [snapshot, today, includeTomorrow, includeSdm, includePendingAndExpiry, urgentExpiryCount],
+    [
+      snapshot,
+      today,
+      includeTomorrow,
+      includeSdm,
+      includePendingAndExpiry,
+      canViewMtlOrNko,
+      includeMtlAndNko,
+      currentUser,
+      urgentExpiryCount,
+    ],
   );
 
   const whatsappBriefHref = useMemo(() => {
@@ -160,6 +174,8 @@ export const RuangPimpinanView: React.FC = () => {
           dkroRecords={snapshot.config.mtlDkroRecords || []}
           unitKerja={snapshot.unitKerja || []}
           currentUser={currentUser}
+          appName={snapshot.config.namaAplikasi}
+          onNotify={notify}
         />
       </div>
     );
@@ -273,6 +289,20 @@ export const RuangPimpinanView: React.FC = () => {
                   Sertakan Persetujuan Tertunda &amp; Pengingat Masa Berlaku
                 </span>
               </label>
+
+              {canViewMtlOrNko && (
+                <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-2.5 dark:border-[#1E3557] dark:bg-[#091830]">
+                  <input
+                    type="checkbox"
+                    checked={includeMtlAndNko}
+                    onChange={(e) => setIncludeMtlAndNko(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-pintu-primary"
+                  />
+                  <span className="text-slate-700 dark:text-slate-200">
+                    Sertakan Pengingat MTL &amp; Sorotan NKO
+                  </span>
+                </label>
+              )}
 
               <div>
                 <label className="mb-1 block font-medium text-slate-700 dark:text-slate-300">
@@ -440,6 +470,8 @@ export const RuangPimpinanView: React.FC = () => {
           dkroRecords={snapshot.config.mtlDkroRecords || []}
           unitKerja={snapshot.unitKerja || []}
           currentUser={currentUser}
+          appName={snapshot.config.namaAplikasi}
+          onNotify={notify}
         />
       )}
 

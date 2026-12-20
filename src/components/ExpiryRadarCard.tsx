@@ -25,9 +25,18 @@ interface ExpiryRadarCardProps {
   alerts: ExpiryAlertItem[];
   onNavigateMenu: (menu: MenuId) => void;
   compact?: boolean;
+  allowedCategories?: ExpiryCategory[];
 }
 
-const ALL_CATEGORIES: ExpiryCategory[] = ['SIP Laptop', 'Rumah Dinas', 'Kendaraan', 'Plh/Plt'];
+const ALL_CATEGORIES: ExpiryCategory[] = [
+  'SIP Laptop',
+  'Rumah Dinas',
+  'Kendaraan',
+  'Plh/Plt',
+  'MTL DAMS',
+  'MTL DKRO',
+  'Kinerja NKO',
+];
 
 const DOC_TYPE_TO_CATEGORY: Record<ExpiryDocumentType, ExpiryCategory> = {
   'SIP Laptop': 'SIP Laptop',
@@ -35,6 +44,9 @@ const DOC_TYPE_TO_CATEGORY: Record<ExpiryDocumentType, ExpiryCategory> = {
   'Pajak / KIR Kendaraan': 'Kendaraan',
   'Servis Kendaraan': 'Kendaraan',
   'Surat Plh/Plt': 'Plh/Plt',
+  'MTL DAMS': 'MTL DAMS',
+  'MTL DKRO': 'MTL DKRO',
+  'Sorotan NKO': 'Kinerja NKO',
 };
 
 const ALL_DOC_TYPES: ExpiryDocumentType[] = [
@@ -43,6 +55,9 @@ const ALL_DOC_TYPES: ExpiryDocumentType[] = [
   'Pajak / KIR Kendaraan',
   'Servis Kendaraan',
   'Surat Plh/Plt',
+  'MTL DAMS',
+  'MTL DKRO',
+  'Sorotan NKO',
 ];
 
 const URGENCY_BADGE_MAP: Record<
@@ -73,7 +88,34 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
   alerts,
   onNavigateMenu,
   compact = false,
+  allowedCategories,
 }) => {
+  const visibleCategories = useMemo(
+    () =>
+      allowedCategories && allowedCategories.length > 0
+        ? ALL_CATEGORIES.filter((c) => allowedCategories.includes(c))
+        : ALL_CATEGORIES,
+    [allowedCategories],
+  );
+  const hasAssets = visibleCategories.some((c) =>
+    c === 'SIP Laptop' || c === 'Rumah Dinas' || c === 'Kendaraan' || c === 'Plh/Plt',
+  );
+  const hasPerf = visibleCategories.some((c) =>
+    c === 'MTL DAMS' || c === 'MTL DKRO' || c === 'Kinerja NKO',
+  );
+  const cardTitle =
+    hasAssets && hasPerf
+      ? 'Radar Pengingat Dokumen, Kendaraan & Kinerja'
+      : hasPerf
+        ? 'Radar Pengingat MTL & Kinerja NKO'
+        : 'Pengingat Masa Berlaku Dokumen & Kendaraan';
+  const emptyText =
+    hasAssets && hasPerf
+      ? 'Seluruh masa berlaku aset, tenggat MTL DAMS/DKRO, dan sorotan NKO dalam kondisi aman.'
+      : hasPerf
+        ? 'Tidak ada tenggat MTL DAMS/DKRO (≤7 hari/lewat batas) maupun sorotan NKO yang memerlukan perhatian.'
+        : 'Seluruh masa berlaku SIP Laptop, Rumah Dinas, Kendaraan Dinas, dan Plh/Plt dalam kondisi aman.';
+
   const counts = useMemo(() => {
     let lewat = 0;
     let segera = 0;
@@ -83,6 +125,9 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
       'Rumah Dinas': 0,
       Kendaraan: 0,
       'Plh/Plt': 0,
+      'MTL DAMS': 0,
+      'MTL DKRO': 0,
+      'Kinerja NKO': 0,
     };
     const byDocType: Record<ExpiryDocumentType, number> = {
       'SIP Laptop': 0,
@@ -90,6 +135,9 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
       'Pajak / KIR Kendaraan': 0,
       'Servis Kendaraan': 0,
       'Surat Plh/Plt': 0,
+      'MTL DAMS': 0,
+      'MTL DKRO': 0,
+      'Sorotan NKO': 0,
     };
 
     for (const a of alerts) {
@@ -161,9 +209,12 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
   }, [alerts, selectedCategory, selectedDocType, searchQuery]);
 
   const docTypeOptions = useMemo(() => {
-    if (selectedCategory === 'Semua') return ALL_DOC_TYPES;
-    return ALL_DOC_TYPES.filter((dt) => DOC_TYPE_TO_CATEGORY[dt] === selectedCategory);
-  }, [selectedCategory]);
+    const allowedDocTypes = ALL_DOC_TYPES.filter((dt) =>
+      visibleCategories.includes(DOC_TYPE_TO_CATEGORY[dt]),
+    );
+    if (selectedCategory === 'Semua') return allowedDocTypes;
+    return allowedDocTypes.filter((dt) => DOC_TYPE_TO_CATEGORY[dt] === selectedCategory);
+  }, [selectedCategory, visibleCategories]);
 
   const paged = paginateList(filteredAlerts, page, compact ? 4 : 5);
 
@@ -193,17 +244,15 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
           </span>
           <div className="min-w-0 flex-1">
             <h2 className="font-display text-sm font-semibold text-slate-900 sm:text-base dark:text-slate-100">
-              Pengingat Masa Berlaku Dokumen &amp; Kendaraan
+              {cardTitle}
             </h2>
             {counts.total === 0 ? (
-              <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-                Seluruh masa berlaku SIP Laptop, Rumah Dinas, Kendaraan Dinas, dan Plh/Plt dalam kondisi aman.
-              </p>
+              <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">{emptyText}</p>
             ) : (
               <p className="font-mono-tabular mt-0.5 text-xs text-slate-600 dark:text-slate-300">
                 {counts.total} item perlu perhatian
                 {counts.lewat > 0 ? ` · ${counts.lewat} lewat batas` : ''}
-                {counts.segera > 0 ? ` · ${counts.segera} segera (≤7 hari)` : ''}
+                {counts.segera > 0 ? ` · ${counts.segera} segera` : ''}
                 {counts.mendekati > 0 ? ` · ${counts.mendekati} mendekati` : ''}
               </p>
             )}
@@ -236,7 +285,7 @@ export const ExpiryRadarCard: React.FC<ExpiryRadarCardProps> = ({
 
       {counts.total > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-1 rounded-lg border border-transparent bg-[#F3F5F9] p-1 dark:border-[#243B61] dark:bg-[#0A162B]">
-          {(['Semua', ...ALL_CATEGORIES] as const).map((cat) => {
+          {(['Semua', ...visibleCategories] as const).map((cat) => {
             const active = selectedCategory === cat;
             const catCount = cat === 'Semua' ? counts.total : counts.byCategory[cat] || 0;
             return (

@@ -4,14 +4,18 @@ import {
   BarChart3,
   Building2,
   Calendar,
+  Check,
+  Copy,
   ExternalLink,
   Eye,
   Lightbulb,
   Search,
+  Send,
   X,
 } from 'lucide-react';
 import type { MtlDamsRecord, MtlDkroRecord, UnitKerja, UserAccount } from '../types/pintu';
 import { formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
+import { buildMtlWhatsAppReminderText, copyTextToClipboard } from '../utils/morningBrief';
 import { resolveMtlUnitRelation, type MtlUnitRelation } from '../utils/mtlAccess';
 import {
   extractMtlProgressPercent,
@@ -28,6 +32,8 @@ interface MtlExecutiveDashboardProps {
   dkroRecords: MtlDkroRecord[];
   unitKerja: UnitKerja[];
   currentUser: UserAccount | null;
+  appName?: string;
+  onNotify?: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
 type SourceFilter = 'semua' | 'dams' | 'dkro';
@@ -139,6 +145,8 @@ export const MtlExecutiveDashboard: React.FC<MtlExecutiveDashboardProps> = ({
   dkroRecords,
   unitKerja,
   currentUser,
+  appName,
+  onNotify,
 }) => {
   const todayIso = useMemo(() => getTodayWib(), []);
   const scopedToUnit = useMemo(() => isMtlScopedToUnit(currentUser), [currentUser]);
@@ -153,6 +161,7 @@ export const MtlExecutiveDashboard: React.FC<MtlExecutiveDashboardProps> = ({
   const [searchText, setSearchText] = useState('');
   const [page, setPage] = useState(1);
   const [detailItem, setDetailItem] = useState<CombinedMtlItem | null>(null);
+  const [waCopied, setWaCopied] = useState(false);
 
   const allItems = useMemo<CombinedMtlItem[]>(() => {
     const out: CombinedMtlItem[] = [];
@@ -393,10 +402,41 @@ export const MtlExecutiveDashboard: React.FC<MtlExecutiveDashboardProps> = ({
 
   const hasFilter = selectedUic !== 'Semua' || searchText.trim() !== '';
 
+  const scopeLabel = scopedToUnit
+    ? myUnit?.namaUnit || 'Unit belum terpetakan'
+    : 'Seluruh Unit Kerja Kanwil DJPb Provinsi Lampung';
+
+  const waReminderText = useMemo(
+    () =>
+      buildMtlWhatsAppReminderText({
+        items: activeItems,
+        todayWib: todayIso,
+        scopeLabel,
+        appName,
+      }),
+    [activeItems, todayIso, scopeLabel, appName],
+  );
+
+  const waReminderHref = useMemo(
+    () => `https://wa.me/?text=${encodeURIComponent(waReminderText)}`,
+    [waReminderText],
+  );
+
+  const handleCopyWaReminder = async () => {
+    const ok = await copyTextToClipboard(waReminderText);
+    if (ok) {
+      setWaCopied(true);
+      onNotify?.('success', 'Pengingat tenggat MTL untuk WhatsApp berhasil disalin.');
+      setTimeout(() => setWaCopied(false), 2000);
+    } else {
+      onNotify?.('error', 'Browser memblokir salin otomatis. Gunakan tombol Kirim WA.');
+    }
+  };
+
   return (
     <section className="space-y-4">
       {/* Header Bagian Dashboard MTL */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-[#E5EAF1] bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5 dark:border-[#243B61] dark:bg-[#0F1F38]">
+      <div className="flex flex-col gap-3 rounded-2xl border border-[#E5EAF1] bg-white p-4 lg:flex-row lg:items-center lg:justify-between sm:p-5 dark:border-[#243B61] dark:bg-[#0F1F38]">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-xs font-semibold text-pintu-ink dark:text-pintu-accent-dark">
             <BarChart3 className="h-4 w-4 shrink-0" />
@@ -407,46 +447,73 @@ export const MtlExecutiveDashboard: React.FC<MtlExecutiveDashboardProps> = ({
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             {scopedToUnit
-              ? `Cakupan unit Anda (UIC Utama & Pendukung): ${myUnit?.namaUnit || 'Unit belum terpetakan'}`
-              : 'Cakupan: Seluruh Unit Kerja Kanwil DJPb Provinsi Lampung'}
+              ? `Cakupan unit Anda (UIC Utama & Pendukung): ${scopeLabel} · Baca-saja, pembaruan oleh SDM & Kinerja`
+              : `Cakupan: ${scopeLabel}`}
           </p>
         </div>
 
-        {/* Segmented Source Toggle */}
-        <div
-          role="tablist"
-          aria-label="Pilih sumber MTL"
-          className="inline-flex shrink-0 self-start rounded-xl bg-[#F3F5F9] p-1 sm:self-auto dark:bg-[#0A162B]"
-        >
-          {(
-            [
-              { key: 'semua', label: 'Semua' },
-              { key: 'dams', label: `DAMS (${damsItems.length})` },
-              { key: 'dkro', label: `DKRO (${dkroItems.length})` },
-            ] as const
-          ).map((tab) => {
-            const active = sourceFilter === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  setSourceFilter(tab.key);
-                  setSelectedUic('Semua');
-                  setPage(1);
-                }}
-                className={`min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition whitespace-nowrap sm:min-h-[34px] ${
-                  active
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-[#1A3359] dark:text-white'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
+          {/* Tombol Pengingat WhatsApp */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCopyWaReminder}
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3.5 text-xs font-semibold whitespace-nowrap text-slate-800 transition hover:bg-[#F3F5F9] sm:min-h-[38px] dark:border-[#29436E] dark:bg-[#0A162B] dark:text-slate-100 dark:hover:bg-[#13294B]"
+            >
+              {waCopied ? (
+                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 shrink-0" />
+              )}
+              {waCopied ? 'Tersalin' : 'Salin Pengingat WA'}
+            </button>
+            <a
+              href={waReminderHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold whitespace-nowrap text-white transition hover:bg-emerald-700 sm:min-h-[38px]"
+            >
+              <Send className="h-3.5 w-3.5 shrink-0" />
+              Kirim WA
+            </a>
+          </div>
+
+          {/* Segmented Source Toggle */}
+          <div
+            role="tablist"
+            aria-label="Pilih sumber MTL"
+            className="inline-flex shrink-0 self-start rounded-xl bg-[#F3F5F9] p-1 sm:self-auto dark:bg-[#0A162B]"
+          >
+            {(
+              [
+                { key: 'semua', label: 'Semua' },
+                { key: 'dams', label: `DAMS (${damsItems.length})` },
+                { key: 'dkro', label: `DKRO (${dkroItems.length})` },
+              ] as const
+            ).map((tab) => {
+              const active = sourceFilter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setSourceFilter(tab.key);
+                    setSelectedUic('Semua');
+                    setPage(1);
+                  }}
+                  className={`min-h-[40px] rounded-lg px-3.5 text-xs font-semibold transition whitespace-nowrap sm:min-h-[34px] ${
+                    active
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-[#1A3359] dark:text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 

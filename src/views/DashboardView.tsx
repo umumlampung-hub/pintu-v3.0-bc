@@ -31,7 +31,11 @@ import {
   computeJenisBelanjaTriwulanSummary,
   getAvailableBudgetYears,
 } from '../utils/budget';
-import { computeExpiryAlerts } from '../utils/expiryRadar';
+import {
+  canAccessExpiryRadar,
+  computeExpiryAlerts,
+  getAllowedExpiryCategories,
+} from '../utils/expiryRadar';
 import {
   addDaysIso,
   formatRentangJamWib,
@@ -293,7 +297,11 @@ export const DashboardView: React.FC = () => {
 
   const canRecordAgenda = canAccessMenu(currentUser, 'rekam-agenda');
   const canViewKalender = canAccessMenu(currentUser, 'kalender');
-  const canViewExpiryRadar = hasRole(currentUser, 'Admin', 'Pelaksana TURT');
+  const canViewExpiryRadar = canAccessExpiryRadar(currentUser);
+  const allowedExpiryCategories = useMemo(
+    () => getAllowedExpiryCategories(currentUser),
+    [currentUser],
+  );
   const canGenerateBrief = hasRole(
     currentUser,
     'Admin',
@@ -314,6 +322,8 @@ export const DashboardView: React.FC = () => {
       includeTomorrow: true,
       includeSdm: true,
       includePendingAndExpiry: true,
+      includeMtlAndNko: true,
+      currentUser,
       urgentExpiryCount: expiryAlerts.length,
     });
     const ok = await copyTextToClipboard(text);
@@ -829,7 +839,11 @@ export const DashboardView: React.FC = () => {
       {!isSekelik && (
         <>
           {canViewExpiryRadar && (
-            <ExpiryRadarCard alerts={expiryAlerts} onNavigateMenu={setActiveMenu} />
+            <ExpiryRadarCard
+              alerts={expiryAlerts}
+              allowedCategories={allowedExpiryCategories}
+              onNavigateMenu={setActiveMenu}
+            />
           )}
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">

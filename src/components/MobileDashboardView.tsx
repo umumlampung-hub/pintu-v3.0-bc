@@ -21,7 +21,11 @@ import {
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
 import type { AgendaItem, MenuId } from '../types/pintu';
-import { computeExpiryAlerts } from '../utils/expiryRadar';
+import {
+  canAccessExpiryRadar,
+  computeExpiryAlerts,
+  getAllowedExpiryCategories,
+} from '../utils/expiryRadar';
 import {
   addDaysIso,
   formatRentangJamWib,
@@ -66,7 +70,11 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
   const isSekelik = isSekelikGuest(currentUser);
   const isAdmin = hasRole(currentUser, 'Admin');
   const canManageInfo = canManagePengumuman(currentUser);
-  const canViewExpiryRadar = hasRole(currentUser, 'Admin', 'Pelaksana TURT');
+  const canViewExpiryRadar = canAccessExpiryRadar(currentUser);
+  const allowedExpiryCategories = useMemo(
+    () => getAllowedExpiryCategories(currentUser),
+    [currentUser],
+  );
   const canGenerateBrief = hasRole(
     currentUser,
     'Admin',
@@ -89,6 +97,8 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
       includeTomorrow: true,
       includeSdm: true,
       includePendingAndExpiry: true,
+      includeMtlAndNko: true,
+      currentUser,
       urgentExpiryCount: expiryAlerts.length,
     });
     const ok = await copyTextToClipboard(text);
@@ -937,7 +947,12 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
       {!isSekelik && (
         <>
           {canViewExpiryRadar && (
-            <ExpiryRadarCard compact alerts={expiryAlerts} onNavigateMenu={setActiveMenu} />
+            <ExpiryRadarCard
+              compact
+              alerts={expiryAlerts}
+              allowedCategories={allowedExpiryCategories}
+              onNavigateMenu={setActiveMenu}
+            />
           )}
 
           {canViewNko(currentUser) && (

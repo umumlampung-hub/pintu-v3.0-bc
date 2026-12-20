@@ -1,4 +1,4 @@
-import { PintuDatabaseSnapshot } from '../types/pintu';
+import type { PintuDatabaseSnapshot } from '../types/pintu.ts';
 
 export function createKanwilSeedData(): PintuDatabaseSnapshot {
   const nowIso = new Date().toISOString();

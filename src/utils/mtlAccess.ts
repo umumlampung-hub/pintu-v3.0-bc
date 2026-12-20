@@ -1,5 +1,5 @@
-import type { UnitKerja, UserAccount } from '../types/pintu';
-import { getEffectiveRoles } from './rbac';
+import type { UnitKerja, UserAccount } from '../types/pintu.ts';
+import { getEffectiveRoles } from './rbac.ts';
 
 export type MtlUnitRelation = 'utama' | 'pendukung' | 'keduanya' | null;
 

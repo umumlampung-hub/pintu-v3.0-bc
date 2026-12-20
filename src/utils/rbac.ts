@@ -1,4 +1,4 @@
-import { MenuId, PermissionAction, UserAccount, UserRole } from '../types/pintu';
+import type { MenuId, PermissionAction, UserAccount, UserRole } from '../types/pintu.ts';
 
 export function normalizeUserRole(rawRole: unknown): UserRole {
   const trimmed = String(rawRole || '').trim();

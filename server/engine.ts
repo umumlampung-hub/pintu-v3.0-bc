@@ -24,6 +24,7 @@ import type {
   KinerjaSubmenuKey,
   MenuId,
   MtlDamsRecord,
+  MtlDkroRecord,
   NkoRecord,
   NkoTriwulan,
   NkoUnitJenis,
@@ -308,6 +309,9 @@ export class PintuEngine {
           }
           if (!Array.isArray(parsed.snapshot.config.mtlDamsRecords)) {
             parsed.snapshot.config.mtlDamsRecords = [];
+          }
+          if (!Array.isArray(parsed.snapshot.config.mtlDkroRecords)) {
+            parsed.snapshot.config.mtlDkroRecords = [];
           }
           if (Array.isArray(parsed.snapshot.users)) {
             for (const u of parsed.snapshot.users) {
@@ -1186,6 +1190,7 @@ export class PintuEngine {
         if (!canAccessKinerja) {
           cfgClone.kinerjaLinks = [];
           cfgClone.mtlDamsRecords = [];
+          cfgClone.mtlDkroRecords = [];
         }
         if (isPublic || !canAccessNko) {
           cfgClone.nkoRecords = [];
@@ -1307,6 +1312,7 @@ export class PintuEngine {
         if (!canAccessKinerjaFull) {
           snap.config.kinerjaLinks = [];
           snap.config.mtlDamsRecords = [];
+          snap.config.mtlDkroRecords = [];
         }
         if (!canAccessNkoFull) {
           snap.config.nkoRecords = [];
@@ -1321,6 +1327,7 @@ export class PintuEngine {
             : [];
           snap.config.kinerjaLinks = [];
           snap.config.mtlDamsRecords = [];
+          snap.config.mtlDkroRecords = [];
           snap.config.nkoRecords = [];
           snap.users = [];
           snap.auditLogs = [];
@@ -5071,10 +5078,17 @@ export class PintuEngine {
         );
         const isOnlyKinerjaOrNkoUpdate =
           updateKeys.length > 0 &&
-          updateKeys.every((k) => k === 'kinerjaLinks' || k === 'nkoRecords' || k === 'mtlDamsRecords');
+          updateKeys.every(
+            (k) =>
+              k === 'kinerjaLinks' ||
+              k === 'nkoRecords' ||
+              k === 'mtlDamsRecords' ||
+              k === 'mtlDkroRecords',
+          );
         const isOnlyNkoUpdate = updateKeys.length === 1 && updateKeys[0] === 'nkoRecords';
         const isOnlyKinerjaLinksUpdate = updateKeys.length === 1 && updateKeys[0] === 'kinerjaLinks';
         const isOnlyMtlDamsUpdate = updateKeys.length === 1 && updateKeys[0] === 'mtlDamsRecords';
+        const isOnlyMtlDkroUpdate = updateKeys.length === 1 && updateKeys[0] === 'mtlDkroRecords';
         const configEditor = this.requireRoles(
           actor,
           isOnlyKinerjaOrNkoUpdate ? ['Admin', 'Pelaksana SDM dan Kinerja'] : ['Admin'],
@@ -5364,6 +5378,81 @@ export class PintuEngine {
           }
           cfgUpdates.mtlDamsRecords = Array.from(dedupMtl.values());
         }
+        if (cfgUpdates.mtlDkroRecords !== undefined) {
+          const rawDkro = Array.isArray(cfgUpdates.mtlDkroRecords) ? cfgUpdates.mtlDkroRecords : [];
+          const dedupDkro = new Map<string, MtlDkroRecord>();
+          const nowIso = new Date().toISOString();
+          for (let idx = 0; idx < rawDkro.length; idx++) {
+            const item = rawDkro[idx];
+            if (!item || typeof item !== 'object') continue;
+            const idMtl = String(item.idMtl || '').trim().slice(0, 80);
+            const sumberMtl = String(item.sumberMtl || '').trim().slice(0, 120);
+            const perihalMtl = String(item.perihalMtl || '').trim().slice(0, 250);
+            if (!idMtl || !sumberMtl || !perihalMtl) {
+              throw new Error(
+                `Data MTL DKRO baris ${idx + 1} tidak valid. ID MTL, Sumber MTL, dan Perihal MTL wajib diisi.`,
+              );
+            }
+            const rawBatas = String(item.batasWaktu || '').trim();
+            let cleanBatas = '';
+            if (rawBatas && rawBatas !== '-') {
+              if (/^\d{4}-\d{2}-\d{2}$/.test(rawBatas)) {
+                cleanBatas = rawBatas;
+              } else if (/^\d{4}-\d{2}-\d{2}T/.test(rawBatas)) {
+                cleanBatas = rawBatas.slice(0, 10);
+              } else {
+                const dmy = rawBatas.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/);
+                if (dmy) {
+                  const d = Number(dmy[1]);
+                  const m = Number(dmy[2]);
+                  const y = Number(dmy[3]);
+                  if (m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 2000 && y <= 2100) {
+                    cleanBatas = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                  }
+                }
+              }
+              if (!cleanBatas) {
+                throw new Error(
+                  `Batas Waktu pada MTL DKRO "${idMtl}" tidak valid (gunakan format YYYY-MM-DD).`,
+                );
+              }
+            }
+            const rawTautan = String(item.tautanDokumen || '').trim();
+            let validTautan = '';
+            if (rawTautan && rawTautan !== '-') {
+              try {
+                const parsedUrl = new URL(rawTautan);
+                if (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') {
+                  validTautan = parsedUrl.toString();
+                }
+              } catch {
+                validTautan = '';
+              }
+              if (!validTautan) {
+                throw new Error(
+                  `Tautan URL Dokumen Pendukung pada MTL DKRO "${idMtl}" harus diawali https:// atau http://.`,
+                );
+              }
+            }
+            const uicPendukung = String(item.uicPendukung || '').trim().slice(0, 240);
+            const progress = String(item.progress || 'Belum Dimulai').trim().slice(0, 120) || 'Belum Dimulai';
+            dedupDkro.set(idMtl.toLowerCase(), {
+              id: String(item.id || `DKRO-${idMtl.replace(/[^a-zA-Z0-9_-]/g, '') || idx + 1}`).trim(),
+              idMtl,
+              sumberMtl,
+              perihalMtl,
+              tindakLanjutMtl: String(item.tindakLanjutMtl || '').trim().slice(0, 2000),
+              parameterPenyelesaian: String(item.parameterPenyelesaian || '').trim().slice(0, 1000),
+              uicUtama: String(item.uicUtama || '').trim().slice(0, 120),
+              ...(uicPendukung ? { uicPendukung } : {}),
+              ...(cleanBatas ? { batasWaktu: cleanBatas } : {}),
+              progress,
+              ...(validTautan ? { tautanDokumen: validTautan } : {}),
+              updatedAt: nowIso,
+            });
+          }
+          cfgUpdates.mtlDkroRecords = Array.from(dedupDkro.values());
+        }
         this.state.snapshot.config = {
           ...this.state.snapshot.config,
           ...cfgUpdates,
@@ -5376,20 +5465,24 @@ export class PintuEngine {
             ? 'NKO_RECORDS'
             : isOnlyMtlDamsUpdate
               ? 'MTL_DAMS_RECORDS'
-              : isOnlyKinerjaLinksUpdate
-                ? 'KINERJA_LINKS'
-                : isOnlyKinerjaOrNkoUpdate
-                  ? 'KINERJA_CONFIG'
-                  : 'APP_CONFIG',
+              : isOnlyMtlDkroUpdate
+                ? 'MTL_DKRO_RECORDS'
+                : isOnlyKinerjaLinksUpdate
+                  ? 'KINERJA_LINKS'
+                  : isOnlyKinerjaOrNkoUpdate
+                    ? 'KINERJA_CONFIG'
+                    : 'APP_CONFIG',
           isOnlyNkoUpdate
             ? 'Pembaruan data Nilai Kinerja Organisasi (NKO)'
             : isOnlyMtlDamsUpdate
               ? 'Pembaruan data Monitor MTL DAMS'
-              : isOnlyKinerjaLinksUpdate
-                ? 'Pembaruan daftar tautan SharePoint Manajemen Kinerja'
-                : isOnlyKinerjaOrNkoUpdate
-                  ? 'Pembaruan data Manajemen Kinerja, MTL DAMS, dan NKO'
-                  : 'Pembaruan konfigurasi aplikasi',
+              : isOnlyMtlDkroUpdate
+                ? 'Pembaruan data Monitor MTL DKRO'
+                : isOnlyKinerjaLinksUpdate
+                  ? 'Pembaruan daftar tautan SharePoint Manajemen Kinerja'
+                  : isOnlyKinerjaOrNkoUpdate
+                    ? 'Pembaruan data Manajemen Kinerja, MTL, dan NKO'
+                    : 'Pembaruan konfigurasi aplikasi',
         );
         this.persist();
         return this.state.snapshot.config;

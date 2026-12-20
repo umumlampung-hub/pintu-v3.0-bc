@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { MenuLoadingFallback, ModalShell, PaginationControls } from '../components/CommonUI';
 import { MtlDamsManagerSection } from '../components/MtlDamsManagerSection';
+import { MtlDkroManagerSection } from '../components/MtlDkroManagerSection';
 import { NkoManagerSection } from '../components/NkoManagerSection';
 import { PdfReportViewerModal, ReportCoverThumbnail } from '../components/PdfReportViewerModal';
 import { usePintu } from '../context/PintuContext';
@@ -126,7 +127,7 @@ const SUBMENU_CONFIGS: SubmenuMeta[] = [
     label: 'Monitoring MTL DKRO',
     shortLabel: 'MTL DKRO',
     title: 'Monitoring MTL DKRO',
-    subtitle: 'Pintasan folder kerja OneDrive dan Google Drive untuk pemantauan Matriks Tindak Lanjut (MTL) DKRO.',
+    subtitle: 'Input terstruktur, unggah Excel, dan pemantauan progres Matriks Tindak Lanjut (MTL) DKRO.',
     defaultKategori: 'MTL DKRO',
     icon: ClipboardCheck,
   },
@@ -550,12 +551,13 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
     }
 
     counts['mtl-dams'] = (snapshot.config.mtlDamsRecords || []).length;
+    counts['mtl-dkro'] = (snapshot.config.mtlDkroRecords || []).length;
 
     return {
       counts,
       filledPegawaiSubkatCount: filledPegawaiSubkats.size,
     };
-  }, [allLinks, snapshot.config.mtlDamsRecords]);
+  }, [allLinks, snapshot.config.mtlDamsRecords, snapshot.config.mtlDkroRecords]);
 
   const submenuAllLinks = useMemo(
     () => allLinks.filter((item) => item && resolveLinkSubmenu(item) === mode),
@@ -1544,7 +1546,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{activeMeta.subtitle}</p>
         </div>
 
-        {canManage && mode !== 'mtl-dams' && (
+        {canManage && mode !== 'mtl-dams' && mode !== 'mtl-dkro' && (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {inactiveCount > 0 && (
               <button
@@ -1630,6 +1632,16 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
           canManage={canManage}
           onSaveRecords={async (nextRecords) => {
             await performAction('updateConfig', { mtlDamsRecords: nextRecords });
+          }}
+          notify={notify}
+        />
+      ) : mode === 'mtl-dkro' ? (
+        <MtlDkroManagerSection
+          records={snapshot.config.mtlDkroRecords || []}
+          unitKerja={snapshot.unitKerja || []}
+          canManage={canManage}
+          onSaveRecords={async (nextRecords) => {
+            await performAction('updateConfig', { mtlDkroRecords: nextRecords });
           }}
           notify={notify}
         />

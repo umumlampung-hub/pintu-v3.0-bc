@@ -34,6 +34,7 @@ import {
 import { normalizePengumumanKategori } from '../utils/pengumuman';
 import { sanitizeNkoRecords } from '../utils/nkoExcel';
 import { sanitizeMtlDamsRecords } from '../utils/mtlDamsExcel';
+import { sanitizeMtlDkroRecords } from '../utils/mtlDkroExcel';
 import {
   getCurrentPushEndpoint,
   getCurrentPushPayloadIfSubscribed,
@@ -549,6 +550,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
       kinerjaLinks: sanitizeKinerjaLinks(rawConfig.kinerjaLinks),
       nkoRecords: sanitizeNkoRecords(rawConfig.nkoRecords),
       mtlDamsRecords: sanitizeMtlDamsRecords(rawConfig.mtlDamsRecords),
+      mtlDkroRecords: sanitizeMtlDkroRecords(rawConfig.mtlDkroRecords),
       defaultPaguByYear:
         rawConfig.defaultPaguByYear && typeof rawConfig.defaultPaguByYear === 'object'
           ? rawConfig.defaultPaguByYear
@@ -636,6 +638,7 @@ function sanitizeSnapshotForSekelik(snap: PintuDatabaseSnapshot): PintuDatabaseS
       kinerjaLinks: [],
       nkoRecords: [],
       mtlDamsRecords: [],
+      mtlDkroRecords: [],
     },
     ruangan: [],
     kendaraan: [],

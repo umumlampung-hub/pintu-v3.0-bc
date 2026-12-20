@@ -94,6 +94,7 @@ function buildGasConfigObject_() {
     kinerjaLinks: cfgObj.kinerjaLinksJson ? JSON.parse(cfgObj.kinerjaLinksJson) : [],
     nkoRecords: cfgObj.nkoRecordsJson ? JSON.parse(cfgObj.nkoRecordsJson) : [],
     mtlDamsRecords: cfgObj.mtlDamsRecordsJson ? JSON.parse(cfgObj.mtlDamsRecordsJson) : [],
+    mtlDkroRecords: cfgObj.mtlDkroRecordsJson ? JSON.parse(cfgObj.mtlDkroRecordsJson) : [],
     defaultPaguByYear: cfgObj.defaultPaguByYearJson ? JSON.parse(cfgObj.defaultPaguByYearJson) : {},
     versiAplikasi: 'PINTU v3.0'
   };
@@ -219,6 +220,7 @@ function getBootstrapCoreSnapshot_(actor) {
   if (!canAccessKinerja) {
     cfgObj.kinerjaLinks = [];
     cfgObj.mtlDamsRecords = [];
+    cfgObj.mtlDkroRecords = [];
   }
   if (isPublicOnly || !canAccessNko) {
     cfgObj.nkoRecords = [];
@@ -267,6 +269,7 @@ function getBootstrapSnapshot_(actor) {
   if (!canAccessKinerja) {
     cfgObj.kinerjaLinks = [];
     cfgObj.mtlDamsRecords = [];
+    cfgObj.mtlDkroRecords = [];
   }
   if (isPublicOnly || !canAccessNko) {
     cfgObj.nkoRecords = [];

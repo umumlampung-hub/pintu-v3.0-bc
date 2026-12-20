@@ -208,7 +208,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       kinerjaDokumenCount: countSub('dokumen-kinerja'),
       kinerjaLaporanCount: countSub('laporan'),
       kinerjaMtlDamsCount: (snapshot.config.mtlDamsRecords || []).length,
-      kinerjaMtlDkroCount: countSub('mtl-dkro'),
+      kinerjaMtlDkroCount: (snapshot.config.mtlDkroRecords || []).length,
       kinerjaPrestasiCount: countSub('prestasi-unit'),
       realisasiCount: snapshot.realisasiBelanja.length,
     };
@@ -1193,7 +1193,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           {
                             id: 'kinerja-mtl-dkro' as MenuId,
                             label: 'Monitoring MTL DKRO',
-                            meta: layananSummary.kinerjaMtlDkroCount > 0 ? `${layananSummary.kinerjaMtlDkroCount} tautan` : undefined,
+                            meta: layananSummary.kinerjaMtlDkroCount > 0 ? `${layananSummary.kinerjaMtlDkroCount} MTL` : undefined,
                             icon: ClipboardCheck,
                           },
                           {

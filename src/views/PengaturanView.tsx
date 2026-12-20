@@ -4105,7 +4105,7 @@ export const PengaturanView: React.FC = () => {
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                      Jabatan (otomatis dari Data Pegawai)
+                      Jabatan
                     </label>
                     <input
                       type="text"
@@ -4195,7 +4195,7 @@ export const PengaturanView: React.FC = () => {
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                      NIP Pejabat (otomatis dari Data Pegawai)
+                      NIP Pejabat
                     </label>
                     <input
                       type="text"
@@ -5706,7 +5706,7 @@ export const PengaturanView: React.FC = () => {
 
             <div>
               <label className="mb-1 block font-medium text-slate-700 dark:text-slate-300">
-                NIP Pimpinan (otomatis dari Data Pegawai)
+                NIP Pimpinan
               </label>
               <input
                 type="text"

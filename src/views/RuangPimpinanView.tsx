@@ -204,16 +204,6 @@ export const RuangPimpinanView: React.FC = () => {
         )}
       </div>
 
-      {/* Dashboard & Infografis Monitoring MTL DAMS & DKRO (khusus Pimpinan 1, Pimpinan 2 sesuai unit, & Pelaksana SDM dan Kinerja) */}
-      {canShowMtlDashboard && (
-        <MtlExecutiveDashboard
-          damsRecords={snapshot.config.mtlDamsRecords || []}
-          dkroRecords={snapshot.config.mtlDkroRecords || []}
-          unitKerja={snapshot.unitKerja || []}
-          currentUser={currentUser}
-        />
-      )}
-
       {/* Generator Morning Brief Siap Bagikan */}
       {canGenerateBrief && briefPanelOpen && (
         <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
@@ -442,6 +432,16 @@ export const RuangPimpinanView: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Dashboard & Infografis Monitoring MTL DAMS & DKRO (khusus Pimpinan 1, Pimpinan 2 sesuai unit, & Pelaksana SDM dan Kinerja) */}
+      {canShowMtlDashboard && (
+        <MtlExecutiveDashboard
+          damsRecords={snapshot.config.mtlDamsRecords || []}
+          dkroRecords={snapshot.config.mtlDkroRecords || []}
+          unitKerja={snapshot.unitKerja || []}
+          currentUser={currentUser}
+        />
+      )}
 
       <ModalShell
         open={Boolean(delegateAgenda)}

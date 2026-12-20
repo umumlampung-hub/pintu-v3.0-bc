@@ -2888,6 +2888,116 @@ export class PintuEngine {
         return hunian;
       }
 
+      case 'updateRumdinRecord': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana TURT']);
+        const hunianId = String(payload.hunianId || '').trim();
+        const hunian = this.state.snapshot.hunianRumdin.find((h) => h.hunianId === hunianId);
+        if (!hunian) throw new Error('Data permohonan atau riwayat rumah dinas tidak ditemukan.');
+
+        const rumdin = this.state.snapshot.rumahDinas.find((r) => r.rumdinId === String(payload.rumdinId));
+        if (!rumdin) throw new Error('Unit Rumah Dinas tidak ditemukan.');
+
+        const sumberPenghuni =
+          String(payload.sumberPenghuni || hunian.sumberPenghuni || 'pegawai') === 'eksternal'
+            ? 'eksternal'
+            : 'pegawai';
+        const namaPenghuni = String(payload.namaPenghuni || '').trim();
+        if (!namaPenghuni) throw new Error('Nama penghuni rumah dinas wajib diisi.');
+
+        const sipBerlakuMulai = String(payload.sipBerlakuMulai || payload.tanggalMasuk || '').trim();
+        const sipBerlakuSampai = String(payload.sipBerlakuSampai || payload.tanggalKeluar || '').trim();
+        if (!sipBerlakuMulai || !sipBerlakuSampai || sipBerlakuSampai < sipBerlakuMulai) {
+          throw new Error('Masa berlaku SIP / periode tidak valid (tanggal berakhir tidak boleh sebelum tanggal mulai).');
+        }
+
+        const VALID_STATUSES: HunianRumdin['status'][] = ['Menunggu', 'Aktif', 'Selesai', 'Ditolak'];
+        const requestedStatus = String(payload.status || hunian.status) as HunianRumdin['status'];
+        const status: HunianRumdin['status'] = VALID_STATUSES.includes(requestedStatus)
+          ? requestedStatus
+          : hunian.status;
+
+        if (status === 'Aktif') {
+          const clash = this.state.snapshot.hunianRumdin.find(
+            (h) =>
+              h.hunianId !== hunian.hunianId &&
+              h.rumdinId === rumdin.rumdinId &&
+              h.status === 'Aktif' &&
+              !(sipBerlakuSampai < h.tanggalMasuk || sipBerlakuMulai > h.tanggalKeluar),
+          );
+          if (clash) {
+            throw new Error(
+              `Bentrok hunian: "${rumdin.namaRumah}" masih aktif ditempati oleh ${clash.namaPenghuni} pada periode tersebut.`,
+            );
+          }
+        }
+
+        const nomorSip = String(payload.nomorSip ?? hunian.nomorSip ?? '').trim();
+        const removeSipDoc = Boolean(payload.removeSipDoc);
+        const newDocDataUrl = payload.docDataUrlSip ? String(payload.docDataUrlSip) : '';
+
+        hunian.rumdinId = rumdin.rumdinId;
+        hunian.namaRumah = rumdin.namaRumah;
+        hunian.penghuniId = String(payload.penghuniId ?? hunian.penghuniId ?? '');
+        hunian.namaPenghuni = namaPenghuni;
+        hunian.nipPenghuni = String(payload.nipPenghuni ?? hunian.nipPenghuni ?? '-').trim() || '-';
+        hunian.unitId = String(
+          payload.unitId || hunian.unitId || (sumberPenghuni === 'eksternal' ? 'EKSTERNAL' : 'UNIT-UMUM'),
+        );
+        hunian.tanggalMasuk = sipBerlakuMulai;
+        hunian.tanggalKeluar = sipBerlakuSampai;
+        hunian.keperluan =
+          String(payload.keperluan ?? '').trim() ||
+          `Penghunian Rumah Dinas${nomorSip ? ` (SIP ${nomorSip})` : ''}`;
+        hunian.status = status;
+        hunian.sumberPenghuni = sumberPenghuni;
+        hunian.instansiPenghuni =
+          sumberPenghuni === 'eksternal'
+            ? String(payload.instansiPenghuni ?? '').trim() || undefined
+            : undefined;
+        hunian.nomorSip = nomorSip || undefined;
+        hunian.sipBerlakuMulai = sipBerlakuMulai;
+        hunian.sipBerlakuSampai = sipBerlakuSampai;
+
+        if (removeSipDoc) {
+          hunian.namaDokumenSip = undefined;
+          hunian.docDataUrlSip = undefined;
+          hunian.docDriveIdSip = undefined;
+        } else if (newDocDataUrl) {
+          hunian.namaDokumenSip = payload.namaDokumenSip
+            ? String(payload.namaDokumenSip).trim()
+            : hunian.namaDokumenSip;
+          hunian.docDataUrlSip = newDocDataUrl;
+          hunian.docDriveIdSip = undefined;
+        }
+
+        this.addAudit(
+          user,
+          'HunianRumdin',
+          'UPDATE',
+          hunian.hunianId,
+          `Ubah data hunian ${rumdin.namaRumah} (${namaPenghuni})`,
+        );
+        this.persist();
+        return hunian;
+      }
+
+      case 'deleteRumdinRecord': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana TURT']);
+        const hunianId = String(payload.hunianId || '').trim();
+        const idx = this.state.snapshot.hunianRumdin.findIndex((h) => h.hunianId === hunianId);
+        if (idx === -1) throw new Error('Data permohonan atau riwayat rumah dinas tidak ditemukan.');
+        const removed = this.state.snapshot.hunianRumdin.splice(idx, 1)[0];
+        this.addAudit(
+          user,
+          'HunianRumdin',
+          'DELETE',
+          hunianId,
+          `Hapus data hunian ${removed.namaRumah} (${removed.namaPenghuni})`,
+        );
+        this.persist();
+        return { deleted: true, hunianId };
+      }
+
       case 'createHelpdeskSarpras': {
         const user = this.requireRoles(actor, ['Pegawai', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2']);
         if (!Array.isArray(this.state.snapshot.helpdeskSarpras)) {

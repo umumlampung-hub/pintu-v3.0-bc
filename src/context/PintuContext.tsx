@@ -1630,6 +1630,25 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             lastSyncedAt: nowIso,
           };
         }
+        case 'updateRumdinRecord': {
+          if (!result || typeof result !== 'object') return prev;
+          const updated = result as PintuDatabaseSnapshot['hunianRumdin'][number];
+          return {
+            ...prev,
+            hunianRumdin: prev.hunianRumdin.map((h) =>
+              h.hunianId === updated.hunianId ? updated : h,
+            ),
+            lastSyncedAt: nowIso,
+          };
+        }
+        case 'deleteRumdinRecord': {
+          const hunianId = String(payload.hunianId || '');
+          return {
+            ...prev,
+            hunianRumdin: prev.hunianRumdin.filter((h) => h.hunianId !== hunianId),
+            lastSyncedAt: nowIso,
+          };
+        }
         case 'createHelpdeskSarpras': {
           if (!result || typeof result !== 'object') return prev;
           const item = result as HelpdeskSarprasTicket;

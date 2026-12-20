@@ -7,6 +7,7 @@ import {
   Eye,
   FileText,
   Home,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
@@ -43,10 +44,11 @@ export const RumahDinasView: React.FC = () => {
   const [tanggalKeluar, setTanggalKeluar] = useState(addDaysIso(today, 365));
   const [keperluan, setKeperluan] = useState('');
 
-  // Form Rekam Riwayat Penghunian Rumah Dinas (Khusus Pelaksana TURT & Admin)
+  // Form Rekam / Ubah Riwayat & Permohonan Penghunian Rumah Dinas (Khusus Pelaksana TURT & Admin)
   const [historyFormOpen, setHistoryFormOpen] = useState(false);
+  const [editingHunian, setEditingHunian] = useState<HunianRumdin | null>(null);
   const [histRumdinId, setHistRumdinId] = useState(snapshot.rumahDinas[0]?.rumdinId || '');
-  const [histStatus, setHistStatus] = useState<'Aktif' | 'Selesai'>('Aktif');
+  const [histStatus, setHistStatus] = useState<HunianRumdin['status']>('Aktif');
   const [histSumberPenghuni, setHistSumberPenghuni] = useState<'pegawai' | 'eksternal'>('pegawai');
   const [histPegawaiId, setHistPegawaiId] = useState(snapshot.dataPegawai?.[0]?.pegawaiId || '');
   const [histNamaEksternal, setHistNamaEksternal] = useState('');
@@ -58,6 +60,11 @@ export const RumahDinasView: React.FC = () => {
   const [histKeterangan, setHistKeterangan] = useState('');
   const [histNamaDokumenSip, setHistNamaDokumenSip] = useState('');
   const [histDocDataUrlSip, setHistDocDataUrlSip] = useState('');
+  const [histRemoveSipDoc, setHistRemoveSipDoc] = useState(false);
+
+  // Konfirmasi Hapus Data Permohonan / Riwayat Penghunian
+  const [deleteTargetHunian, setDeleteTargetHunian] = useState<HunianRumdin | null>(null);
+  const [deletingHunian, setDeletingHunian] = useState(false);
 
   // Preview / Unduh Dokumen SIP
   const [sipPreview, setSipPreview] = useState<{ fileName: string; dataUrl: string; title: string } | null>(null);
@@ -167,6 +174,7 @@ export const RumahDinasView: React.FC = () => {
 
   const openHistoryModal = (presetRumdinId?: string) => {
     if (!canTurt) return;
+    setEditingHunian(null);
     setHistRumdinId(presetRumdinId || snapshot.rumahDinas[0]?.rumdinId || '');
     setHistStatus('Aktif');
     setHistSumberPenghuni(sortedPegawai.length > 0 ? 'pegawai' : 'eksternal');
@@ -180,6 +188,48 @@ export const RumahDinasView: React.FC = () => {
     setHistKeterangan('');
     setHistNamaDokumenSip('');
     setHistDocDataUrlSip('');
+    setHistRemoveSipDoc(false);
+    setHistoryFormOpen(true);
+  };
+
+  const openEditHunianModal = (h: HunianRumdin) => {
+    if (!canTurt) return;
+    setEditingHunian(h);
+    setHistRumdinId(h.rumdinId);
+    setHistStatus(h.status);
+
+    const normalizedNip = (h.nipPenghuni || '').replace(/[\s.\-/]/g, '').toLowerCase();
+    const matchedPegawai =
+      h.sumberPenghuni === 'eksternal'
+        ? null
+        : sortedPegawai.find((p) => p.pegawaiId === h.penghuniId) ||
+          (normalizedNip && normalizedNip !== ''
+            ? sortedPegawai.find((p) => p.nip.replace(/[\s.\-/]/g, '').toLowerCase() === normalizedNip)
+            : null) ||
+          sortedPegawai.find((p) => p.nama.trim().toLowerCase() === h.namaPenghuni.trim().toLowerCase()) ||
+          null;
+
+    if (matchedPegawai) {
+      setHistSumberPenghuni('pegawai');
+      setHistPegawaiId(matchedPegawai.pegawaiId);
+      setHistNamaEksternal('');
+      setHistNipEksternal('');
+      setHistInstansiEksternal('');
+    } else {
+      setHistSumberPenghuni('eksternal');
+      setHistPegawaiId(sortedPegawai[0]?.pegawaiId || '');
+      setHistNamaEksternal(h.namaPenghuni || '');
+      setHistNipEksternal(h.nipPenghuni && h.nipPenghuni !== '-' ? h.nipPenghuni : '');
+      setHistInstansiEksternal(h.instansiPenghuni || '');
+    }
+
+    setHistNomorSip(h.nomorSip || '');
+    setHistSipMulai(h.sipBerlakuMulai || h.tanggalMasuk || today);
+    setHistSipSampai(h.sipBerlakuSampai || h.tanggalKeluar || addDaysIso(today, 365));
+    setHistKeterangan(h.keperluan || '');
+    setHistNamaDokumenSip(h.namaDokumenSip || '');
+    setHistDocDataUrlSip('');
+    setHistRemoveSipDoc(false);
     setHistoryFormOpen(true);
   };
 
@@ -190,6 +240,7 @@ export const RumahDinasView: React.FC = () => {
       return;
     }
     setHistNamaDokumenSip(file.name);
+    setHistRemoveSipDoc(false);
     const reader = new FileReader();
     reader.onload = () => setHistDocDataUrlSip(String(reader.result || ''));
     reader.readAsDataURL(file);
@@ -269,27 +320,73 @@ export const RumahDinasView: React.FC = () => {
 
     setSubmitting(true);
     try {
-      await performAction('recordRumdinHistory', {
-        rumdinId: rd.rumdinId,
-        status: histStatus,
-        sumberPenghuni: histSumberPenghuni,
-        ...payloadPenghuni,
-        nomorSip: histNomorSip.trim(),
-        sipBerlakuMulai: histSipMulai,
-        sipBerlakuSampai: histSipSampai,
-        tanggalMasuk: histSipMulai,
-        tanggalKeluar: histSipSampai,
-        keperluan: histKeterangan.trim(),
-        namaDokumenSip: histNamaDokumenSip,
-        docDataUrlSip: histDocDataUrlSip,
-      });
-      notify('success', `Riwayat penghunian ${rd.namaRumah} (${payloadPenghuni.namaPenghuni}) berhasil direkam.`);
-      setHistoryFormOpen(false);
-      setPage(1);
+      if (editingHunian) {
+        await performAction('updateRumdinRecord', {
+          hunianId: editingHunian.hunianId,
+          rumdinId: rd.rumdinId,
+          status: histStatus,
+          sumberPenghuni: histSumberPenghuni,
+          ...payloadPenghuni,
+          nomorSip: histNomorSip.trim(),
+          sipBerlakuMulai: histSipMulai,
+          sipBerlakuSampai: histSipSampai,
+          tanggalMasuk: histSipMulai,
+          tanggalKeluar: histSipSampai,
+          keperluan: histKeterangan.trim(),
+          namaDokumenSip: histRemoveSipDoc ? '' : histNamaDokumenSip,
+          docDataUrlSip: histDocDataUrlSip,
+          removeSipDoc: histRemoveSipDoc,
+        });
+        notify('success', `Data penghunian ${rd.namaRumah} (${payloadPenghuni.namaPenghuni}) berhasil diperbarui.`);
+        setHistoryFormOpen(false);
+        setEditingHunian(null);
+      } else {
+        await performAction('recordRumdinHistory', {
+          rumdinId: rd.rumdinId,
+          status: histStatus === 'Selesai' ? 'Selesai' : 'Aktif',
+          sumberPenghuni: histSumberPenghuni,
+          ...payloadPenghuni,
+          nomorSip: histNomorSip.trim(),
+          sipBerlakuMulai: histSipMulai,
+          sipBerlakuSampai: histSipSampai,
+          tanggalMasuk: histSipMulai,
+          tanggalKeluar: histSipSampai,
+          keperluan: histKeterangan.trim(),
+          namaDokumenSip: histNamaDokumenSip,
+          docDataUrlSip: histDocDataUrlSip,
+        });
+        notify('success', `Riwayat penghunian ${rd.namaRumah} (${payloadPenghuni.namaPenghuni}) berhasil direkam.`);
+        setHistoryFormOpen(false);
+        setPage(1);
+      }
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Gagal merekam riwayat penghunian rumah dinas.');
+      notify(
+        'error',
+        err instanceof Error
+          ? err.message
+          : editingHunian
+            ? 'Gagal memperbarui data penghunian rumah dinas.'
+            : 'Gagal merekam riwayat penghunian rumah dinas.',
+      );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleConfirmDeleteHunian = async () => {
+    if (!deleteTargetHunian || !canTurt) return;
+    setDeletingHunian(true);
+    try {
+      await performAction('deleteRumdinRecord', { hunianId: deleteTargetHunian.hunianId });
+      notify(
+        'success',
+        `Data penghunian ${deleteTargetHunian.namaRumah} (${deleteTargetHunian.namaPenghuni}) berhasil dihapus.`,
+      );
+      setDeleteTargetHunian(null);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menghapus data penghunian.');
+    } finally {
+      setDeletingHunian(false);
     }
   };
 
@@ -649,7 +746,7 @@ export const RumahDinasView: React.FC = () => {
                     )}
                   </div>
 
-                  {(hasSipDoc || showWaitActions || showActiveActions) && (
+                  {(hasSipDoc || showWaitActions || showActiveActions || canTurt) && (
                     <div className="mt-3 flex flex-col gap-2 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
                       {hasSipDoc && (
                         <button
@@ -691,6 +788,26 @@ export const RumahDinasView: React.FC = () => {
                         >
                           Serah Terima Keluar
                         </button>
+                      )}
+                      {canTurt && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openEditHunianModal(h)}
+                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-pintu-primary bg-white px-3 py-2 text-xs font-semibold text-pintu-ink hover:bg-slate-50 dark:border-pintu-accent dark:bg-[#0C1E3A] dark:text-pintu-accent-dark dark:hover:bg-slate-800"
+                          >
+                            <Pencil className="h-3.5 w-3.5 shrink-0" />
+                            Ubah
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTargetHunian(h)}
+                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                            Hapus
+                          </button>
+                        </div>
                       )}
                     </div>
                   )}
@@ -799,6 +916,26 @@ export const RumahDinasView: React.FC = () => {
                               Serah Terima Keluar
                             </button>
                           )}
+                          {canTurt && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openEditHunianModal(h)}
+                                className="inline-flex items-center gap-1 rounded-md border border-pintu-primary px-2.5 py-1 text-[11px] font-semibold text-pintu-ink hover:bg-slate-50 dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-slate-800"
+                              >
+                                <Pencil className="h-3 w-3 shrink-0" />
+                                Ubah
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTargetHunian(h)}
+                                className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                              >
+                                <Trash2 className="h-3 w-3 shrink-0" />
+                                Hapus
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -900,12 +1037,23 @@ export const RumahDinasView: React.FC = () => {
         </form>
       </ModalShell>
 
-      {/* Modal Rekam Riwayat Penghunian Rumah Dinas (Khusus Pelaksana TURT & Admin) */}
+      {/* Modal Rekam / Ubah Riwayat & Permohonan Penghunian Rumah Dinas (Khusus Pelaksana TURT & Admin) */}
       <ModalShell
         open={historyFormOpen && canTurt}
-        onClose={() => setHistoryFormOpen(false)}
-        title="Rekam Riwayat Penghunian Rumah Dinas"
-        subtitle="Pencatatan rumah dinas yang sudah dihuni beserta masa berlaku & dokumen SIP (TURT / Admin)"
+        onClose={() => {
+          setHistoryFormOpen(false);
+          setEditingHunian(null);
+        }}
+        title={
+          editingHunian
+            ? 'Ubah Data Penghunian Rumah Dinas'
+            : 'Rekam Riwayat Penghunian Rumah Dinas'
+        }
+        subtitle={
+          editingHunian
+            ? `Perbarui rincian penghunian, masa berlaku SIP, status, atau dokumen untuk ${editingHunian.hunianId}`
+            : 'Pencatatan rumah dinas yang sudah dihuni beserta masa berlaku & dokumen SIP (TURT / Admin)'
+        }
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={handleSubmitHistory} className="space-y-4">
@@ -939,11 +1087,13 @@ export const RumahDinasView: React.FC = () => {
               </label>
               <select
                 value={histStatus}
-                onChange={(e) => setHistStatus(e.target.value as 'Aktif' | 'Selesai')}
+                onChange={(e) => setHistStatus(e.target.value as HunianRumdin['status'])}
                 className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               >
+                {editingHunian && <option value="Menunggu">Menunggu</option>}
                 <option value="Aktif">Sedang Dihuni (Aktif)</option>
                 <option value="Selesai">Riwayat Selesai</option>
+                {editingHunian && <option value="Ditolak">Ditolak</option>}
               </select>
             </div>
           </div>
@@ -1100,7 +1250,9 @@ export const RumahDinasView: React.FC = () => {
                   <FileText className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-slate-900 dark:text-white">{histNamaDokumenSip}</p>
-                    <p className="text-[11px] text-emerald-700 dark:text-emerald-300">Dokumen SIP siap disimpan</p>
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                      {histDocDataUrlSip ? 'Dokumen SIP baru siap disimpan' : 'Dokumen SIP tersimpan'}
+                    </p>
                   </div>
                 </div>
                 <button
@@ -1108,6 +1260,9 @@ export const RumahDinasView: React.FC = () => {
                   onClick={() => {
                     setHistNamaDokumenSip('');
                     setHistDocDataUrlSip('');
+                    if (editingHunian && (editingHunian.docDataUrlSip || editingHunian.docDriveIdSip || editingHunian.namaDokumenSip)) {
+                      setHistRemoveSipDoc(true);
+                    }
                   }}
                   aria-label="Hapus dokumen SIP"
                   className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:bg-[#091830] dark:text-rose-300"
@@ -1146,7 +1301,10 @@ export const RumahDinasView: React.FC = () => {
           <div className="grid grid-cols-2 gap-2.5 border-t border-[#E5EAF1] pt-4 sm:flex sm:justify-end dark:border-[#1E3557]">
             <button
               type="button"
-              onClick={() => setHistoryFormOpen(false)}
+              onClick={() => {
+                setHistoryFormOpen(false);
+                setEditingHunian(null);
+              }}
               className="min-h-[44px] rounded-lg border border-[#E5EAF1] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-0 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
             >
               Batal
@@ -1160,10 +1318,67 @@ export const RumahDinasView: React.FC = () => {
               }
               className="min-h-[44px] rounded-lg bg-pintu-primary px-5 py-2 text-sm font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-0"
             >
-              {submitting ? 'Menyimpan...' : 'Simpan Riwayat'}
+              {submitting
+                ? 'Menyimpan...'
+                : editingHunian
+                  ? 'Simpan Perubahan'
+                  : 'Simpan Riwayat'}
             </button>
           </div>
         </form>
+      </ModalShell>
+
+      {/* Modal Konfirmasi Hapus Permohonan / Riwayat Penghunian */}
+      <ModalShell
+        open={Boolean(deleteTargetHunian) && canTurt}
+        onClose={() => {
+          if (!deletingHunian) setDeleteTargetHunian(null);
+        }}
+        title="Hapus Data Penghunian Rumah Dinas?"
+        subtitle="Tindakan ini akan menghapus data secara permanen dari Daftar Permohonan & Riwayat Penghunian."
+        maxWidthClass="max-w-md"
+      >
+        {deleteTargetHunian && (
+          <div className="space-y-4 text-xs">
+            <div className="space-y-1.5 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
+              <p className="font-mono-tabular font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                {deleteTargetHunian.hunianId}
+                {deleteTargetHunian.nomorSip ? ` · SIP ${deleteTargetHunian.nomorSip}` : ''}
+              </p>
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                {deleteTargetHunian.namaRumah}
+              </p>
+              <p className="text-slate-700 dark:text-slate-200">
+                Penghuni: <span className="font-medium">{deleteTargetHunian.namaPenghuni}</span>
+              </p>
+              <p className="font-mono-tabular text-slate-500 dark:text-slate-400">
+                Periode:{' '}
+                {formatTanggalIndo(deleteTargetHunian.sipBerlakuMulai || deleteTargetHunian.tanggalMasuk)}{' '}
+                –{' '}
+                {formatTanggalIndo(deleteTargetHunian.sipBerlakuSampai || deleteTargetHunian.tanggalKeluar)}{' '}
+                · Status: {deleteTargetHunian.status}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 border-t border-[#E5EAF1] pt-3 sm:flex sm:justify-end dark:border-[#1E3557]">
+              <button
+                type="button"
+                disabled={deletingHunian}
+                onClick={() => setDeleteTargetHunian(null)}
+                className="min-h-[44px] rounded-lg border border-[#E5EAF1] px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 sm:min-h-0 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingHunian}
+                onClick={handleConfirmDeleteHunian}
+                className="min-h-[44px] rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50 sm:min-h-0"
+              >
+                {deletingHunian ? 'Menghapus...' : 'Hapus Permanen'}
+              </button>
+            </div>
+          </div>
+        )}
       </ModalShell>
 
       {/* Modal Pratinjau & Unduh Dokumen SIP */}

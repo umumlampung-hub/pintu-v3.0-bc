@@ -822,6 +822,86 @@ function doPost(e) {
         }
         return jsonResponse_(true, histRecord);
 
+      case 'updateRumdinRecord':
+        requireRoles(['Admin', 'Pelaksana TURT']);
+        var updHunianId = String(payload.hunianId || '').trim();
+        var allHunians = readTable_('DB_RUMDIN', 'HunianRumdin');
+        var existingHun = null;
+        for (var uhi = 0; uhi < allHunians.length; uhi++) {
+          if (String(allHunians[uhi].hunianId) === updHunianId) { existingHun = allHunians[uhi]; break; }
+        }
+        if (!existingHun) throw new Error('Data permohonan atau riwayat rumah dinas tidak ditemukan.');
+        var updUnits = readTable_('DB_RUMDIN', 'RumahDinas');
+        var updUnit = null;
+        for (var uui = 0; uui < updUnits.length; uui++) {
+          if (String(updUnits[uui].rumdinId) === String(payload.rumdinId)) { updUnit = updUnits[uui]; break; }
+        }
+        if (!updUnit) throw new Error('Unit Rumah Dinas tidak ditemukan.');
+        var updSumber = String(payload.sumberPenghuni || existingHun.sumberPenghuni || 'pegawai') === 'eksternal' ? 'eksternal' : 'pegawai';
+        var updNama = String(payload.namaPenghuni || '').trim();
+        if (!updNama) throw new Error('Nama penghuni rumah dinas wajib diisi.');
+        var updMulai = String(payload.sipBerlakuMulai || payload.tanggalMasuk || '').trim();
+        var updSampai = String(payload.sipBerlakuSampai || payload.tanggalKeluar || '').trim();
+        if (!updMulai || !updSampai || updSampai < updMulai) {
+          throw new Error('Masa berlaku SIP / periode tidak valid (tanggal berakhir tidak boleh sebelum tanggal mulai).');
+        }
+        var validRumdinStatuses = ['Menunggu', 'Aktif', 'Selesai', 'Ditolak'];
+        var reqRumdinStatus = String(payload.status || existingHun.status);
+        var updStatus = validRumdinStatuses.indexOf(reqRumdinStatus) !== -1 ? reqRumdinStatus : existingHun.status;
+        if (updStatus === 'Aktif') {
+          for (var uci = 0; uci < allHunians.length; uci++) {
+            var ch = allHunians[uci];
+            if (String(ch.hunianId) === updHunianId) continue;
+            if (ch.rumdinId === updUnit.rumdinId && ch.status === 'Aktif') {
+              if (!(updSampai < ch.tanggalMasuk || updMulai > ch.tanggalKeluar)) {
+                throw new Error('Bentrok hunian: "' + updUnit.namaRumah + '" masih aktif ditempati oleh ' + ch.namaPenghuni + ' pada periode tersebut.');
+              }
+            }
+          }
+        }
+        var updNomorSip = String(payload.nomorSip !== undefined ? payload.nomorSip : (existingHun.nomorSip || '')).trim();
+        var updRawSipDoc = payload.docBase64Sip || payload.docDataUrlSip || '';
+        var updUpdates = {
+          rumdinId: updUnit.rumdinId,
+          namaRumah: updUnit.namaRumah,
+          penghuniId: String(payload.penghuniId !== undefined ? payload.penghuniId : (existingHun.penghuniId || '')),
+          namaPenghuni: updNama,
+          nipPenghuni: String(payload.nipPenghuni !== undefined ? payload.nipPenghuni : (existingHun.nipPenghuni || '-')).trim() || '-',
+          unitId: String(payload.unitId || existingHun.unitId || (updSumber === 'eksternal' ? 'EKSTERNAL' : 'UNIT-UMUM')),
+          tanggalMasuk: updMulai,
+          tanggalKeluar: updSampai,
+          keperluan: String(payload.keperluan || '').trim() || ('Penghunian Rumah Dinas' + (updNomorSip ? ' (SIP ' + updNomorSip + ')' : '')),
+          status: updStatus,
+          sumberPenghuni: updSumber,
+          instansiPenghuni: updSumber === 'eksternal' ? String(payload.instansiPenghuni || '').trim() : '',
+          nomorSip: updNomorSip,
+          sipBerlakuMulai: updMulai,
+          sipBerlakuSampai: updSampai
+        };
+        if (payload.removeSipDoc) {
+          updUpdates.namaDokumenSip = '';
+          updUpdates.docDriveIdSip = '';
+        } else if (updRawSipDoc) {
+          updUpdates.namaDokumenSip = String(payload.namaDokumenSip || existingHun.namaDokumenSip || ('sip_' + Date.now() + '.pdf')).trim();
+          updUpdates.docDriveIdSip = savePrivateDriveFile_(updRawSipDoc, updUpdates.namaDokumenSip, 'DokumenSIP');
+        }
+        var updatedHun = updateRecordById_('DB_RUMDIN', 'HunianRumdin', 'hunianId', updHunianId, updUpdates);
+        recordAudit_(actor.userId, actor.nama, 'HunianRumdin', 'UPDATE', updHunianId, 'Ubah data hunian ' + updUnit.namaRumah + ' (' + updNama + ')');
+        return jsonResponse_(true, updatedHun);
+
+      case 'deleteRumdinRecord':
+        requireRoles(['Admin', 'Pelaksana TURT']);
+        var delHunianId = String(payload.hunianId || '').trim();
+        var delList = readTable_('DB_RUMDIN', 'HunianRumdin');
+        var delTarget = null;
+        for (var dhi = 0; dhi < delList.length; dhi++) {
+          if (String(delList[dhi].hunianId) === delHunianId) { delTarget = delList[dhi]; break; }
+        }
+        if (!delTarget) throw new Error('Data permohonan atau riwayat rumah dinas tidak ditemukan.');
+        deleteRecordById_('DB_RUMDIN', 'HunianRumdin', 'hunianId', delHunianId);
+        recordAudit_(actor.userId, actor.nama, 'HunianRumdin', 'DELETE', delHunianId, 'Hapus data hunian ' + delTarget.namaRumah + ' (' + delTarget.namaPenghuni + ')');
+        return jsonResponse_(true, { deleted: true, hunianId: delHunianId });
+
       case 'createHelpdeskSarpras':
         requireRoles(['Pegawai', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2']);
         var hlpKatList = ['Gedung & Bangunan', 'AC & Pendingin', 'Listrik & Penerangan', 'Rumah Dinas', 'Air & Sanitasi', 'Jaringan & Sarana Lainnya'];

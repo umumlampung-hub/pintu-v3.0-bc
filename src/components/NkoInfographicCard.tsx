@@ -18,6 +18,8 @@ import {
   computeNkoPredikat,
   formatNkoScore,
   getTriwulanOrder,
+  NKO_MAX_SCORE,
+  NKO_PERSPECTIVE_MAX,
   NKO_TRIWULAN_OPTIONS,
   sortNkoRecords,
 } from '../utils/nkoExcel';
@@ -39,26 +41,31 @@ interface NkoInfographicCardProps {
 const PERSPECTIVE_META: Array<{
   key: keyof NkoRecord['perspektif'];
   label: string;
+  max: number;
   barClass: string;
 }> = [
   {
     key: 'stakeholder',
     label: 'Stakeholder',
+    max: NKO_PERSPECTIVE_MAX.stakeholder,
     barClass: 'bg-pintu-primary dark:bg-pintu-accent',
   },
   {
     key: 'customer',
     label: 'Customer',
+    max: NKO_PERSPECTIVE_MAX.customer,
     barClass: 'bg-sky-600 dark:bg-sky-400',
   },
   {
     key: 'internalProcess',
     label: 'Internal Process',
+    max: NKO_PERSPECTIVE_MAX.internalProcess,
     barClass: 'bg-indigo-600 dark:bg-indigo-400',
   },
   {
     key: 'learningGrowth',
     label: 'Learning and Growth',
+    max: NKO_PERSPECTIVE_MAX.learningGrowth,
     barClass: 'bg-emerald-600 dark:bg-emerald-400',
   },
 ];
@@ -134,8 +141,8 @@ const NkoQuarterlyTrendChart: React.FC<TrendChartProps> = ({
     const rawMax = Math.max(...refVals);
     const pad = Math.max(3, (rawMax - rawMin) * 0.25);
     const lo = Math.max(0, Math.floor((rawMin - pad) / 2) * 2);
-    const hi = Math.min(150, Math.ceil((rawMax + pad) / 2) * 2);
-    const finalHi = hi <= lo ? lo + 10 : hi;
+    const hi = Math.min(NKO_MAX_SCORE, Math.ceil((rawMax + pad) / 2) * 2);
+    const finalHi = hi <= lo ? Math.min(NKO_MAX_SCORE, lo + 10) : hi;
     const mid = Math.round(((lo + finalHi) / 2) * 10) / 10;
     return {
       minVal: lo,
@@ -627,10 +634,9 @@ export const NkoInfographicCard: React.FC<NkoInfographicCardProps> = ({
     ],
   );
 
-  const maxBarScale = 120;
-  const toBarPct = (score: number | null): number => {
-    if (score === null || !Number.isFinite(score)) return 0;
-    return Math.max(4, Math.min(100, (score / maxBarScale) * 100));
+  const toBarPct = (score: number | null, max = NKO_MAX_SCORE): number => {
+    if (score === null || !Number.isFinite(score) || score <= 0) return 0;
+    return Math.max(2, Math.min(100, (score / max) * 100));
   };
 
   const headlineRecord = kanwilRecord || kppnRecords[0] || null;
@@ -755,10 +761,15 @@ export const NkoInfographicCard: React.FC<NkoInfographicCardProps> = ({
                           ? `NKO Tertinggi (${headlineRecord.namaUnit})`
                           : 'NKO Kanwil'}
                     </p>
-                    <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
+                    <div className="mt-1 flex flex-wrap items-baseline gap-2">
                       <span className="font-mono-tabular text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
                         {headlineRecord ? formatNkoScore(headlineRecord.skorNko) : '—'}
                       </span>
+                      {headlineRecord && (
+                        <span className="font-mono-tabular text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          / {NKO_MAX_SCORE}
+                        </span>
+                      )}
                       {headlinePredikat && (
                         <span
                           className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${headlinePredikat.badgeClass}`}
@@ -962,26 +973,36 @@ export const NkoInfographicCard: React.FC<NkoInfographicCardProps> = ({
                   </p>
                 ) : (
                   <div className="space-y-3">
-                    {perspectiveScores.map((item) => (
-                      <div key={item.key}>
-                        <div className="mb-1 flex items-center justify-between text-xs">
-                          <span className="font-medium text-slate-700 dark:text-slate-200">
-                            {item.label}
-                          </span>
-                          <span className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
-                            {formatNkoScore(item.score)}
-                          </span>
+                    {perspectiveScores.map((item) => {
+                      const pctVal =
+                        item.score !== null && Number.isFinite(item.score)
+                          ? Math.min(100, (item.score / item.max) * 100)
+                          : null;
+                      return (
+                        <div key={item.key}>
+                          <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+                            <span className="font-medium text-slate-700 dark:text-slate-200">
+                              {item.label}
+                            </span>
+                            <span className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
+                              {formatNkoScore(item.score)}{' '}
+                              <span className="font-normal text-slate-500 dark:text-slate-400">
+                                / {item.max}
+                                {pctVal !== null ? ` (${pctVal.toFixed(1).replace('.', ',')}%)` : ''}
+                              </span>
+                            </span>
+                          </div>
+                          <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-[#132544]">
+                            {item.score !== null && (
+                              <div
+                                className={`h-full rounded-full transition-all duration-500 ${item.barClass}`}
+                                style={{ width: `${toBarPct(item.score, item.max)}%` }}
+                              />
+                            )}
+                          </div>
                         </div>
-                        <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-[#132544]">
-                          {item.score !== null && (
-                            <div
-                              className={`h-full rounded-full transition-all duration-500 ${item.barClass}`}
-                              style={{ width: `${toBarPct(item.score)}%` }}
-                            />
-                          )}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

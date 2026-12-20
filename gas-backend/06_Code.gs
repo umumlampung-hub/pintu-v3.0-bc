@@ -2766,10 +2766,19 @@ function doPost(e) {
         if (payload.nkoRecords !== undefined) {
           var validTwGas = ['TW I', 'TW II', 'TW III', 'TW IV'];
           var rawNkoGas = Array.isArray(payload.nkoRecords) ? payload.nkoRecords : [];
-          var parseOptScoreGas = function (val) {
+          var NKO_MAX_GAS = 120;
+          var PERSP_MAX_GAS = {
+            stakeholder: 36,
+            customer: 24,
+            internalProcess: 30,
+            learningGrowth: 30
+          };
+          var parseOptScoreGas = function (val, max, label) {
             if (val === null || val === undefined || String(val).trim() === '') return null;
             var n = Number(String(val).replace(',', '.'));
-            if (!isFinite(n) || n < 0 || n > 150) return null;
+            if (!isFinite(n) || n < 0 || n > max) {
+              throw new Error(label + ' harus berupa angka antara 0 hingga ' + max + '.');
+            }
             return Math.round(n * 100) / 100;
           };
           var nkoDedupMap = {};
@@ -2782,12 +2791,12 @@ function doPost(e) {
             var nJenisRaw = String(nItem.jenisUnit || '').trim().toLowerCase();
             var nJenis = nJenisRaw === 'kanwil' ? 'Kanwil' : (nJenisRaw === 'kppn' ? 'KPPN' : '');
             var nNama = String(nItem.namaUnit || '').trim().slice(0, 100);
-            var nSkor = parseOptScoreGas(nItem.skorNko);
+            var nSkor = parseOptScoreGas(nItem.skorNko, NKO_MAX_GAS, 'Data NKO baris ' + (ni + 1) + ' (Skor NKO)');
             if (!isFinite(nTahun) || Math.floor(nTahun) !== nTahun || nTahun < 2000 || nTahun > 2100 ||
                 validTwGas.indexOf(nTw) === -1 || !nJenis || !nNama || nSkor === null) {
-              throw new Error('Data NKO baris ' + (ni + 1) + ' tidak valid. Periksa tahun, triwulan, unit, dan skor.');
+              throw new Error('Data NKO baris ' + (ni + 1) + ' tidak valid. Periksa tahun, triwulan, unit, dan skor (0–' + NKO_MAX_GAS + ').');
             }
-            var nTargetRaw = parseOptScoreGas(nItem.target);
+            var nTargetRaw = parseOptScoreGas(nItem.target, NKO_MAX_GAS, 'Data NKO baris ' + (ni + 1) + ' (Target)');
             var nTarget = (nTargetRaw !== null && nTargetRaw > 0) ? nTargetRaw : 100;
             var nPersp = (nItem.perspektif && typeof nItem.perspektif === 'object') ? nItem.perspektif : {};
             var nCatatan = String(nItem.catatan || '').trim().slice(0, 240);
@@ -2801,10 +2810,10 @@ function doPost(e) {
               skorNko: nSkor,
               target: nTarget,
               perspektif: {
-                stakeholder: parseOptScoreGas(nPersp.stakeholder),
-                customer: parseOptScoreGas(nPersp.customer),
-                internalProcess: parseOptScoreGas(nPersp.internalProcess),
-                learningGrowth: parseOptScoreGas(nPersp.learningGrowth)
+                stakeholder: parseOptScoreGas(nPersp.stakeholder, PERSP_MAX_GAS.stakeholder, 'Data NKO baris ' + (ni + 1) + ' (Stakeholder)'),
+                customer: parseOptScoreGas(nPersp.customer, PERSP_MAX_GAS.customer, 'Data NKO baris ' + (ni + 1) + ' (Customer)'),
+                internalProcess: parseOptScoreGas(nPersp.internalProcess, PERSP_MAX_GAS.internalProcess, 'Data NKO baris ' + (ni + 1) + ' (Internal Process)'),
+                learningGrowth: parseOptScoreGas(nPersp.learningGrowth, PERSP_MAX_GAS.learningGrowth, 'Data NKO baris ' + (ni + 1) + ' (Learning and Growth)')
               },
               updatedAt: new Date().toISOString()
             };

@@ -4,6 +4,14 @@ import type { NkoPerspectiveScores, NkoRecord, NkoTriwulan, NkoUnitJenis } from 
 export const NKO_TRIWULAN_OPTIONS: NkoTriwulan[] = ['TW I', 'TW II', 'TW III', 'TW IV'];
 export const NKO_UNIT_JENIS_OPTIONS: NkoUnitJenis[] = ['Kanwil', 'KPPN'];
 
+export const NKO_MAX_SCORE = 120;
+export const NKO_PERSPECTIVE_MAX: Record<keyof NkoPerspectiveScores, number> = {
+  stakeholder: 36,
+  customer: 24,
+  internalProcess: 30,
+  learningGrowth: 30,
+};
+
 export const DEFAULT_KANWIL_UNIT_NAME = 'Kanwil DJPb Provinsi Lampung';
 export const DEFAULT_KPPN_SUGGESTIONS: string[] = [
   'KPPN Bandar Lampung',
@@ -241,17 +249,17 @@ export function sanitizeNkoRecords(raw: unknown): NkoRecord[] {
       !namaUnit ||
       skorNko === null ||
       skorNko < 0 ||
-      skorNko > 150
+      skorNko > NKO_MAX_SCORE
     ) {
       continue;
     }
     const rawTarget = parseFlexibleNumber(obj.target);
-    const target = rawTarget !== null && rawTarget > 0 && rawTarget <= 150 ? rawTarget : 100;
+    const target = rawTarget !== null && rawTarget > 0 && rawTarget <= NKO_MAX_SCORE ? rawTarget : 100;
     const rawPersp: Partial<NkoPerspectiveScores> =
       obj.perspektif && typeof obj.perspektif === 'object' ? obj.perspektif : {};
-    const clampPersp = (v: unknown): number | null => {
+    const clampPersp = (v: unknown, max: number): number | null => {
       const n = parseFlexibleNumber(v);
-      if (n === null || n < 0 || n > 150) return null;
+      if (n === null || n < 0 || n > max) return null;
       return n;
     };
     const catatan = String(obj.catatan || '').trim().slice(0, 240);
@@ -264,10 +272,10 @@ export function sanitizeNkoRecords(raw: unknown): NkoRecord[] {
       skorNko,
       target,
       perspektif: {
-        stakeholder: clampPersp(rawPersp.stakeholder),
-        customer: clampPersp(rawPersp.customer),
-        internalProcess: clampPersp(rawPersp.internalProcess),
-        learningGrowth: clampPersp(rawPersp.learningGrowth),
+        stakeholder: clampPersp(rawPersp.stakeholder, NKO_PERSPECTIVE_MAX.stakeholder),
+        customer: clampPersp(rawPersp.customer, NKO_PERSPECTIVE_MAX.customer),
+        internalProcess: clampPersp(rawPersp.internalProcess, NKO_PERSPECTIVE_MAX.internalProcess),
+        learningGrowth: clampPersp(rawPersp.learningGrowth, NKO_PERSPECTIVE_MAX.learningGrowth),
       },
       ...(catatan ? { catatan } : {}),
       updatedAt: String(obj.updatedAt || new Date().toISOString()),
@@ -468,34 +476,50 @@ export function parseNkoWorkbookBuffer(buffer: ArrayBuffer | Uint8Array): Parsed
     }
 
     const skorNko = parseFlexibleNumber(getCell(cols.skorNko));
-    if (skorNko === null || skorNko < 0 || skorNko > 150) {
-      errors.push('Skor NKO harus angka antara 0 hingga 150.');
+    if (skorNko === null || skorNko < 0 || skorNko > NKO_MAX_SCORE) {
+      errors.push(`Skor NKO harus angka antara 0 hingga ${NKO_MAX_SCORE}.`);
     }
 
     const parsedTarget = cols.target >= 0 ? parseFlexibleNumber(getCell(cols.target)) : null;
     const target =
       parsedTarget !== null
-        ? parsedTarget > 0 && parsedTarget <= 150
+        ? parsedTarget > 0 && parsedTarget <= NKO_MAX_SCORE
           ? parsedTarget
-          : (errors.push('Target harus antara 1 hingga 150.'), 100)
+          : (errors.push(`Target harus antara 1 hingga ${NKO_MAX_SCORE}.`), 100)
         : 100;
 
-    const parseOptionalPersp = (idx: number, label: string): number | null => {
+    const parseOptionalPersp = (idx: number, label: string, max: number): number | null => {
       if (idx < 0) return null;
       const cell = getCell(idx);
       if (String(cell ?? '').trim() === '' || String(cell ?? '').trim() === '-') return null;
       const val = parseFlexibleNumber(cell);
-      if (val === null || val < 0 || val > 150) {
-        errors.push(`Skor perspektif ${label} harus angka 0–150 atau dikosongkan.`);
+      if (val === null || val < 0 || val > max) {
+        errors.push(`Skor perspektif ${label} harus angka 0–${max} atau dikosongkan.`);
         return null;
       }
       return val;
     };
 
-    const stakeholder = parseOptionalPersp(cols.stakeholder, 'Stakeholder');
-    const customer = parseOptionalPersp(cols.customer, 'Customer');
-    const internalProcess = parseOptionalPersp(cols.internalProcess, 'Internal Process');
-    const learningGrowth = parseOptionalPersp(cols.learningGrowth, 'Learning and Growth');
+    const stakeholder = parseOptionalPersp(
+      cols.stakeholder,
+      'Stakeholder',
+      NKO_PERSPECTIVE_MAX.stakeholder,
+    );
+    const customer = parseOptionalPersp(
+      cols.customer,
+      'Customer',
+      NKO_PERSPECTIVE_MAX.customer,
+    );
+    const internalProcess = parseOptionalPersp(
+      cols.internalProcess,
+      'Internal Process',
+      NKO_PERSPECTIVE_MAX.internalProcess,
+    );
+    const learningGrowth = parseOptionalPersp(
+      cols.learningGrowth,
+      'Learning and Growth',
+      NKO_PERSPECTIVE_MAX.learningGrowth,
+    );
 
     if (errors.length === 0 && triwulan && jenisUnit && skorNko !== null) {
       const record: NkoRecord = {
@@ -575,10 +599,10 @@ export function downloadNkoTemplateXlsx(): void {
       DEFAULT_KANWIL_UNIT_NAME,
       108.45,
       100,
-      110.2,
-      107.8,
-      106.5,
-      109.1,
+      32.8,
+      21.6,
+      27.15,
+      26.9,
       'Contoh data — silakan ganti dengan nilai resmi',
     ],
     [
@@ -588,10 +612,10 @@ export function downloadNkoTemplateXlsx(): void {
       'KPPN Bandar Lampung',
       109.8,
       100,
-      111.0,
-      109.4,
-      108.6,
-      110.2,
+      33.2,
+      21.9,
+      27.5,
+      27.2,
       'Contoh data KPPN',
     ],
     [
@@ -601,10 +625,10 @@ export function downloadNkoTemplateXlsx(): void {
       'KPPN Metro',
       107.35,
       100,
-      108.5,
-      106.9,
-      106.4,
-      107.6,
+      32.4,
+      21.4,
+      26.85,
+      26.7,
       'Contoh data KPPN',
     ],
   ];
@@ -616,15 +640,16 @@ export function downloadNkoTemplateXlsx(): void {
     ['Triwulan', 'Ya', 'Pilih salah satu: TW I, TW II, TW III, TW IV'],
     ['Jenis Unit', 'Ya', 'Pilih salah satu: Kanwil atau KPPN'],
     ['Nama Unit', 'Ya', 'Contoh: Kanwil DJPb Provinsi Lampung / KPPN Bandar Lampung'],
-    ['Skor NKO', 'Ya', 'Angka 0–150 (desimal boleh titik 108.45 atau koma 108,45)'],
-    ['Target', 'Tidak', 'Default 100 apabila dikosongkan'],
-    ['Stakeholder', 'Tidak', 'Skor perspektif Stakeholder (0–150)'],
-    ['Customer', 'Tidak', 'Skor perspektif Customer (0–150)'],
-    ['Internal Process', 'Tidak', 'Skor perspektif Internal Process (0–150)'],
-    ['Learning and Growth', 'Tidak', 'Skor perspektif Learning and Growth (0–150)'],
+    ['Skor NKO', 'Ya', 'Angka 0–120 (desimal boleh titik 108.45 atau koma 108,45)'],
+    ['Target', 'Tidak', 'Angka >0–120; default 100 apabila dikosongkan'],
+    ['Stakeholder', 'Tidak', 'Skor perspektif Stakeholder (maks. 36)'],
+    ['Customer', 'Tidak', 'Skor perspektif Customer (maks. 24)'],
+    ['Internal Process', 'Tidak', 'Skor perspektif Internal Process (maks. 30)'],
+    ['Learning and Growth', 'Tidak', 'Skor perspektif Learning and Growth (maks. 30)'],
     ['Catatan', 'Tidak', 'Keterangan singkat capaian (maks. 240 karakter)'],
     [''],
     ['Catatan Impor:'],
+    ['Nilai maksimal total NKO adalah 120 (36 + 24 + 30 + 30).'],
     ['Data dengan kombinasi Tahun + Triwulan + Jenis Unit + Nama Unit yang sama akan diperbarui (upsert).'],
   ];
 

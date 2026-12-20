@@ -5286,10 +5286,19 @@ export class PintuEngine {
         if (cfgUpdates.nkoRecords !== undefined) {
           const validTw: NkoTriwulan[] = ['TW I', 'TW II', 'TW III', 'TW IV'];
           const validJenis: NkoUnitJenis[] = ['Kanwil', 'KPPN'];
-          const toOptionalScore = (raw: unknown): number | null => {
+          const NKO_MAX = 120;
+          const PERSP_MAX = {
+            stakeholder: 36,
+            customer: 24,
+            internalProcess: 30,
+            learningGrowth: 30,
+          };
+          const toOptionalScore = (raw: unknown, max: number, label: string): number | null => {
             if (raw === null || raw === undefined || String(raw).trim() === '') return null;
             const n = Number(String(raw).replace(',', '.'));
-            if (!Number.isFinite(n) || n < 0 || n > 150) return null;
+            if (!Number.isFinite(n) || n < 0 || n > max) {
+              throw new Error(`${label} harus berupa angka antara 0 hingga ${max}.`);
+            }
             return Math.round(n * 100) / 100;
           };
           const rawNko = Array.isArray(cfgUpdates.nkoRecords) ? cfgUpdates.nkoRecords : [];
@@ -5303,7 +5312,7 @@ export class PintuEngine {
             const jenisUnit: NkoUnitJenis | null =
               jenisRaw === 'kanwil' ? 'Kanwil' : jenisRaw === 'kppn' ? 'KPPN' : null;
             const namaUnit = String(item.namaUnit || '').trim().slice(0, 100);
-            const skorNko = toOptionalScore(item.skorNko);
+            const skorNko = toOptionalScore(item.skorNko, NKO_MAX, `Data NKO baris ${idx + 1} (Skor NKO)`);
             if (
               !Number.isInteger(tahun) ||
               tahun < 2000 ||
@@ -5314,9 +5323,9 @@ export class PintuEngine {
               !namaUnit ||
               skorNko === null
             ) {
-              throw new Error(`Data NKO baris ${idx + 1} tidak valid. Periksa tahun, triwulan, unit, dan skor.`);
+              throw new Error(`Data NKO baris ${idx + 1} tidak valid. Periksa tahun, triwulan, unit, dan skor (0–${NKO_MAX}).`);
             }
-            const rawTarget = toOptionalScore(item.target);
+            const rawTarget = toOptionalScore(item.target, NKO_MAX, `Data NKO baris ${idx + 1} (Target)`);
             const target = rawTarget !== null && rawTarget > 0 ? rawTarget : 100;
             const rawPersp: Partial<NkoRecord['perspektif']> =
               item.perspektif && typeof item.perspektif === 'object' ? item.perspektif : {};
@@ -5331,10 +5340,26 @@ export class PintuEngine {
               skorNko,
               target,
               perspektif: {
-                stakeholder: toOptionalScore(rawPersp.stakeholder),
-                customer: toOptionalScore(rawPersp.customer),
-                internalProcess: toOptionalScore(rawPersp.internalProcess),
-                learningGrowth: toOptionalScore(rawPersp.learningGrowth),
+                stakeholder: toOptionalScore(
+                  rawPersp.stakeholder,
+                  PERSP_MAX.stakeholder,
+                  `Data NKO baris ${idx + 1} (Stakeholder)`,
+                ),
+                customer: toOptionalScore(
+                  rawPersp.customer,
+                  PERSP_MAX.customer,
+                  `Data NKO baris ${idx + 1} (Customer)`,
+                ),
+                internalProcess: toOptionalScore(
+                  rawPersp.internalProcess,
+                  PERSP_MAX.internalProcess,
+                  `Data NKO baris ${idx + 1} (Internal Process)`,
+                ),
+                learningGrowth: toOptionalScore(
+                  rawPersp.learningGrowth,
+                  PERSP_MAX.learningGrowth,
+                  `Data NKO baris ${idx + 1} (Learning and Growth)`,
+                ),
               },
               ...(catatan ? { catatan } : {}),
               updatedAt: new Date().toISOString(),

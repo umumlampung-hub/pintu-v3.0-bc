@@ -22,6 +22,8 @@ import {
   formatNkoScore,
   makeNkoCompositeKey,
   makeNkoRecordId,
+  NKO_MAX_SCORE,
+  NKO_PERSPECTIVE_MAX,
   NKO_TRIWULAN_OPTIONS,
   NKO_UNIT_JENIS_OPTIONS,
   type ParsedNkoImportResult,
@@ -170,39 +172,51 @@ export const NkoManagerSection: React.FC<NkoManagerSectionProps> = ({
       return;
     }
     const skorNko = parseFlexibleNumber(formState.skorNko);
-    if (skorNko === null || skorNko < 0 || skorNko > 150) {
-      setFormError('Skor NKO wajib diisi dengan angka antara 0 hingga 150.');
+    if (skorNko === null || skorNko < 0 || skorNko > NKO_MAX_SCORE) {
+      setFormError(`Skor NKO wajib diisi dengan angka antara 0 hingga ${NKO_MAX_SCORE}.`);
       return;
     }
     const targetParsed = parseFlexibleNumber(formState.target);
     const target =
       formState.target.trim() === ''
         ? 100
-        : targetParsed !== null && targetParsed > 0 && targetParsed <= 150
+        : targetParsed !== null && targetParsed > 0 && targetParsed <= NKO_MAX_SCORE
           ? targetParsed
           : null;
     if (target === null) {
-      setFormError('Target harus angka antara 1 hingga 150.');
+      setFormError(`Target harus angka antara 1 hingga ${NKO_MAX_SCORE}.`);
       return;
     }
 
-    const parseOpt = (raw: string, label: string): number | null | 'INVALID' => {
+    const parseOpt = (raw: string, label: string, max: number): number | null | 'INVALID' => {
       if (raw.trim() === '') return null;
       const n = parseFlexibleNumber(raw);
-      if (n === null || n < 0 || n > 150) {
-        setFormError(`Skor perspektif ${label} harus angka 0–150 atau dikosongkan.`);
+      if (n === null || n < 0 || n > max) {
+        setFormError(`Skor perspektif ${label} harus angka 0–${max} atau dikosongkan.`);
         return 'INVALID';
       }
       return n;
     };
 
-    const stakeholder = parseOpt(formState.stakeholder, 'Stakeholder');
+    const stakeholder = parseOpt(
+      formState.stakeholder,
+      'Stakeholder',
+      NKO_PERSPECTIVE_MAX.stakeholder,
+    );
     if (stakeholder === 'INVALID') return;
-    const customer = parseOpt(formState.customer, 'Customer');
+    const customer = parseOpt(formState.customer, 'Customer', NKO_PERSPECTIVE_MAX.customer);
     if (customer === 'INVALID') return;
-    const internalProcess = parseOpt(formState.internalProcess, 'Internal Process');
+    const internalProcess = parseOpt(
+      formState.internalProcess,
+      'Internal Process',
+      NKO_PERSPECTIVE_MAX.internalProcess,
+    );
     if (internalProcess === 'INVALID') return;
-    const learningGrowth = parseOpt(formState.learningGrowth, 'Learning and Growth');
+    const learningGrowth = parseOpt(
+      formState.learningGrowth,
+      'Learning and Growth',
+      NKO_PERSPECTIVE_MAX.learningGrowth,
+    );
     if (learningGrowth === 'INVALID') return;
 
     const newRec: NkoRecord = {
@@ -487,12 +501,12 @@ export const NkoManagerSection: React.FC<NkoManagerSectionProps> = ({
                   <tr>
                     <th className="px-3 py-2.5">Periode</th>
                     <th className="px-3 py-2.5">Unit</th>
-                    <th className="px-3 py-2.5 text-right">NKO</th>
+                    <th className="px-3 py-2.5 text-right">NKO /120</th>
                     <th className="px-3 py-2.5">Predikat</th>
-                    <th className="px-3 py-2.5 text-right">Stakeholder</th>
-                    <th className="px-3 py-2.5 text-right">Customer</th>
-                    <th className="px-3 py-2.5 text-right">Internal</th>
-                    <th className="px-3 py-2.5 text-right">L&amp;G</th>
+                    <th className="px-3 py-2.5 text-right">Stakeholder /36</th>
+                    <th className="px-3 py-2.5 text-right">Customer /24</th>
+                    <th className="px-3 py-2.5 text-right">Internal /30</th>
+                    <th className="px-3 py-2.5 text-right">L&amp;G /30</th>
                     <th className="px-3 py-2.5 text-right">Aksi</th>
                   </tr>
                 </thead>
@@ -681,7 +695,7 @@ export const NkoManagerSection: React.FC<NkoManagerSectionProps> = ({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="space-y-1">
               <span className="font-semibold text-slate-700 dark:text-slate-200">
-                Skor NKO (0–150) *
+                Skor NKO (0–{NKO_MAX_SCORE}) *
               </span>
               <input
                 type="text"
@@ -695,7 +709,7 @@ export const NkoManagerSection: React.FC<NkoManagerSectionProps> = ({
             </label>
             <label className="space-y-1">
               <span className="font-semibold text-slate-700 dark:text-slate-200">
-                Target (Default 100)
+                Target (Default 100, maks. {NKO_MAX_SCORE})
               </span>
               <input
                 type="text"
@@ -710,34 +724,38 @@ export const NkoManagerSection: React.FC<NkoManagerSectionProps> = ({
 
           <div className="border-t border-[#E5EAF1] pt-3 dark:border-[#243B61]">
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-              Rincian Skor per Perspektif (Opsional)
+              Rincian Skor per Perspektif (Opsional · Total maks. {NKO_MAX_SCORE})
             </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="space-y-1">
-                <span className="font-semibold text-slate-700 dark:text-slate-200">Stakeholder</span>
+                <span className="font-semibold text-slate-700 dark:text-slate-200">
+                  Stakeholder (0–{NKO_PERSPECTIVE_MAX.stakeholder})
+                </span>
                 <input
                   type="text"
                   inputMode="decimal"
                   value={formState.stakeholder}
                   onChange={(e) => setFormState((s) => ({ ...s, stakeholder: e.target.value }))}
-                  placeholder="Contoh: 110,20"
-                  className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 font-mono-tabular text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100 dark:focus:border-pintu-accent"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700 dark:text-slate-200">Customer</span>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={formState.customer}
-                  onChange={(e) => setFormState((s) => ({ ...s, customer: e.target.value }))}
-                  placeholder="Contoh: 107,80"
+                  placeholder="Contoh: 32,80"
                   className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 font-mono-tabular text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100 dark:focus:border-pintu-accent"
                 />
               </label>
               <label className="space-y-1">
                 <span className="font-semibold text-slate-700 dark:text-slate-200">
-                  Internal Process
+                  Customer (0–{NKO_PERSPECTIVE_MAX.customer})
+                </span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={formState.customer}
+                  onChange={(e) => setFormState((s) => ({ ...s, customer: e.target.value }))}
+                  placeholder="Contoh: 21,60"
+                  className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 font-mono-tabular text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100 dark:focus:border-pintu-accent"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">
+                  Internal Process (0–{NKO_PERSPECTIVE_MAX.internalProcess})
                 </span>
                 <input
                   type="text"
@@ -746,24 +764,49 @@ export const NkoManagerSection: React.FC<NkoManagerSectionProps> = ({
                   onChange={(e) =>
                     setFormState((s) => ({ ...s, internalProcess: e.target.value }))
                   }
-                  placeholder="Contoh: 106,50"
+                  placeholder="Contoh: 27,15"
                   className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 font-mono-tabular text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100 dark:focus:border-pintu-accent"
                 />
               </label>
               <label className="space-y-1">
                 <span className="font-semibold text-slate-700 dark:text-slate-200">
-                  Learning and Growth
+                  Learning and Growth (0–{NKO_PERSPECTIVE_MAX.learningGrowth})
                 </span>
                 <input
                   type="text"
                   inputMode="decimal"
                   value={formState.learningGrowth}
                   onChange={(e) => setFormState((s) => ({ ...s, learningGrowth: e.target.value }))}
-                  placeholder="Contoh: 109,10"
+                  placeholder="Contoh: 26,90"
                   className="min-h-[38px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 font-mono-tabular text-slate-900 outline-none focus:border-pintu-primary dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100 dark:focus:border-pintu-accent"
                 />
               </label>
             </div>
+            {(() => {
+              const vals = [
+                parseFlexibleNumber(formState.stakeholder),
+                parseFlexibleNumber(formState.customer),
+                parseFlexibleNumber(formState.internalProcess),
+                parseFlexibleNumber(formState.learningGrowth),
+              ];
+              const filled = vals.filter((v): v is number => v !== null);
+              if (filled.length === 0) return null;
+              const sum = Math.round(filled.reduce((a, b) => a + b, 0) * 100) / 100;
+              const over = sum > NKO_MAX_SCORE;
+              return (
+                <p
+                  className={`mt-2 text-[11px] font-medium font-mono-tabular ${
+                    over
+                      ? 'text-rose-700 dark:text-rose-300'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  Akumulasi perspektif terisi ({filled.length}/4): {formatNkoScore(sum)} /{' '}
+                  {NKO_MAX_SCORE}
+                  {over ? ' — melebihi batas maksimal 120.' : ''}
+                </p>
+              );
+            })()}
           </div>
 
           <label className="block space-y-1">

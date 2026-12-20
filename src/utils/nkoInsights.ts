@@ -1,5 +1,11 @@
 import type { NkoPerspectiveScores, NkoRecord, NkoTriwulan } from '../types/pintu';
-import { formatNkoScore, getTriwulanOrder, NKO_TRIWULAN_OPTIONS } from './nkoExcel';
+import {
+  formatNkoScore,
+  getTriwulanOrder,
+  NKO_MAX_SCORE,
+  NKO_PERSPECTIVE_MAX,
+  NKO_TRIWULAN_OPTIONS,
+} from './nkoExcel';
 
 export type NkoTrendScope = 'ALL' | 'Kanwil' | 'KPPN';
 
@@ -21,11 +27,11 @@ export interface NkoTrendPoint {
   kppnCount: number;
 }
 
-const PERSPECTIVE_LABELS: Array<{ key: keyof NkoPerspectiveScores; label: string }> = [
-  { key: 'stakeholder', label: 'Stakeholder' },
-  { key: 'customer', label: 'Customer' },
-  { key: 'internalProcess', label: 'Internal Process' },
-  { key: 'learningGrowth', label: 'Learning and Growth' },
+const PERSPECTIVE_LABELS: Array<{ key: keyof NkoPerspectiveScores; label: string; max: number }> = [
+  { key: 'stakeholder', label: 'Stakeholder', max: NKO_PERSPECTIVE_MAX.stakeholder },
+  { key: 'customer', label: 'Customer', max: NKO_PERSPECTIVE_MAX.customer },
+  { key: 'internalProcess', label: 'Internal Process', max: NKO_PERSPECTIVE_MAX.internalProcess },
+  { key: 'learningGrowth', label: 'Learning and Growth', max: NKO_PERSPECTIVE_MAX.learningGrowth },
 ];
 
 export function avgNumbers(values: Array<number | null | undefined>): number | null {
@@ -155,31 +161,44 @@ export function generateNkoInsights(params: {
     focusKind,
     selectedKppnName,
   );
-  const scoredPersp = PERSPECTIVE_LABELS.map((m) => ({
-    ...m,
-    score: activePersp[m.key],
-  })).filter((p): p is { key: keyof NkoPerspectiveScores; label: string; score: number } => p.score !== null);
+  const scoredPersp = PERSPECTIVE_LABELS.map((m) => {
+    const score = activePersp[m.key];
+    if (score === null || !Number.isFinite(score)) return null;
+    const pct = Math.round((score / m.max) * 1000) / 10;
+    return { ...m, score, pct };
+  }).filter(
+    (
+      p,
+    ): p is {
+      key: keyof NkoPerspectiveScores;
+      label: string;
+      max: number;
+      score: number;
+      pct: number;
+    } => p !== null,
+  );
 
   if (scoredPersp.length > 0) {
-    const sorted = [...scoredPersp].sort((a, b) => b.score - a.score);
+    const sorted = [...scoredPersp].sort((a, b) => b.pct - a.pct);
     const strongest = sorted[0];
     const weakest = sorted[sorted.length - 1];
-    const spread = Math.round((strongest.score - weakest.score) * 100) / 100;
+    const spreadPct = Math.round((strongest.pct - weakest.pct) * 10) / 10;
+    const benchmarkPct = Math.round((100 / NKO_MAX_SCORE) * 1000) / 10; // 83,3%
 
     items.push({
       id: 'persp-strongest',
       tone: 'positive',
       label: 'Perspektif Terkuat',
-      text: `${strongest.label} menjadi pendorong tertinggi ${focusLabel} pada ${activeTw} (${formatNkoScore(strongest.score)}).`,
+      text: `${strongest.label} mencatat capaian proporsional tertinggi ${focusLabel} pada ${activeTw} (${formatNkoScore(strongest.score)}/${strongest.max} · ${strongest.pct.toFixed(1).replace('.', ',')}%).`,
     });
 
     if (scoredPersp.length >= 2) {
-      const belowHundred = weakest.score < 100;
+      const belowBenchmark = weakest.pct < benchmarkPct;
       items.push({
         id: 'persp-focus',
-        tone: belowHundred || spread >= 5 ? 'warning' : 'neutral',
+        tone: belowBenchmark || spreadPct >= 8 ? 'warning' : 'neutral',
         label: 'Fokus Perbaikan',
-        text: `${weakest.label} memiliki skor terendah (${formatNkoScore(weakest.score)}, selisih ${formatNkoScore(spread)} poin dari ${strongest.label})${belowHundred ? ' dan masih berada di bawah standar 100,00.' : ' namun tetap berada di atas standar 100,00.'}`,
+        text: `${weakest.label} memiliki capaian terendah (${formatNkoScore(weakest.score)}/${weakest.max} · ${weakest.pct.toFixed(1).replace('.', ',')}%, selisih ${spreadPct.toFixed(1).replace('.', ',')} poin % dari ${strongest.label})${belowBenchmark ? ` dan masih di bawah acuan ${benchmarkPct.toFixed(1).replace('.', ',')}% (setara NKO 100/${NKO_MAX_SCORE}).` : ` namun tetap melampaui acuan ${benchmarkPct.toFixed(1).replace('.', ',')}% (setara NKO 100/${NKO_MAX_SCORE}).`}`,
       });
     }
 

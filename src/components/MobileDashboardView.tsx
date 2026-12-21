@@ -23,8 +23,9 @@ import { usePintu } from '../context/PintuContext';
 import type { AgendaItem, MenuId } from '../types/pintu';
 import {
   canAccessExpiryRadar,
+  canAccessMtlRadar,
   computeExpiryAlerts,
-  getAllowedExpiryCategories,
+  computeMtlRadarSummary,
 } from '../utils/expiryRadar';
 import {
   addDaysIso,
@@ -71,10 +72,7 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
   const isAdmin = hasRole(currentUser, 'Admin');
   const canManageInfo = canManagePengumuman(currentUser);
   const canViewExpiryRadar = canAccessExpiryRadar(currentUser);
-  const allowedExpiryCategories = useMemo(
-    () => getAllowedExpiryCategories(currentUser),
-    [currentUser],
-  );
+  const canViewMtlRadar = canAccessMtlRadar(currentUser);
   const canGenerateBrief = hasRole(
     currentUser,
     'Admin',
@@ -90,6 +88,10 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
   const expiryAlerts = useMemo(
     () => (canViewExpiryRadar ? computeExpiryAlerts(snapshot, currentUser, today) : []),
     [canViewExpiryRadar, snapshot, currentUser, today],
+  );
+  const mtlRadarSummary = useMemo(
+    () => computeMtlRadarSummary(snapshot, currentUser, today),
+    [snapshot, currentUser, today],
   );
 
   const handleCopyMobileBrief = async () => {
@@ -946,11 +948,13 @@ export const MobileDashboardView: React.FC<MobileDashboardViewProps> = ({
 
       {!isSekelik && (
         <>
-          {canViewExpiryRadar && (
+          {canViewMtlRadar && (
             <ExpiryRadarCard
               compact
-              alerts={expiryAlerts}
-              allowedCategories={allowedExpiryCategories}
+              summary={mtlRadarSummary}
+              todayWib={today}
+              appName={snapshot.config.namaAplikasi}
+              onNotify={notify}
               onNavigateMenu={setActiveMenu}
             />
           )}

@@ -33,8 +33,9 @@ import {
 } from '../utils/budget';
 import {
   canAccessExpiryRadar,
+  canAccessMtlRadar,
   computeExpiryAlerts,
-  getAllowedExpiryCategories,
+  computeMtlRadarSummary,
 } from '../utils/expiryRadar';
 import {
   addDaysIso,
@@ -300,10 +301,7 @@ export const DashboardView: React.FC = () => {
   const canRecordAgenda = canAccessMenu(currentUser, 'rekam-agenda');
   const canViewKalender = canAccessMenu(currentUser, 'kalender');
   const canViewExpiryRadar = canAccessExpiryRadar(currentUser);
-  const allowedExpiryCategories = useMemo(
-    () => getAllowedExpiryCategories(currentUser),
-    [currentUser],
-  );
+  const canViewMtlRadar = canAccessMtlRadar(currentUser);
   const canGenerateBrief = hasRole(
     currentUser,
     'Admin',
@@ -317,6 +315,10 @@ export const DashboardView: React.FC = () => {
   const expiryAlerts = useMemo(
     () => (canViewExpiryRadar ? computeExpiryAlerts(snapshot, currentUser, today) : []),
     [canViewExpiryRadar, snapshot, currentUser, today],
+  );
+  const mtlRadarSummary = useMemo(
+    () => computeMtlRadarSummary(snapshot, currentUser, today),
+    [snapshot, currentUser, today],
   );
 
   const handleCopyDashboardBrief = async () => {
@@ -840,10 +842,12 @@ export const DashboardView: React.FC = () => {
       {/* Pengingat Masa Berlaku & Showcase Belanja + Rumah Dinas */}
       {!isSekelik && (
         <>
-          {canViewExpiryRadar && (
+          {canViewMtlRadar && (
             <ExpiryRadarCard
-              alerts={expiryAlerts}
-              allowedCategories={allowedExpiryCategories}
+              summary={mtlRadarSummary}
+              todayWib={today}
+              appName={snapshot.config.namaAplikasi}
+              onNotify={notify}
               onNavigateMenu={setActiveMenu}
             />
           )}

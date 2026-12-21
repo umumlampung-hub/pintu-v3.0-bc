@@ -268,7 +268,7 @@ export function buildMorningBriefText(
         lines.push(`- Menunggu persetujuan: ${parts.join(', ')}.`);
       }
       if (expiryCount > 0) {
-        lines.push(`- Radar pengingat aktif: ${expiryCount} item memerlukan perhatian.`);
+        lines.push(`- Pengingat masa berlaku aset/dokumen: ${expiryCount} item memerlukan perhatian.`);
       }
     }
   }

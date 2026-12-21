@@ -75,12 +75,43 @@ export const PaginationControls: React.FC<{
   totalPages: number;
   totalItems: number;
   onPageChange: (nextPage: number) => void;
-}> = ({ page, totalPages, totalItems, onPageChange }) => {
+  pageSize?: number;
+  compact?: boolean;
+}> = ({ page, totalPages, totalItems, onPageChange, pageSize = 10, compact = false }) => {
   if (totalItems === 0) return null;
+  if (compact) {
+    return (
+      <div className="flex items-center justify-between gap-2 border-t border-[#E5EAF1] pt-3 text-[11px] text-slate-500 dark:border-[#243B61] dark:text-slate-300">
+        <span className="font-mono-tabular">
+          Hal. {page}/{totalPages} · {totalItems} data ({pageSize}/hal)
+        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            disabled={page <= 1}
+            onClick={() => onPageChange(page - 1)}
+            aria-label="Halaman sebelumnya"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5EAF1] bg-white text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#29436E] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#152A4A]"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={page >= totalPages}
+            onClick={() => onPageChange(page + 1)}
+            aria-label="Halaman berikutnya"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5EAF1] bg-white text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#29436E] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#152A4A]"
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5EAF1] pt-3 text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
       <span className="tabular-nums">
-        Halaman {page} dari {totalPages} · Total {totalItems} data (10 per halaman)
+        Halaman {page} dari {totalPages} · Total {totalItems} data ({pageSize} per halaman)
       </span>
       <div className="flex items-center gap-2 sm:gap-1.5">
         <button

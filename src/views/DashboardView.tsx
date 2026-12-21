@@ -77,6 +77,7 @@ export const DashboardView: React.FC = () => {
 
   const [agendaStatusFilter, setAgendaStatusFilter] = useState<'Semua' | 'Aktif' | 'Selesai' | 'Ditunda' | 'Dibatalkan'>('Semua');
   const [upcomingPage, setUpcomingPage] = useState(1);
+  const [rumdinPage, setRumdinPage] = useState(1);
   const [staffModalOpen, setStaffModalOpen] = useState(false);
   const [selectedHunianDetail, setSelectedHunianDetail] = useState<HunianRumdin | null>(null);
 
@@ -294,6 +295,7 @@ export const DashboardView: React.FC = () => {
     const occupancyPct = Math.min(100, Math.round((activeOccupants.length / totalLayak) * 100));
     return { activeOccupants, totalUnits: snapshot.rumahDinas.length, occupancyPct };
   }, [snapshot.hunianRumdin, snapshot.rumahDinas]);
+  const pagedRumdin = paginateList(rumdinStats.activeOccupants, rumdinPage, 5);
 
   const canRecordAgenda = canAccessMenu(currentUser, 'rekam-agenda');
   const canViewKalender = canAccessMenu(currentUser, 'kalender');
@@ -935,7 +937,7 @@ export const DashboardView: React.FC = () => {
             {rumdinStats.activeOccupants.length === 0 ? (
               <p className="py-6 text-center text-slate-500 dark:text-slate-400">Belum ada penghuni aktif tercatat.</p>
             ) : (
-              rumdinStats.activeOccupants.map((h) => (
+              pagedRumdin.rows.map((h) => (
                 <button
                   key={h.hunianId}
                   type="button"
@@ -957,8 +959,21 @@ export const DashboardView: React.FC = () => {
             )}
           </div>
 
+          {rumdinStats.activeOccupants.length > 5 && (
+            <div className="mt-3">
+              <PaginationControls
+                compact
+                page={pagedRumdin.safePage}
+                totalPages={pagedRumdin.totalPages}
+                totalItems={rumdinStats.activeOccupants.length}
+                pageSize={5}
+                onPageChange={setRumdinPage}
+              />
+            </div>
+          )}
+
           {rumdinStats.activeOccupants.length > 0 && (
-            <p className="mt-3 border-t border-[#E5EAF1] pt-2.5 text-[11px] text-slate-500 dark:border-[#243B61] dark:text-slate-300">
+            <p className={`mt-3 text-[11px] text-slate-500 dark:text-slate-300 ${rumdinStats.activeOccupants.length <= 5 ? 'border-t border-[#E5EAF1] pt-2.5 dark:border-[#243B61]' : ''}`}>
               Klik salah satu unit rumah dinas untuk melihat rincian penghunian
             </p>
           )}

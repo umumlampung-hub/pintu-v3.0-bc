@@ -766,6 +766,8 @@ export interface MediaBeritaRecord {
   dikoreksiManual: boolean;
   tingkatRisiko: MediaRiskLevel;
   catatanAnalisis?: string;
+  metodeAnalisis?: 'NLP' | 'Lokal';
+  skorKeyakinan?: number;
   createdBy?: string;
   updatedAt: string;
 }

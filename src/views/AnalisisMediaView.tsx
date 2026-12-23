@@ -6,6 +6,7 @@ import {
   ExternalLink,
   LayoutDashboard,
   List,
+  Loader2,
   Newspaper,
   Pencil,
   Plus,
@@ -17,6 +18,10 @@ import { ModalShell, PaginationControls } from '../components/CommonUI';
 import { MediaExecutiveDashboard } from '../components/MediaExecutiveDashboard';
 import { PegawaiSelectField } from '../components/PegawaiSelectField';
 import { usePintu } from '../context/PintuContext';
+import {
+  analyzeMediaBeritaNlp,
+  type MediaNlpAnalyzeResponse,
+} from '../services/pintuApi';
 import type {
   KontenChannel,
   KontenRencanaRecord,
@@ -113,7 +118,7 @@ function buildCalendarDays(monthKey: string): Array<{ dateIso: string; day: numb
 }
 
 export const AnalisisMediaView: React.FC = () => {
-  const { snapshot, currentUser, performAction, notify, setActiveMenu } = usePintu();
+  const { snapshot, currentUser, token, performAction, notify, setActiveMenu } = usePintu();
   const canManage = canManageMedia(currentUser);
   const todayWib = getTodayWib();
   const pegawaiList = useMemo(() => snapshot.dataPegawai || [], [snapshot.dataPegawai]);
@@ -146,6 +151,9 @@ export const AnalisisMediaView: React.FC = () => {
   const [bSentimenOverride, setBSentimenOverride] = useState<MediaSentiment | ''>('');
   const [bRisikoOverride, setBRisikoOverride] = useState<MediaRiskLevel | ''>('');
   const [bCatatan, setBCatatan] = useState('');
+  const [nlpResult, setNlpResult] = useState<MediaNlpAnalyzeResponse | null>(null);
+  const [nlpLoading, setNlpLoading] = useState(false);
+  const [reanalyzingId, setReanalyzingId] = useState<string | null>(null);
   const [savingBerita, setSavingBerita] = useState(false);
 
   // === Kalender Konten state ===
@@ -173,16 +181,98 @@ export const AnalisisMediaView: React.FC = () => {
     [bJudul, bCuplikan],
   );
 
-  const effectiveSentimen: MediaSentiment = bSentimenOverride || liveAnalysis.sentiment;
-  const effectiveTopik: MediaTopic = bTopikOverride || liveAnalysis.suggestedTopic;
+  const autoSentiment: MediaSentiment = nlpResult ? nlpResult.sentiment : liveAnalysis.sentiment;
+  const effectiveSentimen: MediaSentiment = bSentimenOverride || autoSentiment;
+  const effectiveTopik: MediaTopic =
+    bTopikOverride || (nlpResult ? nlpResult.topic : liveAnalysis.suggestedTopic);
   const effectiveRisiko: MediaRiskLevel =
     bRisikoOverride ||
     (bSentimenOverride
       ? bSentimenOverride === 'Negatif'
         ? 'Sedang'
         : 'Rendah'
-      : liveAnalysis.riskLevel);
-  const isManualOverride = Boolean(bSentimenOverride && bSentimenOverride !== liveAnalysis.sentiment);
+      : nlpResult
+        ? nlpResult.riskLevel
+        : liveAnalysis.riskLevel);
+  const isManualOverride = Boolean(bSentimenOverride && bSentimenOverride !== autoSentiment);
+  const canRunNlp = Boolean(bJudul.trim() || bCuplikan.trim() || bLink.trim());
+
+  const handleRunModalNlp = async () => {
+    if (!canRunNlp) {
+      notify('error', 'Isi minimal judul, cuplikan isi, atau link berita untuk analisis NLP.');
+      return;
+    }
+    setNlpLoading(true);
+    try {
+      const res = await analyzeMediaBeritaNlp(
+        {
+          judul: bJudul.trim(),
+          cuplikan: bCuplikan.trim(),
+          sumberMedia: bSumber.trim(),
+          linkBerita: bLink.trim(),
+        },
+        token,
+      );
+      if (!bJudul.trim() && res.extractedTitle) {
+        setBJudul(res.extractedTitle);
+      }
+      if (!bCuplikan.trim() && res.extractedSnippet) {
+        setBCuplikan(res.extractedSnippet);
+      }
+      setNlpResult(res);
+      setBSentimenOverride('');
+      setBTopikOverride(res.topic);
+      setBRisikoOverride(res.riskLevel);
+      if (res.metodeAnalisis === 'NLP') {
+        notify('success', `Analisis NLP selesai: ${res.sentiment} (keyakinan ${res.confidence}%).`);
+      } else {
+        notify('info', res.fallbackReason || 'Menggunakan analisis kata kunci lokal.');
+      }
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menjalankan analisis NLP berita.');
+    } finally {
+      setNlpLoading(false);
+    }
+  };
+
+  const handleReanalyzeItemNlp = async (item: MediaBeritaRecord) => {
+    setReanalyzingId(item.id);
+    try {
+      const res = await analyzeMediaBeritaNlp(
+        {
+          judul: item.judul,
+          cuplikan: item.cuplikan || '',
+          sumberMedia: item.sumberMedia,
+          linkBerita: item.linkBerita || '',
+        },
+        token,
+      );
+      const updated: MediaBeritaRecord = {
+        ...item,
+        ...(!item.cuplikan && res.extractedSnippet ? { cuplikan: res.extractedSnippet } : {}),
+        topik: res.topic,
+        sentimenOtomatis: res.sentiment,
+        sentimenFinal: res.sentiment,
+        dikoreksiManual: false,
+        tingkatRisiko: res.riskLevel,
+        metodeAnalisis: res.metodeAnalisis,
+        skorKeyakinan: res.confidence,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextList = beritaRecords.map((r) => (r.id === item.id ? updated : r));
+      await performAction('updateConfig', { mediaBeritaRecords: nextList });
+      notify(
+        res.metodeAnalisis === 'NLP' ? 'success' : 'info',
+        res.metodeAnalisis === 'NLP'
+          ? `NLP diperbarui: ${res.sentiment} (${res.confidence}%).`
+          : res.fallbackReason || 'Analisis lokal diperbarui.',
+      );
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menganalisis ulang berita.');
+    } finally {
+      setReanalyzingId(null);
+    }
+  };
 
   const filteredBerita = useMemo(() => {
     const q = beritaSearch.trim().toLowerCase();
@@ -210,6 +300,7 @@ export const AnalisisMediaView: React.FC = () => {
     setBSentimenOverride('');
     setBRisikoOverride('');
     setBCatatan('');
+    setNlpResult(null);
     setBeritaModalOpen(true);
   };
 
@@ -224,6 +315,7 @@ export const AnalisisMediaView: React.FC = () => {
     setBSentimenOverride(item.dikoreksiManual ? item.sentimenFinal : '');
     setBRisikoOverride(item.tingkatRisiko);
     setBCatatan(item.catatanAnalisis || '');
+    setNlpResult(null);
     setBeritaModalOpen(true);
   };
 
@@ -245,6 +337,12 @@ export const AnalisisMediaView: React.FC = () => {
     setSavingBerita(true);
     try {
       const nowIso = new Date().toISOString();
+      const metodeAnalisis: 'NLP' | 'Lokal' | undefined = nlpResult
+        ? nlpResult.metodeAnalisis
+        : editingBerita?.metodeAnalisis || 'Lokal';
+      const skorKeyakinan: number | undefined = nlpResult
+        ? nlpResult.confidence
+        : editingBerita?.skorKeyakinan;
       const record: MediaBeritaRecord = {
         id: editingBerita?.id || `MED-${Date.now()}`,
         judul,
@@ -253,11 +351,13 @@ export const AnalisisMediaView: React.FC = () => {
         ...(cleanLink ? { linkBerita: cleanLink } : {}),
         ...(bCuplikan.trim() ? { cuplikan: bCuplikan.trim() } : {}),
         topik: effectiveTopik,
-        sentimenOtomatis: liveAnalysis.sentiment,
+        sentimenOtomatis: autoSentiment,
         sentimenFinal: effectiveSentimen,
-        dikoreksiManual: effectiveSentimen !== liveAnalysis.sentiment,
+        dikoreksiManual: effectiveSentimen !== autoSentiment,
         tingkatRisiko: effectiveRisiko,
         ...(bCatatan.trim() ? { catatanAnalisis: bCatatan.trim() } : {}),
+        ...(metodeAnalisis ? { metodeAnalisis } : {}),
+        ...(skorKeyakinan !== undefined ? { skorKeyakinan } : {}),
         createdBy: editingBerita?.createdBy || currentUser?.nama || 'Pelaksana TURT',
         updatedAt: nowIso,
       };
@@ -608,6 +708,14 @@ export const AnalisisMediaView: React.FC = () => {
                         {b.dikoreksiManual && (
                           <span className="text-slate-400 dark:text-slate-500">(koreksi manual)</span>
                         )}
+                        {b.metodeAnalisis === 'NLP' && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono-tabular font-medium text-pintu-ink dark:text-pintu-accent-dark">
+                              NLP{b.skorKeyakinan !== undefined ? ` ${b.skorKeyakinan}%` : ''}
+                            </span>
+                          </>
+                        )}
                         <span aria-hidden="true">·</span>
                         <span>Risiko {b.tingkatRisiko}</span>
                         <span aria-hidden="true">·</span>
@@ -635,6 +743,20 @@ export const AnalisisMediaView: React.FC = () => {
                     </div>
 
                     <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={reanalyzingId === b.id}
+                        onClick={() => handleReanalyzeItemNlp(b)}
+                        aria-label="Analisis ulang NLP"
+                        title="Analisis ulang sentimen dengan NLP otomatis"
+                        className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E5EAF1] bg-white text-pintu-ink transition hover:bg-slate-50 disabled:opacity-60 sm:min-h-[34px] sm:min-w-[34px] dark:border-[#243B61] dark:bg-[#152A4A] dark:text-pintu-accent-dark dark:hover:bg-[#1B355C]"
+                      >
+                        {reanalyzingId === b.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                      </button>
                       {safeUrl && (
                         <a
                           href={safeUrl}
@@ -1016,20 +1138,64 @@ export const AnalisisMediaView: React.FC = () => {
             />
           </div>
 
-          {/* Panel Rekomendasi Sentimen Hybrid + Koreksi Manual */}
+          {/* Panel Pemrosesan NLP Otomatis + Koreksi Manual */}
           <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#243B61] dark:bg-[#0A162B]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
-                <Sparkles className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
-                Analisis Sentimen Hybrid
-              </span>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                {isManualOverride ? 'Dikoreksi manual' : `Rekomendasi: ${liveAnalysis.sentiment}`}
-              </span>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  <Sparkles className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
+                  Analisis Sentimen NLP
+                </span>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  {isManualOverride
+                    ? `Dikoreksi manual (otomatis: ${autoSentiment})`
+                    : nlpResult
+                      ? `${nlpResult.metodeAnalisis === 'NLP' ? 'NLP Otomatis' : 'Kata Kunci Lokal'} · Keyakinan ${nlpResult.confidence}%`
+                      : `Pratinjau lokal: ${liveAnalysis.sentiment}`}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={nlpLoading || !canRunNlp}
+                onClick={handleRunModalNlp}
+                className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-pintu-primary px-3 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-55 sm:min-h-[34px] dark:bg-pintu-accent dark:text-pintu-on-accent"
+              >
+                {nlpLoading ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Menganalisis...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Analisis NLP Otomatis
+                  </>
+                )}
+              </button>
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-              {liveAnalysis.reason}
+            <p className="mt-2 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+              {nlpResult ? nlpResult.reason : liveAnalysis.reason}
             </p>
+            {nlpResult?.suggestedAction && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-[11px] dark:border-[#243B61] dark:bg-[#0F1F38]">
+                <span className="min-w-0 flex-1 text-slate-600 dark:text-slate-300">
+                  <strong className="font-semibold text-slate-800 dark:text-slate-100">Saran:</strong>{' '}
+                  {nlpResult.suggestedAction}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setBCatatan(nlpResult.suggestedAction)}
+                  className="shrink-0 font-semibold text-pintu-ink hover:underline dark:text-pintu-accent-dark"
+                >
+                  Pakai Saran
+                </button>
+              </div>
+            )}
+            {nlpResult?.fallbackReason && (
+              <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                {nlpResult.fallbackReason}
+              </p>
+            )}
 
             <div className="mt-3 grid grid-cols-3 gap-2">
               {MEDIA_SENTIMENTS.map((s) => {

@@ -3112,6 +3112,12 @@ function doPost(e) {
             if (mLink) mClean.linkBerita = mLink;
             if (mCuplikan) mClean.cuplikan = mCuplikan;
             if (mCatatan) mClean.catatanAnalisis = mCatatan;
+            if (mItem.metodeAnalisis === 'NLP' || mItem.metodeAnalisis === 'Lokal') {
+              mClean.metodeAnalisis = mItem.metodeAnalisis;
+            }
+            if (mItem.skorKeyakinan !== undefined && isFinite(Number(mItem.skorKeyakinan))) {
+              mClean.skorKeyakinan = Math.max(0, Math.min(100, Math.round(Number(mItem.skorKeyakinan))));
+            }
             if (mItem.createdBy) mClean.createdBy = String(mItem.createdBy).slice(0, 120);
             if (!(mId in mediaMapGas)) mediaOrderGas.push(mId);
             mediaMapGas[mId] = mClean;

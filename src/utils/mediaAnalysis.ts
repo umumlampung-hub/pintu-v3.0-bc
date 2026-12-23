@@ -295,6 +295,13 @@ export function sanitizeMediaBeritaRecords(raw: unknown): MediaBeritaRecord[] {
         : 'Rendah';
     const catatanAnalisis = String(obj.catatanAnalisis || '').trim().slice(0, 1000);
     const createdBy = String(obj.createdBy || '').trim().slice(0, 120);
+    const metodeAnalisis: 'NLP' | 'Lokal' | undefined =
+      obj.metodeAnalisis === 'NLP' || obj.metodeAnalisis === 'Lokal' ? obj.metodeAnalisis : undefined;
+    const rawConf = Number(obj.skorKeyakinan);
+    const skorKeyakinan =
+      obj.skorKeyakinan !== undefined && Number.isFinite(rawConf)
+        ? Math.max(0, Math.min(100, Math.round(rawConf)))
+        : undefined;
 
     map.set(id, {
       id,
@@ -309,6 +316,8 @@ export function sanitizeMediaBeritaRecords(raw: unknown): MediaBeritaRecord[] {
       dikoreksiManual: Boolean(obj.dikoreksiManual) || sentimenFinal !== sentimenOtomatis,
       tingkatRisiko,
       ...(catatanAnalisis ? { catatanAnalisis } : {}),
+      ...(metodeAnalisis ? { metodeAnalisis } : {}),
+      ...(skorKeyakinan !== undefined ? { skorKeyakinan } : {}),
       ...(createdBy ? { createdBy } : {}),
       updatedAt: String(obj.updatedAt || new Date().toISOString()),
     });

@@ -64,3 +64,51 @@ export async function fetchGasScriptBundle(): Promise<Array<{ name: string; cont
   const json = (await res.json()) as { ok: boolean; files?: Array<{ name: string; content: string }> };
   return json.files || [];
 }
+
+export interface MediaNlpAnalyzeResponse {
+  sentiment: 'Positif' | 'Netral' | 'Negatif';
+  confidence: number;
+  riskLevel: 'Rendah' | 'Sedang' | 'Tinggi';
+  topic: 'APBN & TKD' | 'KUR & UMi' | 'Kinerja Layanan' | 'Opini & RCE' | 'Isu & Keluhan' | 'Lainnya';
+  reason: string;
+  suggestedAction: string;
+  metodeAnalisis: 'NLP' | 'Lokal';
+  extractedTitle?: string;
+  extractedSnippet?: string;
+  fallbackReason?: string;
+}
+
+export async function analyzeMediaBeritaNlp(
+  payload: {
+    judul?: string;
+    cuplikan?: string;
+    sumberMedia?: string;
+    linkBerita?: string;
+  },
+  token?: string | null,
+): Promise<MediaNlpAnalyzeResponse> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Pintu-Client': 'web',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch('/api/media/analyze', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const rawText = await res.text();
+  let json: ApiResponse<MediaNlpAnalyzeResponse> | null = null;
+  try {
+    json = rawText ? (JSON.parse(rawText) as ApiResponse<MediaNlpAnalyzeResponse>) : null;
+  } catch {
+    json = null;
+  }
+  if (!res.ok || !json?.ok || !json.data) {
+    throw new Error(json?.error || `Gagal menjalankan analisis NLP (HTTP ${res.status}).`);
+  }
+  return json.data;
+}

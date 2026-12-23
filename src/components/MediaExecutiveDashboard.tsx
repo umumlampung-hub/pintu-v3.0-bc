@@ -47,6 +47,7 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
   const todayWib = getTodayWib();
   const [selectedMonth, setSelectedMonth] = useState<string>(todayWib.slice(0, 7));
   const [waCopied, setWaCopied] = useState(false);
+  const [detailTab, setDetailTab] = useState<'ringkasan' | 'risiko' | 'tren' | 'konten'>('risiko');
 
   const stats = useMemo(
     () => computeMediaDashboardStats(beritaRecords, kontenRecords, selectedMonth, todayWib),
@@ -228,89 +229,61 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
         </div>
       </div>
 
-      {/* Insight Panel */}
-      <div className="grid grid-cols-1 divide-y divide-[#E5EAF1] lg:grid-cols-2 lg:divide-x lg:divide-y-0 dark:divide-[#243B61]">
-        {/* Tren 6 Bulan */}
-        <div className="p-4 sm:p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-              Tren Sentimen 6 Bulan
-            </h3>
-            <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                Positif
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-slate-400" />
-                Netral
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-rose-500" />
-                Negatif
-              </span>
-            </div>
-          </div>
+      {/* Strip Tab Detail (ringkas di atas lipatan) */}
+      <div
+        role="tablist"
+        aria-label="Detail Analisis Media"
+        className="flex gap-1 overflow-x-auto border-b border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 sm:px-5 dark:border-[#243B61] dark:bg-[#0A162B]"
+      >
+        {(
+          [
+            {
+              key: 'risiko' as const,
+              label:
+                stats.negativeHighlights.length > 0
+                  ? `Sorotan Risiko (${stats.negativeHighlights.length})`
+                  : 'Sorotan Risiko',
+            },
+            { key: 'ringkasan' as const, label: 'Ringkasan' },
+            { key: 'tren' as const, label: 'Tren & Topik' },
+            { key: 'konten' as const, label: `Konten (${stats.kontenTotal})` },
+          ] as const
+        ).map((tab) => {
+          const active = detailTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setDetailTab(tab.key)}
+              className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition sm:min-h-[32px] ${
+                active
+                  ? 'bg-white text-pintu-ink shadow-xs dark:bg-[#173056] dark:text-white'
+                  : 'text-slate-600 hover:bg-white/60 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-[#13294B] dark:hover:text-white'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
 
-          <div className="mt-4 grid grid-cols-6 items-end gap-2 sm:gap-3" style={{ minHeight: '116px' }}>
-            {stats.trend6Months.map((pt) => {
-              const heightPct = pt.total > 0 ? Math.max(12, Math.round((pt.total / maxTrendTotal) * 100)) : 4;
-              const pH = pt.total > 0 ? (pt.positif / pt.total) * 100 : 0;
-              const ntH = pt.total > 0 ? (pt.netral / pt.total) * 100 : 0;
-              const ngH = pt.total > 0 ? (pt.negatif / pt.total) * 100 : 0;
-              const activeMonth = pt.monthKey === selectedMonth;
-              return (
-                <div
-                  key={pt.monthKey}
-                  className="flex flex-col items-center gap-1.5"
-                  title={`${pt.label}: ${pt.positif} positif, ${pt.netral} netral, ${pt.negatif} negatif`}
-                >
-                  <span className="font-mono-tabular text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                    {pt.total > 0 ? pt.total : '—'}
-                  </span>
-                  <div className="flex h-[74px] w-full max-w-[34px] items-end rounded-md bg-slate-100 p-0.5 dark:bg-[#0A162B]">
-                    <div
-                      className="flex w-full flex-col-reverse overflow-hidden rounded-sm transition-all duration-300"
-                      style={{ height: `${heightPct}%` }}
-                    >
-                      {pt.total === 0 ? (
-                        <div className="h-full w-full bg-slate-200 dark:bg-[#1D355B]" />
-                      ) : (
-                        <>
-                          {pH > 0 && <div className="bg-emerald-500 dark:bg-emerald-400" style={{ height: `${pH}%` }} />}
-                          {ntH > 0 && <div className="bg-slate-400 dark:bg-slate-500" style={{ height: `${ntH}%` }} />}
-                          {ngH > 0 && <div className="bg-rose-500 dark:bg-rose-400" style={{ height: `${ngH}%` }} />}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  <span
-                    className={`text-[11px] font-medium ${
-                      activeMonth
-                        ? 'text-pintu-ink font-semibold dark:text-pintu-accent-dark'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {pt.label}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Top Media & Topik */}
-        <div className="p-4 sm:p-5">
-          {stats.totalBerita === 0 ? (
-            <div className="flex h-full flex-col items-start justify-center gap-2 py-2">
-              <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                Belum ada kliping berita yang direkam pada periode ini.
+      {/* PANEL TAB: SOROTAN RISIKO */}
+      {detailTab === 'risiko' && (
+        <div>
+          {stats.negativeHighlights.length === 0 ? (
+            <div className="flex flex-col items-start justify-between gap-2 px-4 py-5 sm:flex-row sm:items-center sm:px-5">
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                {stats.totalBerita === 0
+                  ? 'Belum ada kliping berita yang direkam pada periode ini.'
+                  : 'Tidak ada berita negatif atau isu berisiko tinggi pada periode ini.'}
               </p>
-              {onOpenKlipingTab && (
+              {onOpenKlipingTab && stats.totalBerita === 0 && (
                 <button
                   type="button"
                   onClick={onOpenKlipingTab}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-pintu-primary px-3.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-[36px]"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-pintu-primary px-3.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-[34px]"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Rekam Berita Pertama
@@ -318,220 +291,358 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                  Topik Utama
-                </h3>
-                <div className="mt-2.5 space-y-2">
-                  {stats.topTopics.map((tp) => {
-                    const pct = Math.round((tp.count / stats.totalBerita) * 100);
-                    return (
-                      <div key={tp.topic}>
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="truncate font-medium text-slate-700 dark:text-slate-200">
-                            {tp.topic}
-                          </span>
-                          <span className="font-mono-tabular shrink-0 text-slate-500 dark:text-slate-400">
-                            {tp.count}
-                            {tp.negatifCount > 0 && (
-                              <span className="ml-1 text-rose-600 dark:text-rose-400">
-                                ({tp.negatifCount} neg)
-                              </span>
-                            )}
-                          </span>
-                        </div>
-                        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-[#162B4D]">
-                          <div
-                            className="h-full rounded-full bg-sky-500 dark:bg-sky-400"
-                            style={{ width: `${Math.max(6, pct)}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
+            <div className="divide-y divide-[#E5EAF1] dark:divide-[#243B61]">
+              {stats.highRiskCount > 0 && (
+                <div className="flex items-center gap-1.5 bg-rose-50/60 px-4 py-2 text-[11px] font-semibold text-rose-800 sm:px-5 dark:bg-rose-500/10 dark:text-rose-200">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  {stats.highRiskCount} berita negatif berisiko tinggi memerlukan atensi pimpinan dan TURT.
                 </div>
-              </div>
+              )}
+              {stats.negativeHighlights.slice(0, 5).map((b) => {
+                const safeUrl = sanitizeMediaHttpUrl(b.linkBerita);
+                return (
+                  <div
+                    key={b.id}
+                    className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span
+                          className={`font-semibold ${
+                            b.tingkatRisiko === 'Tinggi'
+                              ? 'text-rose-700 dark:text-rose-300'
+                              : 'text-amber-700 dark:text-amber-300'
+                          }`}
+                        >
+                          Risiko {b.tingkatRisiko}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-medium text-slate-700 dark:text-slate-200">
+                          {b.sumberMedia}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono-tabular">{formatTanggalIndo(b.tanggal)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{b.topik}</span>
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-[13px] font-semibold leading-snug text-slate-900 dark:text-slate-100">
+                        {b.judul}
+                      </p>
+                      {b.catatanAnalisis && (
+                        <p className="mt-0.5 line-clamp-1 text-xs text-slate-600 dark:text-slate-300">
+                          {b.catatanAnalisis}
+                        </p>
+                      )}
+                    </div>
 
-              <div>
-                <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                  Media Paling Aktif
-                </h3>
-                <div className="mt-2.5 space-y-2">
-                  {stats.topMedia.map((md) => {
-                    const pct = Math.round((md.count / stats.totalBerita) * 100);
-                    return (
-                      <div key={md.name}>
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="truncate font-medium text-slate-700 dark:text-slate-200">
-                            {md.name}
-                          </span>
-                          <span className="font-mono-tabular shrink-0 text-slate-500 dark:text-slate-400">
-                            {md.count}
-                          </span>
-                        </div>
-                        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-[#162B4D]">
-                          <div
-                            className="h-full rounded-full bg-slate-500 dark:bg-slate-400"
-                            style={{ width: `${Math.max(6, pct)}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {safeUrl && (
+                        <a
+                          href={safeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#E5EAF1] bg-white px-2.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-[#243B61] dark:bg-[#152A4A] dark:text-slate-200 dark:hover:bg-[#1B355C]"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Baca
+                        </a>
+                      )}
+                      {onCreateResponseFromBerita && (
+                        <button
+                          type="button"
+                          onClick={() => onCreateResponseFromBerita(b)}
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-pintu-primary px-3 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary dark:bg-pintu-accent dark:text-pintu-on-accent"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Konten Respons
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
-      </div>
+      )}
 
-      {/* Sorotan Berita Negatif */}
-      {stats.negativeHighlights.length > 0 && (
-        <div className="border-t border-[#E5EAF1] dark:border-[#243B61]">
-          <div className="flex items-center justify-between gap-2 bg-rose-50/50 px-4 py-2.5 sm:px-5 dark:bg-rose-500/10">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-800 dark:text-rose-200">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              Sorotan Berita Negatif Perlu Atensi ({stats.negativeHighlights.length})
-            </span>
+      {/* PANEL TAB: RINGKASAN CEPAT */}
+      {detailTab === 'ringkasan' && (
+        <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-5">
+          <div className="space-y-2">
+            <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+              Posisi Sentimen Periode Ini
+            </h3>
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              {stats.totalBerita === 0
+                ? 'Belum ada berita tercatat pada periode ini. Pelaksana TURT dapat merekam berita atau menarik Google Alerts RSS.'
+                : `Dari ${stats.totalBerita} pemberitaan, ${stats.positifPct}% bernada positif, ${stats.netralPct}% netral, dan ${stats.negatifPct}% negatif (indeks ${stats.netSentimentScore > 0 ? `+${stats.netSentimentScore}` : stats.netSentimentScore}).`}
+            </p>
+            {stats.topMedia.length > 0 && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Media paling aktif: <strong className="text-slate-700 dark:text-slate-200">{stats.topMedia[0].name}</strong> ({stats.topMedia[0].count} berita)
+                {stats.topTopics[0] && (
+                  <>
+                    {' · '}Topik utama: <strong className="text-slate-700 dark:text-slate-200">{stats.topTopics[0].topic}</strong>
+                  </>
+                )}
+              </p>
+            )}
           </div>
-          <div className="divide-y divide-[#E5EAF1] dark:divide-[#243B61]">
-            {stats.negativeHighlights.map((b) => {
-              const safeUrl = sanitizeMediaHttpUrl(b.linkBerita);
-              return (
-                <div
-                  key={b.id}
-                  className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+          <div className="space-y-2">
+            <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+              Progres Kalender Konten
+            </h3>
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              {stats.kontenTotal === 0
+                ? 'Belum ada rencana konten terjadwal pada periode ini.'
+                : `${stats.kontenByStatus.Tayang} dari ${stats.kontenTotal} rencana konten sudah tayang (${stats.kontenCompletionPct}%). ${stats.kontenByStatus.Review} menunggu review dan ${stats.kontenByStatus.Produksi} dalam produksi.`}
+            </p>
+            <div className="flex flex-wrap items-center gap-3 pt-0.5">
+              {onOpenKlipingTab && (
+                <button
+                  type="button"
+                  onClick={onOpenKlipingTab}
+                  className="inline-flex min-h-[34px] items-center gap-1 text-xs font-semibold text-pintu-ink hover:underline dark:text-pintu-accent-dark"
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      <span
-                        className={`font-semibold ${
-                          b.tingkatRisiko === 'Tinggi'
-                            ? 'text-rose-700 dark:text-rose-300'
-                            : 'text-amber-700 dark:text-amber-300'
-                        }`}
-                      >
-                        Risiko {b.tingkatRisiko}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-medium text-slate-700 dark:text-slate-200">
-                        {b.sumberMedia}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono-tabular">{formatTanggalIndo(b.tanggal)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{b.topik}</span>
-                    </div>
-                    <p className="mt-0.5 line-clamp-2 text-[13px] font-semibold leading-snug text-slate-900 dark:text-slate-100">
-                      {b.judul}
-                    </p>
-                    {b.catatanAnalisis && (
-                      <p className="mt-0.5 line-clamp-1 text-xs text-slate-600 dark:text-slate-300">
-                        {b.catatanAnalisis}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-2">
-                    {safeUrl && (
-                      <a
-                        href={safeUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#E5EAF1] bg-white px-2.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-[#243B61] dark:bg-[#152A4A] dark:text-slate-200 dark:hover:bg-[#1B355C]"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        Baca
-                      </a>
-                    )}
-                    {onCreateResponseFromBerita && (
-                      <button
-                        type="button"
-                        onClick={() => onCreateResponseFromBerita(b)}
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-pintu-primary px-3 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary dark:bg-pintu-accent dark:text-pintu-on-accent"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        Konten Respons
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                  Buka Kliping
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              )}
+              {onOpenCalendarTab && (
+                <button
+                  type="button"
+                  onClick={onOpenCalendarTab}
+                  className="inline-flex min-h-[34px] items-center gap-1 text-xs font-semibold text-pintu-ink hover:underline dark:text-pintu-accent-dark"
+                >
+                  Kelola Kalender
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
 
-      {/* Ringkasan Kalender Konten Bulanan */}
-      <div className="border-t border-[#E5EAF1] bg-[#F8FAFC]/70 px-4 py-3.5 sm:px-5 dark:border-[#243B61] dark:bg-[#0A162B]/60">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
-            <CalendarDays className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
-            <span>Rencana Konten {isAllPeriod ? 'Semua Periode' : formatMonthLabelIndo(selectedMonth)}</span>
-          </div>
-          {onOpenCalendarTab && (
-            <button
-              type="button"
-              onClick={onOpenCalendarTab}
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2 text-xs font-semibold text-pintu-ink transition hover:bg-slate-200/70 dark:text-pintu-accent-dark dark:hover:bg-[#173056]"
-            >
-              Kelola Kalender
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-
-        <div className="mt-2.5 grid grid-cols-4 gap-2 text-center">
-          {(
-            [
-              { key: 'Rencana' as const, cls: 'text-slate-700 dark:text-slate-200' },
-              { key: 'Produksi' as const, cls: 'text-sky-700 dark:text-sky-300' },
-              { key: 'Review' as const, cls: 'text-amber-700 dark:text-amber-300' },
-              { key: 'Tayang' as const, cls: 'text-emerald-700 dark:text-emerald-300' },
-            ] as const
-          ).map((st) => (
-            <div
-              key={st.key}
-              className="rounded-xl border border-[#E5EAF1] bg-white px-2 py-2 dark:border-[#243B61] dark:bg-[#0F1F38]"
-            >
-              <p className={`font-mono-tabular text-base font-bold leading-none ${st.cls}`}>
-                {stats.kontenByStatus[st.key]}
-              </p>
-              <p className="mt-1 text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                {st.key}
-              </p>
+      {/* PANEL TAB: TREN & TOPIK */}
+      {detailTab === 'tren' && (
+        <div className="grid grid-cols-1 divide-y divide-[#E5EAF1] lg:grid-cols-2 lg:divide-x lg:divide-y-0 dark:divide-[#243B61]">
+          <div className="p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                Tren Sentimen 6 Bulan
+              </h3>
+              <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  Positif
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-slate-400" />
+                  Netral
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-rose-500" />
+                  Negatif
+                </span>
+              </div>
             </div>
-          ))}
-        </div>
 
-        {stats.upcomingKonten.length > 0 && (
-          <div className="mt-3 space-y-1.5">
-            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Jadwal Terdekat
-            </p>
-            {stats.upcomingKonten.slice(0, 3).map((k) => (
-              <div
-                key={k.id}
-                className="flex items-center justify-between gap-3 text-xs text-slate-700 dark:text-slate-200"
+            <div className="mt-4 grid grid-cols-6 items-end gap-2 sm:gap-3" style={{ minHeight: '116px' }}>
+              {stats.trend6Months.map((pt) => {
+                const heightPct = pt.total > 0 ? Math.max(12, Math.round((pt.total / maxTrendTotal) * 100)) : 4;
+                const pH = pt.total > 0 ? (pt.positif / pt.total) * 100 : 0;
+                const ntH = pt.total > 0 ? (pt.netral / pt.total) * 100 : 0;
+                const ngH = pt.total > 0 ? (pt.negatif / pt.total) * 100 : 0;
+                const activeMonth = pt.monthKey === selectedMonth;
+                return (
+                  <div
+                    key={pt.monthKey}
+                    className="flex flex-col items-center gap-1.5"
+                    title={`${pt.label}: ${pt.positif} positif, ${pt.netral} netral, ${pt.negatif} negatif`}
+                  >
+                    <span className="font-mono-tabular text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                      {pt.total > 0 ? pt.total : '—'}
+                    </span>
+                    <div className="flex h-[74px] w-full max-w-[34px] items-end rounded-md bg-slate-100 p-0.5 dark:bg-[#0A162B]">
+                      <div
+                        className="flex w-full flex-col-reverse overflow-hidden rounded-sm transition-all duration-300"
+                        style={{ height: `${heightPct}%` }}
+                      >
+                        {pt.total === 0 ? (
+                          <div className="h-full w-full bg-slate-200 dark:bg-[#1D355B]" />
+                        ) : (
+                          <>
+                            {pH > 0 && <div className="bg-emerald-500 dark:bg-emerald-400" style={{ height: `${pH}%` }} />}
+                            {ntH > 0 && <div className="bg-slate-400 dark:bg-slate-500" style={{ height: `${ntH}%` }} />}
+                            {ngH > 0 && <div className="bg-rose-500 dark:bg-rose-400" style={{ height: `${ngH}%` }} />}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[11px] font-medium ${
+                        activeMonth
+                          ? 'font-semibold text-pintu-ink dark:text-pintu-accent-dark'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {pt.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5">
+            {stats.totalBerita === 0 ? (
+              <div className="flex h-full flex-col items-start justify-center gap-2 py-2">
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  Belum ada distribusi topik dan media pada periode ini.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    Topik Utama
+                  </h3>
+                  <div className="mt-2.5 space-y-2">
+                    {stats.topTopics.map((tp) => {
+                      const pct = Math.round((tp.count / stats.totalBerita) * 100);
+                      return (
+                        <div key={tp.topic}>
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="truncate font-medium text-slate-700 dark:text-slate-200">
+                              {tp.topic}
+                            </span>
+                            <span className="font-mono-tabular shrink-0 text-slate-500 dark:text-slate-400">
+                              {tp.count}
+                              {tp.negatifCount > 0 && (
+                                <span className="ml-1 text-rose-600 dark:text-rose-400">
+                                  ({tp.negatifCount} neg)
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-[#162B4D]">
+                            <div
+                              className="h-full rounded-full bg-sky-500 dark:bg-sky-400"
+                              style={{ width: `${Math.max(6, pct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    Media Paling Aktif
+                  </h3>
+                  <div className="mt-2.5 space-y-2">
+                    {stats.topMedia.map((md) => {
+                      const pct = Math.round((md.count / stats.totalBerita) * 100);
+                      return (
+                        <div key={md.name}>
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="truncate font-medium text-slate-700 dark:text-slate-200">
+                              {md.name}
+                            </span>
+                            <span className="font-mono-tabular shrink-0 text-slate-500 dark:text-slate-400">
+                              {md.count}
+                            </span>
+                          </div>
+                          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-[#162B4D]">
+                            <div
+                              className="h-full rounded-full bg-slate-500 dark:bg-slate-400"
+                              style={{ width: `${Math.max(6, pct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* PANEL TAB: KONTEN */}
+      {detailTab === 'konten' && (
+        <div className="bg-[#F8FAFC]/70 px-4 py-3.5 sm:px-5 dark:bg-[#0A162B]/60">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
+              <CalendarDays className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
+              <span>Rencana Konten {isAllPeriod ? 'Semua Periode' : formatMonthLabelIndo(selectedMonth)}</span>
+            </div>
+            {onOpenCalendarTab && (
+              <button
+                type="button"
+                onClick={onOpenCalendarTab}
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2 text-xs font-semibold text-pintu-ink transition hover:bg-slate-200/70 dark:text-pintu-accent-dark dark:hover:bg-[#173056]"
               >
-                <span className="min-w-0 truncate">
-                  <span className="font-semibold">{k.judul}</span>
-                  <span className="mx-1.5 text-slate-400" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {k.kanal} · {k.picNama}
-                  </span>
-                </span>
-                <span className="font-mono-tabular shrink-0 text-[11px] text-slate-500 dark:text-slate-400">
-                  {formatTanggalIndo(k.tanggalRencana)}
-                </span>
+                Kelola Kalender
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="mt-2.5 grid grid-cols-4 gap-2 text-center">
+            {(
+              [
+                { key: 'Rencana' as const, cls: 'text-slate-700 dark:text-slate-200' },
+                { key: 'Produksi' as const, cls: 'text-sky-700 dark:text-sky-300' },
+                { key: 'Review' as const, cls: 'text-amber-700 dark:text-amber-300' },
+                { key: 'Tayang' as const, cls: 'text-emerald-700 dark:text-emerald-300' },
+              ] as const
+            ).map((st) => (
+              <div
+                key={st.key}
+                className="rounded-xl border border-[#E5EAF1] bg-white px-2 py-2 dark:border-[#243B61] dark:bg-[#0F1F38]"
+              >
+                <p className={`font-mono-tabular text-base font-bold leading-none ${st.cls}`}>
+                  {stats.kontenByStatus[st.key]}
+                </p>
+                <p className="mt-1 text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                  {st.key}
+                </p>
               </div>
             ))}
           </div>
-        )}
-      </div>
+
+          {stats.upcomingKonten.length > 0 && (
+            <div className="mt-3 space-y-1.5">
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Jadwal Terdekat
+              </p>
+              {stats.upcomingKonten.slice(0, 3).map((k) => (
+                <div
+                  key={k.id}
+                  className="flex items-center justify-between gap-3 text-xs text-slate-700 dark:text-slate-200"
+                >
+                  <span className="min-w-0 truncate">
+                    <span className="font-semibold">{k.judul}</span>
+                    <span className="mx-1.5 text-slate-400" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {k.kanal} · {k.picNama}
+                    </span>
+                  </span>
+                  <span className="font-mono-tabular shrink-0 text-[11px] text-slate-500 dark:text-slate-400">
+                    {formatTanggalIndo(k.tanggalRencana)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 };

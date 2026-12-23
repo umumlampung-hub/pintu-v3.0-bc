@@ -2692,6 +2692,7 @@ function doPost(e) {
         var isOnlyMtlDkroGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'mtlDkroRecords';
         var isOnlyMediaBeritaGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'mediaBeritaRecords';
         var isOnlyKontenGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'kontenRencanaRecords';
+        var isOnlyRssFeedsGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'googleAlertsRssFeeds';
         var isOnlyMediaGas =
           cfgUpdateKeys.length > 0 &&
           cfgUpdateKeys.every(function (k) {
@@ -2703,9 +2704,11 @@ function doPost(e) {
             return k === 'kinerjaLinks' || k === 'nkoRecords' || k === 'mtlDamsRecords' || k === 'mtlDkroRecords';
           });
         requireRoles(
-          isOnlyMediaGas
-            ? ['Pelaksana TURT']
-            : (isOnlyKinerjaOrNkoGas ? ['Admin', 'Pelaksana SDM dan Kinerja'] : ['Admin'])
+          isOnlyRssFeedsGas
+            ? ['Admin', 'Pelaksana TURT']
+            : (isOnlyMediaGas
+              ? ['Pelaksana TURT']
+              : (isOnlyKinerjaOrNkoGas ? ['Admin', 'Pelaksana SDM dan Kinerja'] : ['Admin']))
         );
         if (payload.gasWebAppUrl !== undefined && !isValidGasUrlString_(payload.gasWebAppUrl)) {
           return jsonResponse_(false, 'URL Google Apps Script harus diawali https://script.google.com/macros/s/...');
@@ -3123,6 +3126,19 @@ function doPost(e) {
             mediaMapGas[mId] = mClean;
           }
           cleanMediaBeritaGasResult = mediaOrderGas.map(function (k) { return mediaMapGas[k]; });
+          var prevMediaHighRiskGas = {};
+          if (existingCfgValMap.mediaBeritaRecordsJson) {
+            try {
+              var oldMediaParsed = JSON.parse(existingCfgValMap.mediaBeritaRecordsJson);
+              if (Array.isArray(oldMediaParsed)) {
+                oldMediaParsed.forEach(function (om) {
+                  if (om && om.id && om.sentimenFinal === 'Negatif' && om.tingkatRisiko === 'Tinggi') {
+                    prevMediaHighRiskGas[String(om.id)] = true;
+                  }
+                });
+              }
+            } catch (eOldMedia) {}
+          }
           var mediaJson = JSON.stringify(cleanMediaBeritaGasResult);
           if ('mediaBeritaRecordsJson' in existingCfgValMap) {
             if (existingCfgValMap.mediaBeritaRecordsJson !== mediaJson) {
@@ -3130,6 +3146,20 @@ function doPost(e) {
             }
           } else {
             newCfgBatch.push({ key: 'mediaBeritaRecordsJson', value: mediaJson });
+          }
+          var newHighRiskGas = cleanMediaBeritaGasResult.filter(function (mb) {
+            return mb.sentimenFinal === 'Negatif' && mb.tingkatRisiko === 'Tinggi' && !prevMediaHighRiskGas[String(mb.id)];
+          });
+          if (newHighRiskGas.length > 0) {
+            var hrFirst = newHighRiskGas[0];
+            var hrTitle = newHighRiskGas.length === 1
+              ? 'Peringatan Berita Negatif Risiko Tinggi'
+              : (newHighRiskGas.length + ' Berita Negatif Risiko Tinggi Terdeteksi');
+            var hrMsg = newHighRiskGas.length === 1
+              ? (hrFirst.sumberMedia + ': "' + String(hrFirst.judul || '').slice(0, 140) + '"')
+              : ('Contoh: ' + hrFirst.sumberMedia + ' — "' + String(hrFirst.judul || '').slice(0, 110) + '" (+' + (newHighRiskGas.length - 1) + ' berita lainnya).');
+            createNotification_(['Pimpinan Tingkat 1', 'Pimpinan Tingkat 2'], '', hrTitle, hrMsg, 'ruang-pimpinan', hrFirst.id);
+            createNotification_(['Pelaksana TURT'], '', hrTitle, hrMsg, 'analisis-media', hrFirst.id);
           }
         }
         var cleanKontenGasResult = null;

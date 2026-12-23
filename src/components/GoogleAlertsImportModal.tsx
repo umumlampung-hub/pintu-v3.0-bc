@@ -28,8 +28,8 @@ interface GoogleAlertsImportModalProps {
   existingRecords: MediaBeritaRecord[];
   token: string | null;
   createdBy: string;
-  isAdmin: boolean;
-  onOpenPengaturanRss: () => void;
+  canManageKeywords: boolean;
+  onOpenManageKeywords: () => void;
   onImport: (newRecords: MediaBeritaRecord[]) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
@@ -48,8 +48,8 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
   existingRecords,
   token,
   createdBy,
-  isAdmin,
-  onOpenPengaturanRss,
+  canManageKeywords,
+  onOpenManageKeywords,
   onImport,
   onNotify,
 }) => {
@@ -267,20 +267,19 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
               Belum ada kata kunci Google Alerts RSS aktif.
             </p>
             <p className="mx-auto max-w-md text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-              Minta Admin menambahkan kata kunci pantauan di menu{' '}
-              <strong>Pengaturan → Google Alerts RSS</strong> terlebih dahulu agar berita dapat ditarik otomatis di sini.
+              Tambahkan kata kunci pantauan berita (Admin atau Pelaksana TURT) agar artikel dapat ditarik langsung dari Google Alerts / Google News RSS.
             </p>
-            {isAdmin && (
+            {canManageKeywords && (
               <button
                 type="button"
                 onClick={() => {
                   onClose();
-                  onOpenPengaturanRss();
+                  onOpenManageKeywords();
                 }}
                 className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary"
               >
                 <Rss className="h-3.5 w-3.5" />
-                Atur Kata Kunci di Pengaturan
+                Kelola Kata Kunci RSS
               </button>
             )}
           </div>
@@ -304,19 +303,33 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
                   ))}
                 </select>
               </div>
-              <button
-                type="button"
-                onClick={handleFetch}
-                disabled={fetching || importing}
-                className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-60 sm:min-h-[38px]"
-              >
-                {fetching ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-3.5 w-3.5" />
+              <div className="flex shrink-0 items-center gap-2">
+                {canManageKeywords && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenManageKeywords();
+                    }}
+                    className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-200 dark:hover:bg-[#13294B]"
+                  >
+                    Kelola Kata Kunci
+                  </button>
                 )}
-                {fetching ? 'Menarik...' : 'Muat Berita'}
-              </button>
+                <button
+                  type="button"
+                  onClick={handleFetch}
+                  disabled={fetching || importing}
+                  className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-60 sm:min-h-[38px]"
+                >
+                  {fetching ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  {fetching ? 'Menarik...' : 'Muat Berita'}
+                </button>
+              </div>
             </div>
 
             {articles.length > 0 && (

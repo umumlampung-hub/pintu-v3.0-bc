@@ -81,7 +81,7 @@ import {
   resolvePortalAppIcon,
   resolvePortalAppTheme,
 } from '../utils/portalApps';
-import { ALL_ROLES, hasRole } from '../utils/rbac';
+import { ALL_ROLES, canManageMedia, hasRole } from '../utils/rbac';
 import { APP_COLOR_THEMES, deriveSecondaryColor, normalizeHex } from '../utils/theme';
 
 const LAST_BACKUP_STORAGE_KEY = 'pintu_last_backup_info';
@@ -4977,7 +4977,7 @@ export const PengaturanView: React.FC = () => {
 
       {/* 8c. Google Alerts RSS */}
       {pengaturanSubmenu === 'google-alerts-rss' && (
-        <GoogleAlertsRssSettings isAdmin={isAdmin} />
+        <GoogleAlertsRssSettings canManage={isAdmin || canManageMedia(currentUser)} />
       )}
 
       {/* 9. Pencadangan Data CSV/JSON */}

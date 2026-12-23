@@ -5282,13 +5282,16 @@ export class PintuEngine {
           updateKeys.every((k) => k === 'mediaBeritaRecords' || k === 'kontenRencanaRecords');
         const isOnlyMediaBeritaUpdate = updateKeys.length === 1 && updateKeys[0] === 'mediaBeritaRecords';
         const isOnlyKontenUpdate = updateKeys.length === 1 && updateKeys[0] === 'kontenRencanaRecords';
+        const isOnlyRssFeedsUpdate = updateKeys.length === 1 && updateKeys[0] === 'googleAlertsRssFeeds';
         const configEditor = this.requireRoles(
           actor,
-          isOnlyMediaUpdate
-            ? ['Pelaksana TURT']
-            : isOnlyKinerjaOrNkoUpdate
-              ? ['Admin', 'Pelaksana SDM dan Kinerja']
-              : ['Admin'],
+          isOnlyRssFeedsUpdate
+            ? ['Admin', 'Pelaksana TURT']
+            : isOnlyMediaUpdate
+              ? ['Pelaksana TURT']
+              : isOnlyKinerjaOrNkoUpdate
+                ? ['Admin', 'Pelaksana SDM dan Kinerja']
+                : ['Admin'],
         );
         const cfgUpdates = { ...(payload as Partial<AppConfiguration>) };
         if (cfgUpdates.gasWebAppUrl !== undefined && String(cfgUpdates.gasWebAppUrl).trim() !== '') {
@@ -5675,6 +5678,12 @@ export class PintuEngine {
           }
           cfgUpdates.mtlDkroRecords = Array.from(dedupDkro.values());
         }
+        const prevMediaList = this.state.snapshot.config.mediaBeritaRecords || [];
+        const prevHighRiskMap = new Set(
+          prevMediaList
+            .filter((b) => b.sentimenFinal === 'Negatif' && b.tingkatRisiko === 'Tinggi')
+            .map((b) => b.id),
+        );
         if (cfgUpdates.mediaBeritaRecords !== undefined) {
           cfgUpdates.mediaBeritaRecords = sanitizeMediaBeritaRecords(cfgUpdates.mediaBeritaRecords);
         }
@@ -5688,16 +5697,51 @@ export class PintuEngine {
           ...this.state.snapshot.config,
           ...cfgUpdates,
         };
+        if (cfgUpdates.mediaBeritaRecords !== undefined) {
+          const newHighRiskItems = cfgUpdates.mediaBeritaRecords.filter(
+            (b) =>
+              b.sentimenFinal === 'Negatif' &&
+              b.tingkatRisiko === 'Tinggi' &&
+              !prevHighRiskMap.has(b.id),
+          );
+          if (newHighRiskItems.length > 0) {
+            const first = newHighRiskItems[0];
+            const title =
+              newHighRiskItems.length === 1
+                ? 'Peringatan Berita Negatif Risiko Tinggi'
+                : `${newHighRiskItems.length} Berita Negatif Risiko Tinggi Terdeteksi`;
+            const message =
+              newHighRiskItems.length === 1
+                ? `${first.sumberMedia}: "${first.judul.slice(0, 140)}"`
+                : `Contoh: ${first.sumberMedia} — "${first.judul.slice(0, 110)}" (+${newHighRiskItems.length - 1} berita lainnya).`;
+            this.addNotification(
+              ['Pimpinan Tingkat 1', 'Pimpinan Tingkat 2'],
+              title,
+              message,
+              'ruang-pimpinan',
+              first.id,
+            );
+            this.addNotification(
+              ['Pelaksana TURT'],
+              title,
+              message,
+              'analisis-media',
+              first.id,
+            );
+          }
+        }
         this.addAudit(
           configEditor,
           'Config',
           'UPDATE',
-          isOnlyMediaBeritaUpdate
-            ? 'MEDIA_BERITA_RECORDS'
-            : isOnlyKontenUpdate
-              ? 'KONTEN_RENCANA_RECORDS'
-              : isOnlyMediaUpdate
-                ? 'MEDIA_CONFIG'
+          isOnlyRssFeedsUpdate
+            ? 'GOOGLE_ALERTS_RSS_FEEDS'
+            : isOnlyMediaBeritaUpdate
+              ? 'MEDIA_BERITA_RECORDS'
+              : isOnlyKontenUpdate
+                ? 'KONTEN_RENCANA_RECORDS'
+                : isOnlyMediaUpdate
+                  ? 'MEDIA_CONFIG'
                 : isOnlyNkoUpdate
                   ? 'NKO_RECORDS'
                   : isOnlyMtlDamsUpdate

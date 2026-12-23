@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { ModalShell, PaginationControls } from '../components/CommonUI';
 import { GoogleAlertsImportModal } from '../components/GoogleAlertsImportModal';
+import { GoogleAlertsRssSettings } from '../components/GoogleAlertsRssSettings';
 import { MediaExecutiveDashboard } from '../components/MediaExecutiveDashboard';
 import { PegawaiSelectField } from '../components/PegawaiSelectField';
 import { usePintu } from '../context/PintuContext';
@@ -120,7 +121,7 @@ function buildCalendarDays(monthKey: string): Array<{ dateIso: string; day: numb
 }
 
 export const AnalisisMediaView: React.FC = () => {
-  const { snapshot, currentUser, token, performAction, notify, setActiveMenu, setPengaturanSubmenu } = usePintu();
+  const { snapshot, currentUser, token, performAction, notify, setActiveMenu } = usePintu();
   const canManage = canManageMedia(currentUser);
   const isAdmin = hasRole(currentUser, 'Admin');
   const todayWib = getTodayWib();
@@ -159,6 +160,7 @@ export const AnalisisMediaView: React.FC = () => {
   const [reanalyzingId, setReanalyzingId] = useState<string | null>(null);
   const [savingBerita, setSavingBerita] = useState(false);
   const [rssModalOpen, setRssModalOpen] = useState(false);
+  const [rssSettingsModalOpen, setRssSettingsModalOpen] = useState(false);
 
   // === Kalender Konten state ===
   const [calendarMonth, setCalendarMonth] = useState(todayWib.slice(0, 7));
@@ -1523,10 +1525,9 @@ export const AnalisisMediaView: React.FC = () => {
         existingRecords={beritaRecords}
         token={token}
         createdBy={currentUser?.nama || 'Pelaksana TURT'}
-        isAdmin={isAdmin}
-        onOpenPengaturanRss={() => {
-          setPengaturanSubmenu('google-alerts-rss');
-          setActiveMenu('pengaturan');
+        canManageKeywords={isAdmin || canManage}
+        onOpenManageKeywords={() => {
+          setRssSettingsModalOpen(true);
         }}
         onImport={async (newRecords) => {
           await performAction('updateConfig', {
@@ -1536,6 +1537,15 @@ export const AnalisisMediaView: React.FC = () => {
         }}
         onNotify={notify}
       />
+
+      <ModalShell
+        open={rssSettingsModalOpen}
+        onClose={() => setRssSettingsModalOpen(false)}
+        title="Kelola Kata Kunci Google Alerts RSS"
+        maxWidthClass="max-w-5xl"
+      >
+        <GoogleAlertsRssSettings canManage={isAdmin || canManage} />
+      </ModalShell>
     </div>
   );
 };

@@ -22,11 +22,11 @@ import {
 } from '../utils/mediaAnalysis';
 
 interface GoogleAlertsRssSettingsProps {
-  isAdmin: boolean;
+  canManage: boolean;
 }
 
 export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = ({
-  isAdmin,
+  canManage,
 }) => {
   const { snapshot, token, performAction, notify } = usePintu();
   const feeds = useMemo(
@@ -202,9 +202,9 @@ export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = (
           </a>
         </div>
 
-        {!isAdmin ? (
+        {!canManage ? (
           <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
-            Hanya akun dengan peran <strong>Admin</strong> yang dapat menambah, mengubah, atau menghapus konfigurasi kata kunci Google Alerts RSS.
+            Hanya akun dengan peran <strong>Admin</strong> atau <strong>Pelaksana TURT</strong> yang dapat menambah, mengubah, atau menghapus konfigurasi kata kunci Google Alerts RSS.
           </div>
         ) : (
           <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">

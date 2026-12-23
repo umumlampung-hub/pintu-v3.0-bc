@@ -67,6 +67,7 @@ const PENGATURAN_ITEMS: Array<{ id: PengaturanSubmenuId; label: string }> = [
   { id: 'daftar-ruangan', label: 'Daftar Ruangan' },
   { id: 'wa-organisasi', label: 'WA TURT, Penandatangan & Unit' },
   { id: 'portal-aplikasi', label: 'Portal Aplikasi Terkait' },
+  { id: 'google-alerts-rss', label: 'Google Alerts RSS' },
   { id: 'backup-data', label: 'Pencadangan Data (CSV/JSON)' },
   { id: 'panduan-setup', label: 'Panduan Setup & Uji' },
 ];

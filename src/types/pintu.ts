@@ -67,6 +67,7 @@ export type PengaturanSubmenuId =
   | 'daftar-ruangan'
   | 'wa-organisasi'
   | 'portal-aplikasi'
+  | 'google-alerts-rss'
   | 'backup-data'
   | 'panduan-setup';
 
@@ -799,6 +800,15 @@ export interface KontenRencanaRecord {
   updatedAt: string;
 }
 
+export interface GoogleAlertsRssFeed {
+  id: string;
+  nama: string;
+  kataKunci: string;
+  rssUrl?: string;
+  aktif: boolean;
+  updatedAt: string;
+}
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export interface AppConfiguration {
@@ -825,6 +835,7 @@ export interface AppConfiguration {
   mtlDkroRecords?: MtlDkroRecord[];
   mediaBeritaRecords?: MediaBeritaRecord[];
   kontenRencanaRecords?: KontenRencanaRecord[];
+  googleAlertsRssFeeds?: GoogleAlertsRssFeed[];
   defaultPaguByYear?: Record<string, string>;
   versiAplikasi: string;
 }

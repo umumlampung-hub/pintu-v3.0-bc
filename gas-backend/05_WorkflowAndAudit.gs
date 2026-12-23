@@ -97,6 +97,7 @@ function buildGasConfigObject_() {
     mtlDkroRecords: cfgObj.mtlDkroRecordsJson ? JSON.parse(cfgObj.mtlDkroRecordsJson) : [],
     mediaBeritaRecords: cfgObj.mediaBeritaRecordsJson ? JSON.parse(cfgObj.mediaBeritaRecordsJson) : [],
     kontenRencanaRecords: cfgObj.kontenRencanaRecordsJson ? JSON.parse(cfgObj.kontenRencanaRecordsJson) : [],
+    googleAlertsRssFeeds: cfgObj.googleAlertsRssFeedsJson ? JSON.parse(cfgObj.googleAlertsRssFeedsJson) : [],
     defaultPaguByYear: cfgObj.defaultPaguByYearJson ? JSON.parse(cfgObj.defaultPaguByYearJson) : {},
     versiAplikasi: 'PINTU v3.0'
   };
@@ -304,6 +305,7 @@ function scopeMediaConfigForActor_(cfgObj, roles, isPublicOnly) {
   if (!canViewMedia) {
     cfgObj.mediaBeritaRecords = [];
     cfgObj.kontenRencanaRecords = [];
+    cfgObj.googleAlertsRssFeeds = [];
   }
 }
 

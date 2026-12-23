@@ -32,6 +32,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
+import { GoogleAlertsRssSettings } from '../components/GoogleAlertsRssSettings';
 import { PegawaiSelectField } from '../components/PegawaiSelectField';
 import { PegawaiSyncPreviewModal } from '../components/PegawaiSyncPreviewModal';
 import { usePintu } from '../context/PintuContext';
@@ -95,6 +96,7 @@ const TABS: Array<{ id: PengaturanSubmenuId; label: string }> = [
   { id: 'daftar-ruangan', label: 'Daftar Ruangan' },
   { id: 'wa-organisasi', label: 'WA, Pejabat & Unit' },
   { id: 'portal-aplikasi', label: 'Portal Aplikasi Terkait' },
+  { id: 'google-alerts-rss', label: 'Google Alerts RSS' },
   { id: 'backup-data', label: 'Pencadangan Data' },
   { id: 'panduan-setup', label: 'Panduan & Checklist' },
 ];
@@ -4971,6 +4973,11 @@ export const PengaturanView: React.FC = () => {
             )}
           </div>
         </div>
+      )}
+
+      {/* 8c. Google Alerts RSS */}
+      {pengaturanSubmenu === 'google-alerts-rss' && (
+        <GoogleAlertsRssSettings isAdmin={isAdmin} />
       )}
 
       {/* 9. Pencadangan Data CSV/JSON */}

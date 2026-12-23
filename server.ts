@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isValidGasWebAppUrl, PintuEngine } from './server/engine.ts';
 import { analyzeMediaWithNlp } from './server/mediaNlp.ts';
+import { fetchGoogleAlertsRssFeed } from './server/mediaRss.ts';
 import type { UserAccount } from './src/types/pintu.ts';
 import {
   constantTimeEqualSecret,
@@ -209,6 +210,73 @@ app.post('/api/media/analyze', async (req, res) => {
     return res.status(400).json({
       ok: false,
       error: err instanceof Error ? err.message : 'Gagal menjalankan analisis NLP berita.',
+    });
+  }
+});
+
+// Pengambilan berita Google Alerts RSS / Google News RSS berbasis kata kunci (Admin & Pelaksana TURT)
+app.post('/api/media/rss', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const { token, viaCookie } = resolveRequestToken(req, body.token);
+    if (viaCookie && !verifySameOriginOrClientHeader(req)) {
+      return res.status(403).json({ ok: false, error: 'Permintaan lintas origin tidak diizinkan.' });
+    }
+
+    let actor: UserAccount | null = token ? engine.verifyToken(token) : null;
+    if (!actor && token) {
+      const cfg = engine.getConfig();
+      const rawGasUrl = cfg.gasWebAppUrl || process.env.GAS_WEB_APP_URL || '';
+      if (cfg.modeKoneksi === 'gas' && isValidGasWebAppUrl(rawGasUrl)) {
+        try {
+          const gasRes = await fetch(rawGasUrl.trim(), {
+            method: 'POST',
+            redirect: 'follow',
+            signal: AbortSignal.timeout(8000),
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'bootstrapCore', payload: {}, token }),
+          });
+          const gasJson = (await gasRes.json()) as {
+            ok?: boolean;
+            data?: { sessionUser?: UserAccount | null };
+          };
+          if (gasJson?.ok && gasJson.data?.sessionUser) {
+            actor = gasJson.data.sessionUser;
+          }
+        } catch {
+          actor = null;
+        }
+      }
+    }
+
+    if (!actor) {
+      return res.status(401).json({
+        ok: false,
+        error: 'Sesi login diperlukan untuk menarik feed Google Alerts RSS.',
+      });
+    }
+    const allowed =
+      Array.isArray(actor.roles) &&
+      (actor.roles.includes('Admin') || actor.roles.includes('Pelaksana TURT'));
+    if (!allowed) {
+      return res.status(403).json({
+        ok: false,
+        error: 'Feed Google Alerts RSS hanya dapat diakses oleh Admin atau Pelaksana TURT.',
+      });
+    }
+
+    const result = await fetchGoogleAlertsRssFeed({
+      feedId: body.feedId,
+      feedNama: body.feedNama,
+      kataKunci: body.kataKunci,
+      rssUrl: body.rssUrl,
+      limit: body.limit,
+    });
+    return res.json({ ok: true, data: result });
+  } catch (err) {
+    return res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Gagal menarik feed Google Alerts RSS.',
     });
   }
 });

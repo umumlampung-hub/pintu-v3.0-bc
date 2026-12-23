@@ -1,0 +1,489 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ExternalLink,
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Rss,
+  Trash2,
+} from 'lucide-react';
+import { ModalShell } from './CommonUI';
+import { usePintu } from '../context/PintuContext';
+import {
+  fetchGoogleAlertsRss,
+  type RssFeedArticleItem,
+} from '../services/pintuApi';
+import type { GoogleAlertsRssFeed } from '../types/pintu';
+import { formatTanggalIndo } from '../utils/formatters';
+import {
+  sanitizeGoogleAlertsRssUrl,
+  sanitizeMediaHttpUrl,
+} from '../utils/mediaAnalysis';
+
+interface GoogleAlertsRssSettingsProps {
+  isAdmin: boolean;
+}
+
+export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = ({
+  isAdmin,
+}) => {
+  const { snapshot, token, performAction, notify } = usePintu();
+  const feeds = useMemo(
+    () => snapshot.config.googleAlertsRssFeeds || [],
+    [snapshot.config.googleAlertsRssFeeds],
+  );
+
+  const [editingFeed, setEditingFeed] = useState<GoogleAlertsRssFeed | null>(null);
+  const [deletingFeed, setDeletingFeed] = useState<GoogleAlertsRssFeed | null>(null);
+  const [nama, setNama] = useState('');
+  const [kataKunci, setKataKunci] = useState('');
+  const [rssUrl, setRssUrl] = useState('');
+  const [aktif, setAktif] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const [previewById, setPreviewById] = useState<Record<string, RssFeedArticleItem[]>>({});
+  const [errorById, setErrorById] = useState<Record<string, string>>({});
+
+  const resetForm = () => {
+    setEditingFeed(null);
+    setNama('');
+    setKataKunci('');
+    setRssUrl('');
+    setAktif(true);
+  };
+
+  const handleEdit = (item: GoogleAlertsRssFeed) => {
+    setEditingFeed(item);
+    setNama(item.nama);
+    setKataKunci(item.kataKunci);
+    setRssUrl(item.rssUrl || '');
+    setAktif(item.aktif);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanKataKunci = kataKunci.trim();
+    const cleanNama = nama.trim() || cleanKataKunci;
+    const rawUrl = rssUrl.trim();
+
+    if (!cleanKataKunci) {
+      notify('error', 'Kata kunci pantauan berita wajib diisi.');
+      return;
+    }
+
+    let validatedRssUrl = '';
+    if (rawUrl) {
+      validatedRssUrl = sanitizeGoogleAlertsRssUrl(rawUrl);
+      if (!validatedRssUrl) {
+        notify(
+          'error',
+          'URL RSS harus diawali https://www.google.com/alerts/feeds/... atau https://news.google.com/rss/...',
+        );
+        return;
+      }
+    }
+
+    if (!editingFeed && feeds.length >= 20) {
+      notify('error', 'Maksimal 20 feed Google Alerts RSS yang dapat dikonfigurasi.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const entry: GoogleAlertsRssFeed = {
+        id: editingFeed ? editingFeed.id : `RSS-${Date.now()}`,
+        nama: cleanNama.slice(0, 120),
+        kataKunci: cleanKataKunci.slice(0, 200),
+        ...(validatedRssUrl ? { rssUrl: validatedRssUrl } : {}),
+        aktif,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextList = editingFeed
+        ? feeds.map((f) => (f.id === editingFeed.id ? entry : f))
+        : [entry, ...feeds];
+      await performAction('updateConfig', { googleAlertsRssFeeds: nextList });
+      notify(
+        'success',
+        editingFeed
+          ? 'Konfigurasi feed Google Alerts RSS diperbarui.'
+          : 'Feed Google Alerts RSS berhasil ditambahkan.',
+      );
+      resetForm();
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menyimpan feed Google Alerts RSS.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleAktif = async (item: GoogleAlertsRssFeed) => {
+    setSaving(true);
+    try {
+      const nextList = feeds.map((f) =>
+        f.id === item.id ? { ...f, aktif: !f.aktif, updatedAt: new Date().toISOString() } : f,
+      );
+      await performAction('updateConfig', { googleAlertsRssFeeds: nextList });
+      notify('success', `Feed "${item.nama}" ${!item.aktif ? 'diaktifkan' : 'dinonaktifkan'}.`);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal mengubah status feed.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingFeed) return;
+    setSaving(true);
+    try {
+      const nextList = feeds.filter((f) => f.id !== deletingFeed.id);
+      await performAction('updateConfig', { googleAlertsRssFeeds: nextList });
+      if (editingFeed?.id === deletingFeed.id) resetForm();
+      notify('success', `Feed "${deletingFeed.nama}" berhasil dihapus.`);
+      setDeletingFeed(null);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menghapus feed.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTestFeed = async (item: GoogleAlertsRssFeed) => {
+    setTestingId(item.id);
+    setErrorById((prev) => ({ ...prev, [item.id]: '' }));
+    try {
+      const res = await fetchGoogleAlertsRss(
+        {
+          feedId: item.id,
+          feedNama: item.nama,
+          kataKunci: item.kataKunci,
+          rssUrl: item.rssUrl,
+          limit: 3,
+        },
+        token,
+      );
+      setPreviewById((prev) => ({ ...prev, [item.id]: res.items }));
+      if (res.items.length === 0) {
+        notify('info', `Belum ditemukan berita terbaru untuk "${item.kataKunci}".`);
+      } else {
+        notify('success', `Berhasil menarik ${res.items.length} contoh berita dari feed.`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menguji feed RSS.';
+      setErrorById((prev) => ({ ...prev, [item.id]: msg }));
+      notify('error', msg);
+    } finally {
+      setTestingId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+        <div className="flex flex-col gap-2 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557]">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-white">
+              <Rss className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
+              Google Alerts RSS &amp; Kata Kunci Berita
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Atur kata kunci pantauan media secara manual. Jika URL Google Alerts RSS dikosongkan, sistem otomatis menarik berita berbahasa Indonesia dari Google News RSS sesuai kata kunci.
+            </p>
+          </div>
+          <a
+            href="https://www.google.com/alerts"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-100 dark:border-[#243B61] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-[#13294B]"
+          >
+            Buka Google Alerts
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
+
+        {!isAdmin ? (
+          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+            Hanya akun dengan peran <strong>Admin</strong> yang dapat menambah, mengubah, atau menghapus konfigurasi kata kunci Google Alerts RSS.
+          </div>
+        ) : (
+          <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Formulir Tambah / Ubah */}
+            <form
+              onSubmit={handleSave}
+              className="space-y-4 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-4 lg:col-span-5 dark:border-[#1E3557] dark:bg-[#091830]"
+            >
+              <div className="flex items-center justify-between border-b border-[#E5EAF1] pb-2.5 dark:border-[#1E3557]">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  {editingFeed ? 'Ubah Kata Kunci RSS' : 'Tambah Kata Kunci Baru'}
+                </h3>
+                {editingFeed && (
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    className="text-xs font-medium text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline dark:text-slate-400 dark:hover:text-slate-200"
+                  >
+                    Batal ubah
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Label / Nama Pantauan
+                </label>
+                <input
+                  type="text"
+                  value={nama}
+                  onChange={(e) => setNama(e.target.value)}
+                  placeholder="Contoh: Kanwil DJPb Lampung"
+                  maxLength={120}
+                  className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-slate-100"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Kata Kunci <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={kataKunci}
+                  onChange={(e) => setKataKunci(e.target.value)}
+                  placeholder='Contoh: "DJPb Lampung" OR "APBN Lampung"'
+                  maxLength={200}
+                  className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-slate-100"
+                />
+                <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  Mendukung operator tanda kutip atau <strong>OR</strong> untuk mempersempit hasil berita.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  URL RSS Google Alerts <span className="font-normal text-slate-400">(opsional)</span>
+                </label>
+                <input
+                  type="url"
+                  value={rssUrl}
+                  onChange={(e) => setRssUrl(e.target.value)}
+                  placeholder="https://www.google.com/alerts/feeds/..."
+                  className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-slate-100"
+                />
+                <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  Kosongkan agar otomatis memakai Google News RSS Indonesia berdasarkan kata kunci di atas.
+                </p>
+              </div>
+
+              <label className="flex min-h-[38px] cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={aktif}
+                  onChange={(e) => setAktif(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-pintu-primary focus:ring-pintu-primary"
+                />
+                Aktifkan pantauan ini di menu Analisis Media
+              </label>
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-60 sm:min-h-[38px]"
+              >
+                {saving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" />
+                )}
+                {editingFeed ? 'Simpan Perubahan' : 'Tambahkan Kata Kunci'}
+              </button>
+            </form>
+
+            {/* Daftar Feed Terkonfigurasi */}
+            <div className="space-y-3 lg:col-span-7">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Daftar Feed Terkonfigurasi ({feeds.length}/20)
+                </h3>
+              </div>
+
+              {feeds.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-[#D5DCE6] bg-[#F8FAFC] px-4 py-10 text-center dark:border-[#243B61] dark:bg-[#091830]">
+                  <Rss className="h-6 w-6 text-slate-400" />
+                  <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                    Belum ada kata kunci Google Alerts RSS yang diatur.
+                  </p>
+                  <p className="max-w-sm text-[11px] text-slate-500 dark:text-slate-400">
+                    Tambahkan kata kunci seperti <strong>DJPb Lampung</strong> atau <strong>APBN Lampung</strong> di formulir agar Pelaksana TURT dapat menarik berita langsung di menu Analisis Media.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-[#E5EAF1] overflow-hidden rounded-xl border border-[#E5EAF1] bg-white dark:divide-[#1E3557] dark:border-[#1E3557] dark:bg-[#091830]">
+                  {feeds.map((item) => {
+                    const isTesting = testingId === item.id;
+                    const previewItems = previewById[item.id];
+                    const errText = errorById[item.id];
+                    return (
+                      <div key={item.id} className="space-y-2.5 p-4">
+                        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <span
+                                className={`h-2 w-2 shrink-0 rounded-full ${
+                                  item.aktif ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
+                                }`}
+                                aria-hidden="true"
+                              />
+                              <span className="font-semibold text-slate-900 dark:text-white">
+                                {item.nama}
+                              </span>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {item.rssUrl ? 'Google Alerts RSS' : 'Google News RSS'}
+                                {' · '}
+                                {item.aktif ? 'Aktif' : 'Nonaktif'}
+                              </span>
+                            </div>
+                            <p className="break-words text-xs text-slate-700 dark:text-slate-300">
+                              Kata kunci: <span className="font-medium">{item.kataKunci}</span>
+                            </p>
+                            {item.rssUrl && (
+                              <p className="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                {item.rssUrl}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleTestFeed(item)}
+                              disabled={isTesting}
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-2.5 text-[11px] font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-60 sm:min-h-[32px] dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-[#13294B]"
+                            >
+                              {isTesting ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <RefreshCw className="h-3.5 w-3.5" />
+                              )}
+                              Uji Tarik
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleAktif(item)}
+                              disabled={saving}
+                              className="inline-flex min-h-[38px] items-center rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50 sm:min-h-[32px] dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-[#13294B]"
+                            >
+                              {item.aktif ? 'Nonaktifkan' : 'Aktifkan'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleEdit(item)}
+                              aria-label={`Ubah ${item.nama}`}
+                              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border border-[#E5EAF1] bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 sm:min-h-[32px] sm:min-w-[32px] dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-slate-300 dark:hover:bg-[#13294B]"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeletingFeed(item)}
+                              aria-label={`Hapus ${item.nama}`}
+                              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border border-rose-200 bg-rose-50/70 text-rose-700 transition hover:bg-rose-100 sm:min-h-[32px] sm:min-w-[32px] dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {errText && (
+                          <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                            {errText}
+                          </p>
+                        )}
+
+                        {previewItems && (
+                          <div className="rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-3 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+                            <p className="mb-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                              Pratinjau berita ({previewItems.length})
+                            </p>
+                            {previewItems.length === 0 ? (
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Tidak ada berita terbaru untuk kata kunci ini.
+                              </p>
+                            ) : (
+                              <ul className="space-y-1.5">
+                                {previewItems.map((p) => {
+                                  const safeHref = sanitizeMediaHttpUrl(p.linkBerita);
+                                  return (
+                                    <li
+                                      key={p.id}
+                                      className="flex items-start justify-between gap-2 text-[11px] text-slate-700 dark:text-slate-300"
+                                    >
+                                      <div className="min-w-0">
+                                        {safeHref ? (
+                                          <a
+                                            href={safeHref}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="font-medium text-pintu-ink hover:underline dark:text-pintu-accent-dark"
+                                          >
+                                            {p.judul}
+                                          </a>
+                                        ) : (
+                                          <span className="font-medium">{p.judul}</span>
+                                        )}
+                                        <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                                          {p.sumberMedia} · {formatTanggalIndo(p.tanggal)}
+                                        </span>
+                                      </div>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Konfirmasi Hapus Feed */}
+      <ModalShell
+        open={Boolean(deletingFeed)}
+        onClose={() => setDeletingFeed(null)}
+        title="Hapus Feed Google Alerts RSS"
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            Hapus pantauan <strong>{deletingFeed?.nama}</strong> ({deletingFeed?.kataKunci}) dari daftar konfigurasi? Kliping berita yang sudah pernah diimpor tetap aman tersimpan di Analisis Media.
+          </p>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeletingFeed(null)}
+              className="min-h-[40px] rounded-lg border border-[#E5EAF1] bg-white px-4 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-[#13294B]"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmDelete}
+              disabled={saving}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-rose-600 px-4 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60"
+            >
+              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Hapus
+            </button>
+          </div>
+        </div>
+      </ModalShell>
+    </div>
+  );
+};

@@ -112,3 +112,60 @@ export async function analyzeMediaBeritaNlp(
   }
   return json.data;
 }
+
+export interface RssFeedArticleItem {
+  id: string;
+  judul: string;
+  sumberMedia: string;
+  tanggal: string;
+  linkBerita: string;
+  cuplikan: string;
+  feedId: string;
+  feedNama: string;
+  kataKunci: string;
+  sourceType: 'google-alerts' | 'google-news';
+}
+
+export interface RssFeedFetchResponse {
+  items: RssFeedArticleItem[];
+  feedUrlUsed: string;
+  sourceType: 'google-alerts' | 'google-news';
+  fetchedCount: number;
+}
+
+export async function fetchGoogleAlertsRss(
+  payload: {
+    feedId?: string;
+    feedNama?: string;
+    kataKunci?: string;
+    rssUrl?: string;
+    limit?: number;
+  },
+  token?: string | null,
+): Promise<RssFeedFetchResponse> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Pintu-Client': 'web',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch('/api/media/rss', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const rawText = await res.text();
+  let json: ApiResponse<RssFeedFetchResponse> | null = null;
+  try {
+    json = rawText ? (JSON.parse(rawText) as ApiResponse<RssFeedFetchResponse>) : null;
+  } catch {
+    json = null;
+  }
+  if (!res.ok || !json?.ok || !json.data) {
+    throw new Error(json?.error || `Gagal menarik feed Google Alerts RSS (HTTP ${res.status}).`);
+  }
+  return json.data;
+}
+

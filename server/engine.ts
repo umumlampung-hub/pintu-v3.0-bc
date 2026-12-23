@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createKanwilSeedData } from '../src/data/kanwilSeed.ts';
 import { matchUicFieldToUnit } from '../src/utils/mtlAccess.ts';
 import {
+  sanitizeGoogleAlertsRssFeeds,
   sanitizeKontenRencanaRecords,
   sanitizeMediaBeritaRecords,
 } from '../src/utils/mediaAnalysis.ts';
@@ -323,6 +324,9 @@ export class PintuEngine {
           }
           if (!Array.isArray(parsed.snapshot.config.kontenRencanaRecords)) {
             parsed.snapshot.config.kontenRencanaRecords = [];
+          }
+          if (!Array.isArray(parsed.snapshot.config.googleAlertsRssFeeds)) {
+            parsed.snapshot.config.googleAlertsRssFeeds = [];
           }
           if (Array.isArray(parsed.snapshot.users)) {
             for (const u of parsed.snapshot.users) {
@@ -1234,6 +1238,7 @@ export class PintuEngine {
         if (!canAccessMediaCore) {
           cfgClone.mediaBeritaRecords = [];
           cfgClone.kontenRencanaRecords = [];
+          cfgClone.googleAlertsRssFeeds = [];
         }
 
         return {
@@ -1385,6 +1390,7 @@ export class PintuEngine {
         if (!canAccessMediaFull) {
           snap.config.mediaBeritaRecords = [];
           snap.config.kontenRencanaRecords = [];
+          snap.config.googleAlertsRssFeeds = [];
         }
         if (isPublic) {
           const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -1400,6 +1406,7 @@ export class PintuEngine {
           snap.config.nkoRecords = [];
           snap.config.mediaBeritaRecords = [];
           snap.config.kontenRencanaRecords = [];
+          snap.config.googleAlertsRssFeeds = [];
           snap.users = [];
           snap.auditLogs = [];
           snap.authLogs = [];
@@ -5673,6 +5680,9 @@ export class PintuEngine {
         }
         if (cfgUpdates.kontenRencanaRecords !== undefined) {
           cfgUpdates.kontenRencanaRecords = sanitizeKontenRencanaRecords(cfgUpdates.kontenRencanaRecords);
+        }
+        if (cfgUpdates.googleAlertsRssFeeds !== undefined) {
+          cfgUpdates.googleAlertsRssFeeds = sanitizeGoogleAlertsRssFeeds(cfgUpdates.googleAlertsRssFeeds);
         }
         this.state.snapshot.config = {
           ...this.state.snapshot.config,

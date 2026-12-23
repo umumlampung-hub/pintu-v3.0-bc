@@ -10,11 +10,13 @@ import {
   Newspaper,
   Pencil,
   Plus,
+  Rss,
   Search,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { ModalShell, PaginationControls } from '../components/CommonUI';
+import { GoogleAlertsImportModal } from '../components/GoogleAlertsImportModal';
 import { MediaExecutiveDashboard } from '../components/MediaExecutiveDashboard';
 import { PegawaiSelectField } from '../components/PegawaiSelectField';
 import { usePintu } from '../context/PintuContext';
@@ -44,7 +46,7 @@ import {
   sanitizeMediaHttpUrl,
   shiftMonthKey,
 } from '../utils/mediaAnalysis';
-import { canManageMedia } from '../utils/rbac';
+import { canManageMedia, hasRole } from '../utils/rbac';
 
 type AnalisisMediaTab = 'ringkasan' | 'kliping' | 'kalender';
 
@@ -118,8 +120,9 @@ function buildCalendarDays(monthKey: string): Array<{ dateIso: string; day: numb
 }
 
 export const AnalisisMediaView: React.FC = () => {
-  const { snapshot, currentUser, token, performAction, notify, setActiveMenu } = usePintu();
+  const { snapshot, currentUser, token, performAction, notify, setActiveMenu, setPengaturanSubmenu } = usePintu();
   const canManage = canManageMedia(currentUser);
+  const isAdmin = hasRole(currentUser, 'Admin');
   const todayWib = getTodayWib();
   const pegawaiList = useMemo(() => snapshot.dataPegawai || [], [snapshot.dataPegawai]);
   const beritaRecords = useMemo(
@@ -155,6 +158,7 @@ export const AnalisisMediaView: React.FC = () => {
   const [nlpLoading, setNlpLoading] = useState(false);
   const [reanalyzingId, setReanalyzingId] = useState<string | null>(null);
   const [savingBerita, setSavingBerita] = useState(false);
+  const [rssModalOpen, setRssModalOpen] = useState(false);
 
   // === Kalender Konten state ===
   const [calendarMonth, setCalendarMonth] = useState(todayWib.slice(0, 7));
@@ -555,6 +559,14 @@ export const AnalisisMediaView: React.FC = () => {
           >
             <Plus className="h-4 w-4" />
             Rekam Berita
+          </button>
+          <button
+            type="button"
+            onClick={() => setRssModalOpen(true)}
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#152A4A] dark:text-slate-100 dark:hover:bg-[#1B355C]"
+          >
+            <Rss className="h-4 w-4" />
+            Tarik RSS
           </button>
           <button
             type="button"
@@ -1503,6 +1515,27 @@ export const AnalisisMediaView: React.FC = () => {
           </div>
         </div>
       </ModalShell>
+
+      <GoogleAlertsImportModal
+        open={rssModalOpen}
+        onClose={() => setRssModalOpen(false)}
+        feeds={snapshot.config.googleAlertsRssFeeds || []}
+        existingRecords={beritaRecords}
+        token={token}
+        createdBy={currentUser?.nama || 'Pelaksana TURT'}
+        isAdmin={isAdmin}
+        onOpenPengaturanRss={() => {
+          setPengaturanSubmenu('google-alerts-rss');
+          setActiveMenu('pengaturan');
+        }}
+        onImport={async (newRecords) => {
+          await performAction('updateConfig', {
+            mediaBeritaRecords: [...newRecords, ...beritaRecords],
+          });
+          setActiveTab('kliping');
+        }}
+        onNotify={notify}
+      />
     </div>
   );
 };

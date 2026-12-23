@@ -1,4 +1,5 @@
 import type {
+  GoogleAlertsRssFeed,
   KontenChannel,
   KontenRencanaRecord,
   KontenStatus,
@@ -609,3 +610,65 @@ export function buildMediaWhatsAppSummary(params: {
   lines.push(`_Sumber: Pelaksana TURT · Portal ${appName}_`);
   return lines.join('\n');
 }
+
+const ALLOWED_RSS_HOSTS = new Set([
+  'www.google.com',
+  'google.com',
+  'www.google.co.id',
+  'google.co.id',
+  'news.google.com',
+]);
+
+export function sanitizeGoogleAlertsRssUrl(raw?: string | null): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol !== 'https:') return '';
+    const host = parsed.hostname.toLowerCase();
+    if (!ALLOWED_RSS_HOSTS.has(host)) return '';
+    const isAlertsFeed =
+      (host === 'www.google.com' ||
+        host === 'google.com' ||
+        host === 'www.google.co.id' ||
+        host === 'google.co.id') &&
+      parsed.pathname.startsWith('/alerts/feeds/');
+    const isNewsFeed = host === 'news.google.com' && parsed.pathname.startsWith('/rss');
+    if (!isAlertsFeed && !isNewsFeed) return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+export function buildGoogleNewsRssUrl(kataKunci: string): string {
+  const q = String(kataKunci || '').trim().slice(0, 200);
+  if (!q) return '';
+  return `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=id&gl=ID&ceid=ID:id`;
+}
+
+export function sanitizeGoogleAlertsRssFeeds(raw: unknown): GoogleAlertsRssFeed[] {
+  if (!Array.isArray(raw)) return [];
+  const map = new Map<string, GoogleAlertsRssFeed>();
+  const nowIso = new Date().toISOString();
+  for (let i = 0; i < raw.length && map.size < 20; i++) {
+    const it = raw[i];
+    if (!it || typeof it !== 'object') continue;
+    const obj = it as Partial<GoogleAlertsRssFeed>;
+    const kataKunci = String(obj.kataKunci || '').trim().slice(0, 200);
+    if (!kataKunci) continue;
+    const nama = String(obj.nama || kataKunci).trim().slice(0, 120);
+    const id = String(obj.id || `RSS-${i + 1}`).trim().slice(0, 80);
+    const rssUrl = sanitizeGoogleAlertsRssUrl(obj.rssUrl);
+    map.set(id, {
+      id,
+      nama,
+      kataKunci,
+      ...(rssUrl ? { rssUrl } : {}),
+      aktif: obj.aktif !== false,
+      updatedAt: String(obj.updatedAt || nowIso),
+    });
+  }
+  return Array.from(map.values());
+}
+

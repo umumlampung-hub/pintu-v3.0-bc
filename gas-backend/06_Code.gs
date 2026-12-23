@@ -3179,6 +3179,56 @@ function doPost(e) {
             newCfgBatch.push({ key: 'kontenRencanaRecordsJson', value: kontenJson });
           }
         }
+        var cleanRssFeedsGasResult = null;
+        if (payload.googleAlertsRssFeeds !== undefined) {
+          var rawRssGas = Array.isArray(payload.googleAlertsRssFeeds) ? payload.googleAlertsRssFeeds : [];
+          var rssMapGas = {};
+          var rssOrderGas = [];
+          var rssNowIso = new Date().toISOString();
+          var allowedRssHostsGas = ['www.google.com', 'google.com', 'www.google.co.id', 'google.co.id', 'news.google.com'];
+          for (var ri = 0; ri < rawRssGas.length && rssOrderGas.length < 20; ri++) {
+            var rItem = rawRssGas[ri];
+            if (!rItem || typeof rItem !== 'object') continue;
+            var rKey = String(rItem.kataKunci || '').trim().slice(0, 200);
+            if (!rKey) continue;
+            var rNama = String(rItem.nama || rKey).trim().slice(0, 120);
+            var rId = String(rItem.id || ('RSS-' + (ri + 1))).trim().slice(0, 80);
+            var rUrl = String(rItem.rssUrl || '').trim();
+            var rUrlSafe = '';
+            if (rUrl && /^https:\/\//i.test(rUrl)) {
+              var mHost = rUrl.match(/^https:\/\/([^\/:?#]+)(\/[^?#]*)?/i);
+              if (mHost) {
+                var hostLow = String(mHost[1] || '').toLowerCase();
+                var pathStr = String(mHost[2] || '');
+                if (allowedRssHostsGas.indexOf(hostLow) !== -1) {
+                  if ((hostLow === 'news.google.com' && pathStr.indexOf('/rss') === 0) ||
+                      (hostLow !== 'news.google.com' && pathStr.indexOf('/alerts/feeds/') === 0)) {
+                    rUrlSafe = rUrl;
+                  }
+                }
+              }
+            }
+            var rClean = {
+              id: rId,
+              nama: rNama,
+              kataKunci: rKey,
+              aktif: rItem.aktif !== false,
+              updatedAt: rItem.updatedAt || rssNowIso
+            };
+            if (rUrlSafe) rClean.rssUrl = rUrlSafe;
+            if (!(rId in rssMapGas)) rssOrderGas.push(rId);
+            rssMapGas[rId] = rClean;
+          }
+          cleanRssFeedsGasResult = rssOrderGas.map(function (k) { return rssMapGas[k]; });
+          var rssJson = JSON.stringify(cleanRssFeedsGasResult);
+          if ('googleAlertsRssFeedsJson' in existingCfgValMap) {
+            if (existingCfgValMap.googleAlertsRssFeedsJson !== rssJson) {
+              updateRecordById_('DB_CORE', 'Config', 'key', 'googleAlertsRssFeedsJson', { value: rssJson });
+            }
+          } else {
+            newCfgBatch.push({ key: 'googleAlertsRssFeedsJson', value: rssJson });
+          }
+        }
         if (newCfgBatch.length > 0) {
           appendRecordsBatch_('DB_CORE', 'Config', newCfgBatch);
         }
@@ -3226,7 +3276,8 @@ function doPost(e) {
             cleanMtlDamsGasResult !== null ? { mtlDamsRecords: cleanMtlDamsGasResult } : {},
             cleanMtlDkroGasResult !== null ? { mtlDkroRecords: cleanMtlDkroGasResult } : {},
             cleanMediaBeritaGasResult !== null ? { mediaBeritaRecords: cleanMediaBeritaGasResult } : {},
-            cleanKontenGasResult !== null ? { kontenRencanaRecords: cleanKontenGasResult } : {}
+            cleanKontenGasResult !== null ? { kontenRencanaRecords: cleanKontenGasResult } : {},
+            cleanRssFeedsGasResult !== null ? { googleAlertsRssFeeds: cleanRssFeedsGasResult } : {}
           )
         );
 

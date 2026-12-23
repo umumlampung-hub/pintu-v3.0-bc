@@ -4,6 +4,10 @@ import path from 'node:path';
 import { createKanwilSeedData } from '../src/data/kanwilSeed.ts';
 import { matchUicFieldToUnit } from '../src/utils/mtlAccess.ts';
 import {
+  sanitizeKontenRencanaRecords,
+  sanitizeMediaBeritaRecords,
+} from '../src/utils/mediaAnalysis.ts';
+import {
   isValidPushEndpointUrl,
   type PushDispatchBundle,
   type PushDispatchItem,
@@ -313,6 +317,12 @@ export class PintuEngine {
           }
           if (!Array.isArray(parsed.snapshot.config.mtlDkroRecords)) {
             parsed.snapshot.config.mtlDkroRecords = [];
+          }
+          if (!Array.isArray(parsed.snapshot.config.mediaBeritaRecords)) {
+            parsed.snapshot.config.mediaBeritaRecords = [];
+          }
+          if (!Array.isArray(parsed.snapshot.config.kontenRencanaRecords)) {
+            parsed.snapshot.config.kontenRencanaRecords = [];
           }
           if (Array.isArray(parsed.snapshot.users)) {
             for (const u of parsed.snapshot.users) {
@@ -1215,6 +1225,16 @@ export class PintuEngine {
         if (isPublic || !canAccessNko) {
           cfgClone.nkoRecords = [];
         }
+        const canAccessMediaCore =
+          !isPublic &&
+          (actorRoles.includes('Admin') ||
+            actorRoles.includes('Pimpinan Tingkat 1') ||
+            actorRoles.includes('Pimpinan Tingkat 2') ||
+            actorRoles.includes('Pelaksana TURT'));
+        if (!canAccessMediaCore) {
+          cfgClone.mediaBeritaRecords = [];
+          cfgClone.kontenRencanaRecords = [];
+        }
 
         return {
           config: cfgClone,
@@ -1356,6 +1376,16 @@ export class PintuEngine {
         if (!canAccessNkoFull) {
           snap.config.nkoRecords = [];
         }
+        const canAccessMediaFull =
+          !isPublic &&
+          (actorRoles.includes('Admin') ||
+            actorRoles.includes('Pimpinan Tingkat 1') ||
+            actorRoles.includes('Pimpinan Tingkat 2') ||
+            actorRoles.includes('Pelaksana TURT'));
+        if (!canAccessMediaFull) {
+          snap.config.mediaBeritaRecords = [];
+          snap.config.kontenRencanaRecords = [];
+        }
         if (isPublic) {
           const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
           const maxUpcomingDate = new Date(new Date(`${todayWib}T00:00:00Z`).getTime() + 7 * 86400000)
@@ -1368,6 +1398,8 @@ export class PintuEngine {
           snap.config.mtlDamsRecords = [];
           snap.config.mtlDkroRecords = [];
           snap.config.nkoRecords = [];
+          snap.config.mediaBeritaRecords = [];
+          snap.config.kontenRencanaRecords = [];
           snap.users = [];
           snap.auditLogs = [];
           snap.authLogs = [];
@@ -5238,9 +5270,18 @@ export class PintuEngine {
         const isOnlyKinerjaLinksUpdate = updateKeys.length === 1 && updateKeys[0] === 'kinerjaLinks';
         const isOnlyMtlDamsUpdate = updateKeys.length === 1 && updateKeys[0] === 'mtlDamsRecords';
         const isOnlyMtlDkroUpdate = updateKeys.length === 1 && updateKeys[0] === 'mtlDkroRecords';
+        const isOnlyMediaUpdate =
+          updateKeys.length > 0 &&
+          updateKeys.every((k) => k === 'mediaBeritaRecords' || k === 'kontenRencanaRecords');
+        const isOnlyMediaBeritaUpdate = updateKeys.length === 1 && updateKeys[0] === 'mediaBeritaRecords';
+        const isOnlyKontenUpdate = updateKeys.length === 1 && updateKeys[0] === 'kontenRencanaRecords';
         const configEditor = this.requireRoles(
           actor,
-          isOnlyKinerjaOrNkoUpdate ? ['Admin', 'Pelaksana SDM dan Kinerja'] : ['Admin'],
+          isOnlyMediaUpdate
+            ? ['Pelaksana TURT']
+            : isOnlyKinerjaOrNkoUpdate
+              ? ['Admin', 'Pelaksana SDM dan Kinerja']
+              : ['Admin'],
         );
         const cfgUpdates = { ...(payload as Partial<AppConfiguration>) };
         if (cfgUpdates.gasWebAppUrl !== undefined && String(cfgUpdates.gasWebAppUrl).trim() !== '') {
@@ -5627,6 +5668,12 @@ export class PintuEngine {
           }
           cfgUpdates.mtlDkroRecords = Array.from(dedupDkro.values());
         }
+        if (cfgUpdates.mediaBeritaRecords !== undefined) {
+          cfgUpdates.mediaBeritaRecords = sanitizeMediaBeritaRecords(cfgUpdates.mediaBeritaRecords);
+        }
+        if (cfgUpdates.kontenRencanaRecords !== undefined) {
+          cfgUpdates.kontenRencanaRecords = sanitizeKontenRencanaRecords(cfgUpdates.kontenRencanaRecords);
+        }
         this.state.snapshot.config = {
           ...this.state.snapshot.config,
           ...cfgUpdates,
@@ -5635,28 +5682,40 @@ export class PintuEngine {
           configEditor,
           'Config',
           'UPDATE',
-          isOnlyNkoUpdate
-            ? 'NKO_RECORDS'
-            : isOnlyMtlDamsUpdate
-              ? 'MTL_DAMS_RECORDS'
-              : isOnlyMtlDkroUpdate
-                ? 'MTL_DKRO_RECORDS'
-                : isOnlyKinerjaLinksUpdate
-                  ? 'KINERJA_LINKS'
-                  : isOnlyKinerjaOrNkoUpdate
-                    ? 'KINERJA_CONFIG'
-                    : 'APP_CONFIG',
-          isOnlyNkoUpdate
-            ? 'Pembaruan data Nilai Kinerja Organisasi (NKO)'
-            : isOnlyMtlDamsUpdate
-              ? 'Pembaruan data Monitor MTL DAMS'
-              : isOnlyMtlDkroUpdate
-                ? 'Pembaruan data Monitor MTL DKRO'
-                : isOnlyKinerjaLinksUpdate
-                  ? 'Pembaruan daftar tautan SharePoint Manajemen Kinerja'
-                  : isOnlyKinerjaOrNkoUpdate
-                    ? 'Pembaruan data Manajemen Kinerja, MTL, dan NKO'
-                    : 'Pembaruan konfigurasi aplikasi',
+          isOnlyMediaBeritaUpdate
+            ? 'MEDIA_BERITA_RECORDS'
+            : isOnlyKontenUpdate
+              ? 'KONTEN_RENCANA_RECORDS'
+              : isOnlyMediaUpdate
+                ? 'MEDIA_CONFIG'
+                : isOnlyNkoUpdate
+                  ? 'NKO_RECORDS'
+                  : isOnlyMtlDamsUpdate
+                    ? 'MTL_DAMS_RECORDS'
+                    : isOnlyMtlDkroUpdate
+                      ? 'MTL_DKRO_RECORDS'
+                      : isOnlyKinerjaLinksUpdate
+                        ? 'KINERJA_LINKS'
+                        : isOnlyKinerjaOrNkoUpdate
+                          ? 'KINERJA_CONFIG'
+                          : 'APP_CONFIG',
+          isOnlyMediaBeritaUpdate
+            ? 'Pembaruan data kliping & analisis sentimen berita media'
+            : isOnlyKontenUpdate
+              ? 'Pembaruan kalender rencana konten bulanan'
+              : isOnlyMediaUpdate
+                ? 'Pembaruan data analisis media dan kalender konten'
+                : isOnlyNkoUpdate
+                  ? 'Pembaruan data Nilai Kinerja Organisasi (NKO)'
+                  : isOnlyMtlDamsUpdate
+                    ? 'Pembaruan data Monitor MTL DAMS'
+                    : isOnlyMtlDkroUpdate
+                      ? 'Pembaruan data Monitor MTL DKRO'
+                      : isOnlyKinerjaLinksUpdate
+                        ? 'Pembaruan daftar tautan SharePoint Manajemen Kinerja'
+                        : isOnlyKinerjaOrNkoUpdate
+                          ? 'Pembaruan data Manajemen Kinerja, MTL, dan NKO'
+                          : 'Pembaruan konfigurasi aplikasi',
         );
         this.persist();
         return this.state.snapshot.config;

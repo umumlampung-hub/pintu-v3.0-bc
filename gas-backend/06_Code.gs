@@ -2690,12 +2690,23 @@ function doPost(e) {
         var isOnlyNkoGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'nkoRecords';
         var isOnlyMtlDamsGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'mtlDamsRecords';
         var isOnlyMtlDkroGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'mtlDkroRecords';
+        var isOnlyMediaBeritaGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'mediaBeritaRecords';
+        var isOnlyKontenGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'kontenRencanaRecords';
+        var isOnlyMediaGas =
+          cfgUpdateKeys.length > 0 &&
+          cfgUpdateKeys.every(function (k) {
+            return k === 'mediaBeritaRecords' || k === 'kontenRencanaRecords';
+          });
         var isOnlyKinerjaOrNkoGas =
           cfgUpdateKeys.length > 0 &&
           cfgUpdateKeys.every(function (k) {
             return k === 'kinerjaLinks' || k === 'nkoRecords' || k === 'mtlDamsRecords' || k === 'mtlDkroRecords';
           });
-        requireRoles(isOnlyKinerjaOrNkoGas ? ['Admin', 'Pelaksana SDM dan Kinerja'] : ['Admin']);
+        requireRoles(
+          isOnlyMediaGas
+            ? ['Pelaksana TURT']
+            : (isOnlyKinerjaOrNkoGas ? ['Admin', 'Pelaksana SDM dan Kinerja'] : ['Admin'])
+        );
         if (payload.gasWebAppUrl !== undefined && !isValidGasUrlString_(payload.gasWebAppUrl)) {
           return jsonResponse_(false, 'URL Google Apps Script harus diawali https://script.google.com/macros/s/...');
         }
@@ -3061,6 +3072,107 @@ function doPost(e) {
             newCfgBatch.push({ key: 'mtlDkroRecordsJson', value: dkroJson });
           }
         }
+        var cleanMediaBeritaGasResult = null;
+        if (payload.mediaBeritaRecords !== undefined) {
+          var rawMediaGas = Array.isArray(payload.mediaBeritaRecords) ? payload.mediaBeritaRecords : [];
+          var validSentimentsGas = ['Positif', 'Netral', 'Negatif'];
+          var validRisksGas = ['Rendah', 'Sedang', 'Tinggi'];
+          var validTopicsGas = ['APBN & TKD', 'KUR & UMi', 'Kinerja Layanan', 'Opini & RCE', 'Isu & Keluhan', 'Lainnya'];
+          var mediaMapGas = {};
+          var mediaOrderGas = [];
+          var mediaNowIso = new Date().toISOString();
+          for (var mi = 0; mi < rawMediaGas.length; mi++) {
+            var mItem = rawMediaGas[mi];
+            if (!mItem || typeof mItem !== 'object') continue;
+            var mJudul = String(mItem.judul || '').trim().slice(0, 280);
+            var mSumber = String(mItem.sumberMedia || '').trim().slice(0, 120);
+            var mTanggal = String(mItem.tanggal || '').trim().slice(0, 10);
+            if (!mJudul || !mSumber || !/^\d{4}-\d{2}-\d{2}$/.test(mTanggal)) continue;
+            var mId = String(mItem.id || ('MED-' + (mi + 1))).trim().slice(0, 80);
+            var mLink = String(mItem.linkBerita || '').trim();
+            if (mLink && !/^https?:\/\//i.test(mLink)) mLink = '';
+            var mCuplikan = String(mItem.cuplikan || '').trim().slice(0, 2000);
+            var mTopik = validTopicsGas.indexOf(mItem.topik) !== -1 ? mItem.topik : 'Lainnya';
+            var mSentAuto = validSentimentsGas.indexOf(mItem.sentimenOtomatis) !== -1 ? mItem.sentimenOtomatis : 'Netral';
+            var mSentFinal = validSentimentsGas.indexOf(mItem.sentimenFinal) !== -1 ? mItem.sentimenFinal : mSentAuto;
+            var mRisk = validRisksGas.indexOf(mItem.tingkatRisiko) !== -1 ? mItem.tingkatRisiko : (mSentFinal === 'Negatif' ? 'Sedang' : 'Rendah');
+            var mCatatan = String(mItem.catatanAnalisis || '').trim().slice(0, 1000);
+            var mClean = {
+              id: mId,
+              judul: mJudul,
+              sumberMedia: mSumber,
+              tanggal: mTanggal,
+              topik: mTopik,
+              sentimenOtomatis: mSentAuto,
+              sentimenFinal: mSentFinal,
+              dikoreksiManual: Boolean(mItem.dikoreksiManual) || mSentFinal !== mSentAuto,
+              tingkatRisiko: mRisk,
+              updatedAt: mItem.updatedAt || mediaNowIso
+            };
+            if (mLink) mClean.linkBerita = mLink;
+            if (mCuplikan) mClean.cuplikan = mCuplikan;
+            if (mCatatan) mClean.catatanAnalisis = mCatatan;
+            if (mItem.createdBy) mClean.createdBy = String(mItem.createdBy).slice(0, 120);
+            if (!(mId in mediaMapGas)) mediaOrderGas.push(mId);
+            mediaMapGas[mId] = mClean;
+          }
+          cleanMediaBeritaGasResult = mediaOrderGas.map(function (k) { return mediaMapGas[k]; });
+          var mediaJson = JSON.stringify(cleanMediaBeritaGasResult);
+          if ('mediaBeritaRecordsJson' in existingCfgValMap) {
+            if (existingCfgValMap.mediaBeritaRecordsJson !== mediaJson) {
+              updateRecordById_('DB_CORE', 'Config', 'key', 'mediaBeritaRecordsJson', { value: mediaJson });
+            }
+          } else {
+            newCfgBatch.push({ key: 'mediaBeritaRecordsJson', value: mediaJson });
+          }
+        }
+        var cleanKontenGasResult = null;
+        if (payload.kontenRencanaRecords !== undefined) {
+          var rawKontenGas = Array.isArray(payload.kontenRencanaRecords) ? payload.kontenRencanaRecords : [];
+          var validChannelsGas = ['Instagram', 'TikTok', 'YouTube', 'Website', 'Press Release', 'Lainnya'];
+          var validStatusesGas = ['Rencana', 'Produksi', 'Review', 'Tayang'];
+          var kontenMapGas = {};
+          var kontenOrderGas = [];
+          var kontenNowIso = new Date().toISOString();
+          for (var ki = 0; ki < rawKontenGas.length; ki++) {
+            var kItem = rawKontenGas[ki];
+            if (!kItem || typeof kItem !== 'object') continue;
+            var kJudul = String(kItem.judul || '').trim().slice(0, 240);
+            var kTanggal = String(kItem.tanggalRencana || '').trim().slice(0, 10);
+            var kPicNama = String(kItem.picNama || '').trim().slice(0, 140);
+            if (!kJudul || !kPicNama || !/^\d{4}-\d{2}-\d{2}$/.test(kTanggal)) continue;
+            var kId = String(kItem.id || ('KTN-' + (ki + 1))).trim().slice(0, 80);
+            var kLink = String(kItem.tautanPublikasi || '').trim();
+            if (kLink && !/^https?:\/\//i.test(kLink)) kLink = '';
+            var kClean = {
+              id: kId,
+              judul: kJudul,
+              kanal: validChannelsGas.indexOf(kItem.kanal) !== -1 ? kItem.kanal : 'Instagram',
+              tanggalRencana: kTanggal,
+              status: validStatusesGas.indexOf(kItem.status) !== -1 ? kItem.status : 'Rencana',
+              picNama: kPicNama,
+              updatedAt: kItem.updatedAt || kontenNowIso
+            };
+            if (kItem.picPegawaiId) kClean.picPegawaiId = String(kItem.picPegawaiId).slice(0, 80);
+            if (kItem.picNip) kClean.picNip = String(kItem.picNip).slice(0, 40);
+            if (kItem.picUnit) kClean.picUnit = String(kItem.picUnit).slice(0, 160);
+            if (kItem.linkedBeritaId) kClean.linkedBeritaId = String(kItem.linkedBeritaId).slice(0, 80);
+            if (kItem.catatan) kClean.catatan = String(kItem.catatan).trim().slice(0, 1000);
+            if (kLink) kClean.tautanPublikasi = kLink;
+            if (kItem.createdBy) kClean.createdBy = String(kItem.createdBy).slice(0, 120);
+            if (!(kId in kontenMapGas)) kontenOrderGas.push(kId);
+            kontenMapGas[kId] = kClean;
+          }
+          cleanKontenGasResult = kontenOrderGas.map(function (k) { return kontenMapGas[k]; });
+          var kontenJson = JSON.stringify(cleanKontenGasResult);
+          if ('kontenRencanaRecordsJson' in existingCfgValMap) {
+            if (existingCfgValMap.kontenRencanaRecordsJson !== kontenJson) {
+              updateRecordById_('DB_CORE', 'Config', 'key', 'kontenRencanaRecordsJson', { value: kontenJson });
+            }
+          } else {
+            newCfgBatch.push({ key: 'kontenRencanaRecordsJson', value: kontenJson });
+          }
+        }
         if (newCfgBatch.length > 0) {
           appendRecordsBatch_('DB_CORE', 'Config', newCfgBatch);
         }
@@ -3069,22 +3181,34 @@ function doPost(e) {
           actor.nama,
           'Config',
           'UPDATE',
-          isOnlyNkoGas
-            ? 'NKO_RECORDS'
-            : (isOnlyMtlDamsGas
-              ? 'MTL_DAMS_RECORDS'
-              : (isOnlyMtlDkroGas
-                ? 'MTL_DKRO_RECORDS'
-                : (isOnlyKinerjaLinksGas ? 'KINERJA_LINKS' : (isOnlyKinerjaOrNkoGas ? 'KINERJA_CONFIG' : 'APP_CONFIG')))),
-          isOnlyNkoGas
-            ? 'Pembaruan data Nilai Kinerja Organisasi (NKO)'
-            : (isOnlyMtlDamsGas
-              ? 'Pembaruan data Monitor MTL DAMS'
-              : (isOnlyMtlDkroGas
-                ? 'Pembaruan data Monitor MTL DKRO'
-                : (isOnlyKinerjaLinksGas
-                  ? 'Pembaruan daftar tautan Manajemen Kinerja'
-                  : (isOnlyKinerjaOrNkoGas ? 'Pembaruan data Manajemen Kinerja, MTL, dan NKO' : 'Pembaruan konfigurasi aplikasi'))))
+          isOnlyMediaBeritaGas
+            ? 'MEDIA_BERITA_RECORDS'
+            : (isOnlyKontenGas
+              ? 'KONTEN_RENCANA_RECORDS'
+              : (isOnlyMediaGas
+                ? 'MEDIA_CONFIG'
+                : (isOnlyNkoGas
+                  ? 'NKO_RECORDS'
+                  : (isOnlyMtlDamsGas
+                    ? 'MTL_DAMS_RECORDS'
+                    : (isOnlyMtlDkroGas
+                      ? 'MTL_DKRO_RECORDS'
+                      : (isOnlyKinerjaLinksGas ? 'KINERJA_LINKS' : (isOnlyKinerjaOrNkoGas ? 'KINERJA_CONFIG' : 'APP_CONFIG'))))))),
+          isOnlyMediaBeritaGas
+            ? 'Pembaruan data kliping & analisis sentimen berita media'
+            : (isOnlyKontenGas
+              ? 'Pembaruan kalender rencana konten bulanan'
+              : (isOnlyMediaGas
+                ? 'Pembaruan data analisis media dan kalender konten'
+                : (isOnlyNkoGas
+                  ? 'Pembaruan data Nilai Kinerja Organisasi (NKO)'
+                  : (isOnlyMtlDamsGas
+                    ? 'Pembaruan data Monitor MTL DAMS'
+                    : (isOnlyMtlDkroGas
+                      ? 'Pembaruan data Monitor MTL DKRO'
+                      : (isOnlyKinerjaLinksGas
+                        ? 'Pembaruan daftar tautan Manajemen Kinerja'
+                        : (isOnlyKinerjaOrNkoGas ? 'Pembaruan data Manajemen Kinerja, MTL, dan NKO' : 'Pembaruan konfigurasi aplikasi')))))))
         );
         return jsonResponse_(
           true,
@@ -3094,7 +3218,9 @@ function doPost(e) {
             cleanKinerjaGasResult !== null ? { kinerjaLinks: cleanKinerjaGasResult } : {},
             cleanNkoGasResult !== null ? { nkoRecords: cleanNkoGasResult } : {},
             cleanMtlDamsGasResult !== null ? { mtlDamsRecords: cleanMtlDamsGasResult } : {},
-            cleanMtlDkroGasResult !== null ? { mtlDkroRecords: cleanMtlDkroGasResult } : {}
+            cleanMtlDkroGasResult !== null ? { mtlDkroRecords: cleanMtlDkroGasResult } : {},
+            cleanMediaBeritaGasResult !== null ? { mediaBeritaRecords: cleanMediaBeritaGasResult } : {},
+            cleanKontenGasResult !== null ? { kontenRencanaRecords: cleanKontenGasResult } : {}
           )
         );
 

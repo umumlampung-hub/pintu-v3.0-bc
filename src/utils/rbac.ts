@@ -129,6 +129,7 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'atk',
     'rumah-dinas',
     'helpdesk-sarpras',
+    'analisis-media',
     'kehadiran-lembur',
     'laporan',
   ],
@@ -313,4 +314,19 @@ export function isMtlScopedToUnit(user: UserAccount | null): boolean {
     return false;
   }
   return roles.includes('Pimpinan Tingkat 2');
+}
+
+export const MEDIA_DASHBOARD_ROLES: UserRole[] = [
+  'Admin',
+  'Pimpinan Tingkat 1',
+  'Pimpinan Tingkat 2',
+  'Pelaksana TURT',
+];
+
+export function canViewMediaDashboard(user: UserAccount | null): boolean {
+  return hasRole(user, ...MEDIA_DASHBOARD_ROLES);
+}
+
+export function canManageMedia(user: UserAccount | null): boolean {
+  return hasRole(user, 'Pelaksana TURT');
 }

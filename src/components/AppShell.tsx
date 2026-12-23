@@ -27,6 +27,7 @@ import {
   LogIn,
   Menu,
   Moon,
+  Newspaper,
   Package,
   Printer,
   RefreshCw,
@@ -281,6 +282,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           canAccessMenu(currentUser, 'atk') ||
           canAccessMenu(currentUser, 'rumah-dinas') ||
           canAccessMenu(currentUser, 'helpdesk-sarpras') ||
+          canAccessMenu(currentUser, 'analisis-media') ||
           canAccessMenu(currentUser, 'kehadiran-lembur')) && (
           <div className="pt-1">
             <button
@@ -343,6 +345,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   >
                     <Wrench className="h-3.5 w-3.5 shrink-0" />
                     <span className="truncate">Helpdesk Sarpras</span>
+                  </button>
+                )}
+                {canAccessMenu(currentUser, 'analisis-media') && (
+                  <button
+                    type="button"
+                    onClick={() => navClick('analisis-media')}
+                    className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition ${
+                      activeMenu === 'analisis-media' ? 'bg-pintu-secondary text-pintu-accent' : 'text-pintu-on-primary-muted hover:bg-pintu-on-primary-surface hover:text-pintu-on-primary'
+                    }`}
+                  >
+                    <Newspaper className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Analisis Media</span>
                   </button>
                 )}
                 {canAccessMenu(currentUser, 'kehadiran-lembur') && (
@@ -1076,6 +1090,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     canAccessMenu(currentUser, 'atk') ||
                     canAccessMenu(currentUser, 'rumah-dinas') ||
                     canAccessMenu(currentUser, 'helpdesk-sarpras') ||
+                    canAccessMenu(currentUser, 'analisis-media') ||
                     canAccessMenu(currentUser, 'kehadiran-lembur') ||
                     canAccessMenu(currentUser, 'kehadiran-cuti') ||
                     canAccessMenu(currentUser, 'kehadiran-plh') ||
@@ -1109,6 +1124,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                             label: 'Helpdesk Sarpras',
                             meta: layananSummary.openHelpdesk > 0 ? `${layananSummary.openHelpdesk} terbuka` : undefined,
                             icon: Wrench,
+                          },
+                          {
+                            id: 'analisis-media' as MenuId,
+                            label: 'Analisis Media',
+                            icon: Newspaper,
                           },
                           { id: 'kehadiran-lembur' as MenuId, label: 'Pengajuan Lembur', icon: Clock },
                           {

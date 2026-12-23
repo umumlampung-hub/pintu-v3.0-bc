@@ -95,6 +95,8 @@ function buildGasConfigObject_() {
     nkoRecords: cfgObj.nkoRecordsJson ? JSON.parse(cfgObj.nkoRecordsJson) : [],
     mtlDamsRecords: cfgObj.mtlDamsRecordsJson ? JSON.parse(cfgObj.mtlDamsRecordsJson) : [],
     mtlDkroRecords: cfgObj.mtlDkroRecordsJson ? JSON.parse(cfgObj.mtlDkroRecordsJson) : [],
+    mediaBeritaRecords: cfgObj.mediaBeritaRecordsJson ? JSON.parse(cfgObj.mediaBeritaRecordsJson) : [],
+    kontenRencanaRecords: cfgObj.kontenRencanaRecordsJson ? JSON.parse(cfgObj.kontenRencanaRecordsJson) : [],
     defaultPaguByYear: cfgObj.defaultPaguByYearJson ? JSON.parse(cfgObj.defaultPaguByYearJson) : {},
     versiAplikasi: 'PINTU v3.0'
   };
@@ -292,6 +294,19 @@ function scopeMtlConfigForActor_(cfgObj, roles, isPublicOnly, actor, unitList) {
   }
 }
 
+function scopeMediaConfigForActor_(cfgObj, roles, isPublicOnly) {
+  var canViewMedia =
+    !isPublicOnly &&
+    (roles.indexOf('Admin') !== -1 ||
+      roles.indexOf('Pimpinan Tingkat 1') !== -1 ||
+      roles.indexOf('Pimpinan Tingkat 2') !== -1 ||
+      roles.indexOf('Pelaksana TURT') !== -1);
+  if (!canViewMedia) {
+    cfgObj.mediaBeritaRecords = [];
+    cfgObj.kontenRencanaRecords = [];
+  }
+}
+
 function getBootstrapCoreSnapshot_(actor) {
   var roles = actor && actor.roles ? actor.roles : ['Sekelik'];
   var isPublicOnly = roles.length === 0 || (roles.length === 1 && roles[0] === 'Sekelik');
@@ -312,6 +327,7 @@ function getBootstrapCoreSnapshot_(actor) {
     cfgObj.kinerjaLinks = [];
   }
   scopeMtlConfigForActor_(cfgObj, roles, isPublicOnly, actor, unitList);
+  scopeMediaConfigForActor_(cfgObj, roles, isPublicOnly);
   if (isPublicOnly || !canAccessNko) {
     cfgObj.nkoRecords = [];
   }
@@ -361,6 +377,7 @@ function getBootstrapSnapshot_(actor) {
     cfgObj.kinerjaLinks = [];
   }
   scopeMtlConfigForActor_(cfgObj, roles, isPublicOnly, actor, unitListFull);
+  scopeMediaConfigForActor_(cfgObj, roles, isPublicOnly);
   if (isPublicOnly || !canAccessNko) {
     cfgObj.nkoRecords = [];
   }

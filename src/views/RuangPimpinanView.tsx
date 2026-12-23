@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Check, CheckSquare, ChevronDown, ChevronUp, Copy, Crown, Forward, NotebookPen, Send } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
+import { MediaExecutiveDashboard } from '../components/MediaExecutiveDashboard';
 import { MtlExecutiveDashboard } from '../components/MtlExecutiveDashboard';
 import { usePintu } from '../context/PintuContext';
 import type { AgendaItem } from '../types/pintu';
@@ -14,7 +15,7 @@ import {
   paginateList,
 } from '../utils/formatters';
 import { buildMorningBriefText, copyTextToClipboard } from '../utils/morningBrief';
-import { canViewMtlDashboard, canViewNko, hasRole } from '../utils/rbac';
+import { canViewMediaDashboard, canViewMtlDashboard, canViewNko, hasRole } from '../utils/rbac';
 
 export const RuangPimpinanView: React.FC = () => {
   const { snapshot, currentUser, performAction, notify, setSelectedAgendaDetail } = usePintu();
@@ -470,6 +471,15 @@ export const RuangPimpinanView: React.FC = () => {
           dkroRecords={snapshot.config.mtlDkroRecords || []}
           unitKerja={snapshot.unitKerja || []}
           currentUser={currentUser}
+          appName={snapshot.config.namaAplikasi}
+          onNotify={notify}
+        />
+      )}
+
+      {canViewMediaDashboard(currentUser) && (
+        <MediaExecutiveDashboard
+          beritaRecords={snapshot.config.mediaBeritaRecords || []}
+          kontenRecords={snapshot.config.kontenRencanaRecords || []}
           appName={snapshot.config.namaAplikasi}
           onNotify={notify}
         />

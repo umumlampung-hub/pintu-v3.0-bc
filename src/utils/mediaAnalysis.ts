@@ -1,0 +1,602 @@
+import type {
+  KontenChannel,
+  KontenRencanaRecord,
+  KontenStatus,
+  MediaBeritaRecord,
+  MediaRiskLevel,
+  MediaSentiment,
+  MediaTopic,
+} from '../types/pintu.ts';
+
+export const MEDIA_SENTIMENTS: MediaSentiment[] = ['Positif', 'Netral', 'Negatif'];
+export const MEDIA_RISK_LEVELS: MediaRiskLevel[] = ['Rendah', 'Sedang', 'Tinggi'];
+export const MEDIA_TOPICS: MediaTopic[] = [
+  'APBN & TKD',
+  'KUR & UMi',
+  'Kinerja Layanan',
+  'Opini & RCE',
+  'Isu & Keluhan',
+  'Lainnya',
+];
+export const KONTEN_CHANNELS: KontenChannel[] = [
+  'Instagram',
+  'TikTok',
+  'YouTube',
+  'Website',
+  'Press Release',
+  'Lainnya',
+];
+export const KONTEN_STATUSES: KontenStatus[] = ['Rencana', 'Produksi', 'Review', 'Tayang'];
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const POSITIVE_KEYWORDS = [
+  'apresiasi',
+  'berhasil',
+  'capai',
+  'capaian',
+  'cepat',
+  'cair',
+  'dukung',
+  'efektif',
+  'efisien',
+  'inovasi',
+  'kinerja baik',
+  'komitmen',
+  'kuat',
+  'lancar',
+  'maju',
+  'maksimal',
+  'membantu',
+  'meningkat',
+  'naik',
+  'optimal',
+  'penghargaan',
+  'positif',
+  'prestasi',
+  'prima',
+  'pulih',
+  'realisasi tinggi',
+  'rekor',
+  'sehat',
+  'sinergi',
+  'solid',
+  'sukses',
+  'surplus',
+  'terbaik',
+  'terjaga',
+  'transparan',
+  'tumbuh',
+  'unggul',
+  'wajar tanpa pengecualian',
+  'wtp',
+  'zona integritas',
+  'wbk',
+  'wbbm',
+];
+
+const NEGATIVE_KEYWORDS = [
+  'antre',
+  'bocor',
+  'defisit',
+  'dugaan',
+  'gagal',
+  'gangguan',
+  'gratifikasi',
+  'hambat',
+  'isu miring',
+  'kecam',
+  'kecewa',
+  'keluhan',
+  'keterlambatan',
+  'komplain',
+  'korupsi',
+  'kritis',
+  'lambat',
+  'lesu',
+  'macet',
+  'mandek',
+  'masalah',
+  'menurun',
+  'merugi',
+  'molor',
+  'negatif',
+  'penurunan',
+  'peringatan',
+  'polemik',
+  'protes',
+  'pungli',
+  'rendah',
+  'risiko tinggi',
+  'rugi',
+  'sanksi',
+  'seret',
+  'sulit',
+  'teguran',
+  'temuan',
+  'terhambat',
+  'terlambat',
+  'terpangkas',
+  'terkendala',
+  'turun',
+  'tidak transparan',
+];
+
+const TOPIC_RULES: Array<{ topic: MediaTopic; keywords: string[] }> = [
+  {
+    topic: 'Isu & Keluhan',
+    keywords: ['keluhan', 'protes', 'komplain', 'pungli', 'dugaan', 'gratifikasi', 'korupsi', 'polemik', 'teguran', 'sanksi'],
+  },
+  {
+    topic: 'KUR & UMi',
+    keywords: ['kur', 'umi', 'ultra mikro', 'umkm', 'pembiayaan', 'debitur', 'kredit usaha'],
+  },
+  {
+    topic: 'APBN & TKD',
+    keywords: ['apbn', 'tkd', 'dana desa', 'dak', 'dau', 'dbh', 'dipa', 'belanja negara', 'transfer ke daerah', 'realisasi anggaran', 'pendapatan negara'],
+  },
+  {
+    topic: 'Opini & RCE',
+    keywords: ['rce', 'alco', 'kfr', 'fiskal regional', 'opini', 'inflasi', 'ekonomi lampung', 'pertumbuhan ekonomi', 'pdrb'],
+  },
+  {
+    topic: 'Kinerja Layanan',
+    keywords: ['layanan', 'ikpa', 'kppn', 'djpb', 'penghargaan', 'wtp', 'wbk', 'wbbm', 'zona integritas', 'asistensi', 'bimtek', 'sosialisasi'],
+  },
+];
+
+export interface SentimentSuggestion {
+  sentiment: MediaSentiment;
+  riskLevel: MediaRiskLevel;
+  suggestedTopic: MediaTopic;
+  score: number;
+  positiveHits: string[];
+  negativeHits: string[];
+  reason: string;
+}
+
+export function sanitizeMediaHttpUrl(raw?: string | null): string {
+  const s = String(raw || '').trim();
+  if (!s || s === '-') return '';
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+export function normalizeIsoDate(raw?: string | null): string {
+  const s = String(raw || '').trim();
+  if (ISO_DATE_RE.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) return s.slice(0, 10);
+  return '';
+}
+
+function escapeRx(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function findKeywordHits(text: string, list: string[]): string[] {
+  const hits: string[] = [];
+  for (const kw of list) {
+    const rx = new RegExp(`(^|[^a-z0-9])${escapeRx(kw)}([^a-z0-9]|$)`, 'i');
+    if (rx.test(text)) hits.push(kw);
+  }
+  return hits;
+}
+
+/**
+ * Analisis sentimen hybrid deterministik untuk teks berita Bahasa Indonesia
+ * (judul diberi bobot 2x dibanding cuplikan isi berita).
+ * Hasil ini berupa rekomendasi awal yang tetap dapat dikoreksi oleh Pelaksana TURT.
+ */
+export function analyzeMediaSentiment(judul: string, cuplikan = ''): SentimentSuggestion {
+  const cleanTitle = String(judul || '').toLowerCase();
+  const cleanSnippet = String(cuplikan || '').toLowerCase();
+  const combined = `${cleanTitle} ${cleanSnippet}`.trim();
+
+  if (!combined) {
+    return {
+      sentiment: 'Netral',
+      riskLevel: 'Rendah',
+      suggestedTopic: 'Lainnya',
+      score: 0,
+      positiveHits: [],
+      negativeHits: [],
+      reason: 'Masukkan judul atau cuplikan berita untuk rekomendasi otomatis.',
+    };
+  }
+
+  const posTitle = findKeywordHits(cleanTitle, POSITIVE_KEYWORDS);
+  const posBody = findKeywordHits(cleanSnippet, POSITIVE_KEYWORDS);
+  const negTitle = findKeywordHits(cleanTitle, NEGATIVE_KEYWORDS);
+  const negBody = findKeywordHits(cleanSnippet, NEGATIVE_KEYWORDS);
+
+  const positiveHits = Array.from(new Set([...posTitle, ...posBody]));
+  const negativeHits = Array.from(new Set([...negTitle, ...negBody]));
+
+  const score = posTitle.length * 2 + posBody.length - (negTitle.length * 2 + negBody.length);
+
+  let sentiment: MediaSentiment = 'Netral';
+  if (score >= 1) sentiment = 'Positif';
+  else if (score <= -1) sentiment = 'Negatif';
+
+  let riskLevel: MediaRiskLevel = 'Rendah';
+  if (sentiment === 'Negatif') {
+    const severeTerms = ['pungli', 'korupsi', 'gratifikasi', 'dugaan', 'protes', 'kecam', 'teguran', 'sanksi'];
+    const hasSevere = negativeHits.some((h) => severeTerms.includes(h));
+    if (hasSevere || negTitle.length >= 2 || score <= -3) riskLevel = 'Tinggi';
+    else riskLevel = 'Sedang';
+  } else if (sentiment === 'Netral' && negativeHits.length > 0) {
+    riskLevel = 'Sedang';
+  }
+
+  let suggestedTopic: MediaTopic = 'Lainnya';
+  let bestTopicHits = 0;
+  for (const rule of TOPIC_RULES) {
+    const count = findKeywordHits(combined, rule.keywords).length;
+    if (count > bestTopicHits) {
+      bestTopicHits = count;
+      suggestedTopic = rule.topic;
+    }
+  }
+
+  let reason = 'Tidak ditemukan kata kunci sentimen kuat; disarankan Netral.';
+  if (sentiment === 'Positif') {
+    reason = `Terdeteksi sinyal positif (${positiveHits.slice(0, 4).join(', ')}).`;
+  } else if (sentiment === 'Negatif') {
+    reason = `Terdeteksi sinyal negatif (${negativeHits.slice(0, 4).join(', ')}).`;
+  } else if (positiveHits.length > 0 && negativeHits.length > 0) {
+    reason = `Nada berimbang antara positif (${positiveHits.slice(0, 2).join(', ')}) dan negatif (${negativeHits.slice(0, 2).join(', ')}).`;
+  }
+
+  return {
+    sentiment,
+    riskLevel,
+    suggestedTopic,
+    score,
+    positiveHits,
+    negativeHits,
+    reason,
+  };
+}
+
+export function sanitizeMediaBeritaRecords(raw: unknown): MediaBeritaRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const map = new Map<string, MediaBeritaRecord>();
+  for (let i = 0; i < raw.length; i++) {
+    const it = raw[i];
+    if (!it || typeof it !== 'object') continue;
+    const obj = it as Partial<MediaBeritaRecord>;
+    const judul = String(obj.judul || '').trim().slice(0, 280);
+    const sumberMedia = String(obj.sumberMedia || '').trim().slice(0, 120);
+    const tanggal = normalizeIsoDate(obj.tanggal);
+    if (!judul || !sumberMedia || !tanggal) continue;
+    const id = String(obj.id || `MED-${i + 1}`).trim().slice(0, 80);
+    const linkBerita = sanitizeMediaHttpUrl(obj.linkBerita);
+    const cuplikan = String(obj.cuplikan || '').trim().slice(0, 2000);
+    const topik: MediaTopic = MEDIA_TOPICS.includes(obj.topik as MediaTopic)
+      ? (obj.topik as MediaTopic)
+      : 'Lainnya';
+    const sentimenOtomatis: MediaSentiment = MEDIA_SENTIMENTS.includes(obj.sentimenOtomatis as MediaSentiment)
+      ? (obj.sentimenOtomatis as MediaSentiment)
+      : analyzeMediaSentiment(judul, cuplikan).sentiment;
+    const sentimenFinal: MediaSentiment = MEDIA_SENTIMENTS.includes(obj.sentimenFinal as MediaSentiment)
+      ? (obj.sentimenFinal as MediaSentiment)
+      : sentimenOtomatis;
+    const tingkatRisiko: MediaRiskLevel = MEDIA_RISK_LEVELS.includes(obj.tingkatRisiko as MediaRiskLevel)
+      ? (obj.tingkatRisiko as MediaRiskLevel)
+      : sentimenFinal === 'Negatif'
+        ? 'Sedang'
+        : 'Rendah';
+    const catatanAnalisis = String(obj.catatanAnalisis || '').trim().slice(0, 1000);
+    const createdBy = String(obj.createdBy || '').trim().slice(0, 120);
+
+    map.set(id, {
+      id,
+      judul,
+      sumberMedia,
+      tanggal,
+      ...(linkBerita ? { linkBerita } : {}),
+      ...(cuplikan ? { cuplikan } : {}),
+      topik,
+      sentimenOtomatis,
+      sentimenFinal,
+      dikoreksiManual: Boolean(obj.dikoreksiManual) || sentimenFinal !== sentimenOtomatis,
+      tingkatRisiko,
+      ...(catatanAnalisis ? { catatanAnalisis } : {}),
+      ...(createdBy ? { createdBy } : {}),
+      updatedAt: String(obj.updatedAt || new Date().toISOString()),
+    });
+  }
+  return Array.from(map.values()).sort(
+    (a, b) => b.tanggal.localeCompare(a.tanggal) || b.updatedAt.localeCompare(a.updatedAt),
+  );
+}
+
+export function sanitizeKontenRencanaRecords(raw: unknown): KontenRencanaRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const map = new Map<string, KontenRencanaRecord>();
+  for (let i = 0; i < raw.length; i++) {
+    const it = raw[i];
+    if (!it || typeof it !== 'object') continue;
+    const obj = it as Partial<KontenRencanaRecord>;
+    const judul = String(obj.judul || '').trim().slice(0, 240);
+    const tanggalRencana = normalizeIsoDate(obj.tanggalRencana);
+    const picNama = String(obj.picNama || '').trim().slice(0, 140);
+    if (!judul || !tanggalRencana || !picNama) continue;
+    const id = String(obj.id || `KTN-${i + 1}`).trim().slice(0, 80);
+    const kanal: KontenChannel = KONTEN_CHANNELS.includes(obj.kanal as KontenChannel)
+      ? (obj.kanal as KontenChannel)
+      : 'Instagram';
+    const status: KontenStatus = KONTEN_STATUSES.includes(obj.status as KontenStatus)
+      ? (obj.status as KontenStatus)
+      : 'Rencana';
+    const picPegawaiId = String(obj.picPegawaiId || '').trim().slice(0, 80);
+    const picNip = String(obj.picNip || '').trim().slice(0, 40);
+    const picUnit = String(obj.picUnit || '').trim().slice(0, 160);
+    const linkedBeritaId = String(obj.linkedBeritaId || '').trim().slice(0, 80);
+    const catatan = String(obj.catatan || '').trim().slice(0, 1000);
+    const tautanPublikasi = sanitizeMediaHttpUrl(obj.tautanPublikasi);
+    const createdBy = String(obj.createdBy || '').trim().slice(0, 120);
+
+    map.set(id, {
+      id,
+      judul,
+      kanal,
+      tanggalRencana,
+      status,
+      ...(picPegawaiId ? { picPegawaiId } : {}),
+      picNama,
+      ...(picNip ? { picNip } : {}),
+      ...(picUnit ? { picUnit } : {}),
+      ...(linkedBeritaId ? { linkedBeritaId } : {}),
+      ...(catatan ? { catatan } : {}),
+      ...(tautanPublikasi ? { tautanPublikasi } : {}),
+      ...(createdBy ? { createdBy } : {}),
+      updatedAt: String(obj.updatedAt || new Date().toISOString()),
+    });
+  }
+  return Array.from(map.values()).sort(
+    (a, b) => a.tanggalRencana.localeCompare(b.tanggalRencana) || a.judul.localeCompare(b.judul, 'id'),
+  );
+}
+
+const MONTH_SHORT_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const MONTH_FULL_ID = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+export function formatMonthLabelIndo(monthKey: string, short = false): string {
+  const m = String(monthKey || '').match(/^(\d{4})-(\d{2})$/);
+  if (!m) return 'Semua Periode';
+  const year = m[1];
+  const idx = Number(m[2]) - 1;
+  if (idx < 0 || idx > 11) return monthKey;
+  return `${short ? MONTH_SHORT_ID[idx] : MONTH_FULL_ID[idx]} ${year}`;
+}
+
+export function shiftMonthKey(monthKey: string, delta: number): string {
+  const m = String(monthKey || '').match(/^(\d{4})-(\d{2})$/);
+  if (!m) return monthKey;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+export interface MediaMonthlyTrendPoint {
+  monthKey: string;
+  label: string;
+  positif: number;
+  netral: number;
+  negatif: number;
+  total: number;
+}
+
+export interface MediaDashboardStats {
+  totalBerita: number;
+  positifCount: number;
+  netralCount: number;
+  negatifCount: number;
+  positifPct: number;
+  netralPct: number;
+  negatifPct: number;
+  netSentimentScore: number; // -100..+100
+  highRiskCount: number;
+  correctedCount: number;
+  topMedia: Array<{ name: string; count: number }>;
+  topTopics: Array<{ topic: MediaTopic; count: number; negatifCount: number }>;
+  negativeHighlights: MediaBeritaRecord[];
+  trend6Months: MediaMonthlyTrendPoint[];
+  kontenTotal: number;
+  kontenByStatus: Record<KontenStatus, number>;
+  kontenByChannel: Array<{ kanal: KontenChannel; count: number }>;
+  kontenCompletionPct: number;
+  upcomingKonten: KontenRencanaRecord[];
+}
+
+export function computeMediaDashboardStats(
+  allBerita: MediaBeritaRecord[],
+  allKonten: KontenRencanaRecord[],
+  monthKey: string, // 'ALL' or 'YYYY-MM'
+  todayWib: string,
+): MediaDashboardStats {
+  const scopedBerita =
+    monthKey === 'ALL'
+      ? allBerita
+      : allBerita.filter((b) => b.tanggal.startsWith(`${monthKey}-`));
+  const scopedKonten =
+    monthKey === 'ALL'
+      ? allKonten
+      : allKonten.filter((k) => k.tanggalRencana.startsWith(`${monthKey}-`));
+
+  let positifCount = 0;
+  let netralCount = 0;
+  let negatifCount = 0;
+  let highRiskCount = 0;
+  let correctedCount = 0;
+  const mediaMap = new Map<string, number>();
+  const topicMap = new Map<MediaTopic, { count: number; negatifCount: number }>();
+
+  for (const b of scopedBerita) {
+    if (b.sentimenFinal === 'Positif') positifCount += 1;
+    else if (b.sentimenFinal === 'Negatif') negatifCount += 1;
+    else netralCount += 1;
+    if (b.tingkatRisiko === 'Tinggi') highRiskCount += 1;
+    if (b.dikoreksiManual) correctedCount += 1;
+
+    mediaMap.set(b.sumberMedia, (mediaMap.get(b.sumberMedia) || 0) + 1);
+    const prevT = topicMap.get(b.topik) || { count: 0, negatifCount: 0 };
+    prevT.count += 1;
+    if (b.sentimenFinal === 'Negatif') prevT.negatifCount += 1;
+    topicMap.set(b.topik, prevT);
+  }
+
+  const totalBerita = scopedBerita.length;
+  const positifPct = totalBerita > 0 ? Math.round((positifCount / totalBerita) * 100) : 0;
+  const netralPct = totalBerita > 0 ? Math.round((netralCount / totalBerita) * 100) : 0;
+  const negatifPct = totalBerita > 0 ? Math.round((negatifCount / totalBerita) * 100) : 0;
+  const netSentimentScore =
+    totalBerita > 0 ? Math.round(((positifCount - negatifCount) / totalBerita) * 100) : 0;
+
+  const topMedia = Array.from(mediaMap.entries())
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'id'))
+    .slice(0, 5);
+
+  const topTopics = Array.from(topicMap.entries())
+    .map(([topic, st]) => ({ topic, count: st.count, negatifCount: st.negatifCount }))
+    .sort((a, b) => b.count - a.count || b.negatifCount - a.negatifCount)
+    .slice(0, 5);
+
+  const riskWeight: Record<MediaRiskLevel, number> = { Tinggi: 0, Sedang: 1, Rendah: 2 };
+  const negativeHighlights = scopedBerita
+    .filter((b) => b.sentimenFinal === 'Negatif')
+    .sort(
+      (a, b) =>
+        riskWeight[a.tingkatRisiko] - riskWeight[b.tingkatRisiko] ||
+        b.tanggal.localeCompare(a.tanggal),
+    )
+    .slice(0, 5);
+
+  // 6-month sentiment trend anchored to selected month or current month
+  const anchorMonth = monthKey === 'ALL' ? todayWib.slice(0, 7) : monthKey;
+  const trend6Months: MediaMonthlyTrendPoint[] = [];
+  for (let delta = -5; delta <= 0; delta++) {
+    const mk = shiftMonthKey(anchorMonth, delta);
+    let p = 0;
+    let nt = 0;
+    let ng = 0;
+    for (const b of allBerita) {
+      if (!b.tanggal.startsWith(`${mk}-`)) continue;
+      if (b.sentimenFinal === 'Positif') p += 1;
+      else if (b.sentimenFinal === 'Negatif') ng += 1;
+      else nt += 1;
+    }
+    trend6Months.push({
+      monthKey: mk,
+      label: formatMonthLabelIndo(mk, true).split(' ')[0] || mk,
+      positif: p,
+      netral: nt,
+      negatif: ng,
+      total: p + nt + ng,
+    });
+  }
+
+  const kontenByStatus: Record<KontenStatus, number> = {
+    Rencana: 0,
+    Produksi: 0,
+    Review: 0,
+    Tayang: 0,
+  };
+  const channelMap = new Map<KontenChannel, number>();
+  for (const k of scopedKonten) {
+    kontenByStatus[k.status] = (kontenByStatus[k.status] || 0) + 1;
+    channelMap.set(k.kanal, (channelMap.get(k.kanal) || 0) + 1);
+  }
+  const kontenByChannel = Array.from(channelMap.entries())
+    .map(([kanal, count]) => ({ kanal, count }))
+    .sort((a, b) => b.count - a.count || a.kanal.localeCompare(b.kanal, 'id'));
+  const kontenTotal = scopedKonten.length;
+  const kontenCompletionPct =
+    kontenTotal > 0 ? Math.round((kontenByStatus.Tayang / kontenTotal) * 100) : 0;
+
+  const upcomingKonten = allKonten
+    .filter((k) => k.status !== 'Tayang' && k.tanggalRencana >= todayWib)
+    .sort((a, b) => a.tanggalRencana.localeCompare(b.tanggalRencana))
+    .slice(0, 4);
+
+  return {
+    totalBerita,
+    positifCount,
+    netralCount,
+    negatifCount,
+    positifPct,
+    netralPct,
+    negatifPct,
+    netSentimentScore,
+    highRiskCount,
+    correctedCount,
+    topMedia,
+    topTopics,
+    negativeHighlights,
+    trend6Months,
+    kontenTotal,
+    kontenByStatus,
+    kontenByChannel,
+    kontenCompletionPct,
+    upcomingKonten,
+  };
+}
+
+export function buildMediaWhatsAppSummary(params: {
+  stats: MediaDashboardStats;
+  monthKey: string;
+  appName?: string;
+}): string {
+  const { stats, monthKey, appName = 'PINTU' } = params;
+  const periodLabel = monthKey === 'ALL' ? 'Seluruh Periode' : formatMonthLabelIndo(monthKey);
+  const lines: string[] = [
+    `*RINGKASAN ANALISIS MEDIA & KONTEN*`,
+    `Periode: ${periodLabel}`,
+    '',
+  ];
+
+  if (stats.totalBerita === 0) {
+    lines.push('- Belum ada kliping berita tercatat pada periode ini.');
+  } else {
+    lines.push(
+      `Total Berita: *${stats.totalBerita}* (Positif ${stats.positifCount} / ${stats.positifPct}% · Netral ${stats.netralCount} / ${stats.netralPct}% · Negatif ${stats.negatifCount} / ${stats.negatifPct}%)`,
+    );
+    lines.push(`Indeks Sentimen Bersih: *${stats.netSentimentScore > 0 ? '+' : ''}${stats.netSentimentScore}*`);
+    if (stats.negativeHighlights.length > 0) {
+      lines.push('');
+      lines.push(`*Sorotan Berita Negatif (${stats.negativeHighlights.length}):*`);
+      stats.negativeHighlights.slice(0, 5).forEach((b, idx) => {
+        lines.push(`${idx + 1}. [${b.tingkatRisiko}] ${b.judul} — ${b.sumberMedia} (${b.tanggal})`);
+      });
+    }
+  }
+
+  lines.push('');
+  lines.push(
+    `*Kalender Konten:* ${stats.kontenTotal} rencana (${stats.kontenByStatus.Tayang} tayang · ${stats.kontenByStatus.Review} review · ${stats.kontenByStatus.Produksi} produksi · ${stats.kontenByStatus.Rencana} rencana)`,
+  );
+  lines.push('');
+  lines.push(`_Sumber: Pelaksana TURT · Portal ${appName}_`);
+  return lines.join('\n');
+}

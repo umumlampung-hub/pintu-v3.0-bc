@@ -53,6 +53,7 @@ export type MenuId =
   | 'belanja-realisasi'
   | 'rumah-dinas'
   | 'helpdesk-sarpras'
+  | 'analisis-media'
   | 'laporan'
   | 'pengaturan';
 
@@ -742,6 +743,60 @@ export interface MtlDkroRecord {
   updatedAt: string;
 }
 
+export type MediaSentiment = 'Positif' | 'Netral' | 'Negatif';
+export type MediaRiskLevel = 'Rendah' | 'Sedang' | 'Tinggi';
+export type MediaTopic =
+  | 'APBN & TKD'
+  | 'KUR & UMi'
+  | 'Kinerja Layanan'
+  | 'Opini & RCE'
+  | 'Isu & Keluhan'
+  | 'Lainnya';
+
+export interface MediaBeritaRecord {
+  id: string;
+  judul: string;
+  sumberMedia: string;
+  tanggal: string; // YYYY-MM-DD
+  linkBerita?: string;
+  cuplikan?: string;
+  topik: MediaTopic;
+  sentimenOtomatis: MediaSentiment;
+  sentimenFinal: MediaSentiment;
+  dikoreksiManual: boolean;
+  tingkatRisiko: MediaRiskLevel;
+  catatanAnalisis?: string;
+  createdBy?: string;
+  updatedAt: string;
+}
+
+export type KontenChannel =
+  | 'Instagram'
+  | 'TikTok'
+  | 'YouTube'
+  | 'Website'
+  | 'Press Release'
+  | 'Lainnya';
+
+export type KontenStatus = 'Rencana' | 'Produksi' | 'Review' | 'Tayang';
+
+export interface KontenRencanaRecord {
+  id: string;
+  judul: string;
+  kanal: KontenChannel;
+  tanggalRencana: string; // YYYY-MM-DD
+  status: KontenStatus;
+  picPegawaiId?: string;
+  picNama: string;
+  picNip?: string;
+  picUnit?: string;
+  linkedBeritaId?: string;
+  catatan?: string;
+  tautanPublikasi?: string;
+  createdBy?: string;
+  updatedAt: string;
+}
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export interface AppConfiguration {
@@ -766,6 +821,8 @@ export interface AppConfiguration {
   nkoRecords?: NkoRecord[];
   mtlDamsRecords?: MtlDamsRecord[];
   mtlDkroRecords?: MtlDkroRecord[];
+  mediaBeritaRecords?: MediaBeritaRecord[];
+  kontenRencanaRecords?: KontenRencanaRecord[];
   defaultPaguByYear?: Record<string, string>;
   versiAplikasi: string;
 }

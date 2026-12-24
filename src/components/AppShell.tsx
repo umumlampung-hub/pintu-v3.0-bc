@@ -55,8 +55,10 @@ import { formatClockWib, formatRentangJamWib, formatTanggalIndo, addDaysIso, get
 import { isPushApiSupported } from '../utils/pushNotifications';
 import { canAccessMenu, getEffectiveRoles, hasRole, isNotificationVisibleForActiveRole, isSekelikGuest } from '../utils/rbac';
 import { RealTimeAvailabilityWidget } from './AvailabilityWidget';
+import { BackToTopButton } from './BackToTopButton';
 import { ModalShell } from './CommonUI';
 import { PullToRefresh } from './PullToRefresh';
+import { PwaMotionEnhancer } from './PwaMotionEnhancer';
 import { UserAvatar } from './UserAvatar';
 
 const PENGATURAN_ITEMS: Array<{ id: PengaturanSubmenuId; label: string }> = [
@@ -1503,6 +1505,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           }}
         />
       </ModalShell>
+
+      <PwaMotionEnhancer routeKey={activeMenu} />
+      <BackToTopButton disabled={mobileMenuSheetOpen || mobileDrawerOpen || availabilityModalOpen || notifOpen} />
     </div>
   );
 };

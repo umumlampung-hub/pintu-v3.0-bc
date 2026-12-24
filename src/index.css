@@ -192,6 +192,57 @@
   animation: pintu-drawer-blur-in 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
+/* Spotlight card subtle radial light follow (mouse hover + PWA touch) */
+.pintu-spotlight-rel {
+  position: relative;
+}
+
+.pintu-spotlight::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: 1;
+  opacity: var(--spot-opacity, 0);
+  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: radial-gradient(
+    260px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(217, 170, 67, 0.13),
+    rgba(9, 38, 83, 0.04) 45%,
+    transparent 74%
+  );
+  box-shadow: inset 0 0 0 1px rgba(217, 170, 67, calc(var(--spot-opacity, 0) * 0.28));
+}
+
+html.dark .pintu-spotlight::after {
+  background: radial-gradient(
+    280px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(217, 170, 67, 0.16),
+    rgba(56, 189, 248, 0.06) 45%,
+    transparent 74%
+  );
+  box-shadow: inset 0 0 0 1px rgba(217, 170, 67, calc(var(--spot-opacity, 0) * 0.35));
+}
+
+/* Scroll reveal (below-the-fold cards stagger cleanly into view once) */
+.pintu-reveal-init {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+  filter: blur(4px);
+}
+
+.pintu-reveal-in {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  filter: blur(0);
+  transition:
+    opacity 460ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 520ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 420ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-modal-backdrop,
   .animate-modal-blur-in,
@@ -201,6 +252,18 @@
     filter: none !important;
     transform: none !important;
     opacity: 1 !important;
+  }
+
+  .pintu-spotlight::after {
+    display: none !important;
+  }
+
+  .pintu-reveal-init,
+  .pintu-reveal-in {
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+    transition: none !important;
   }
 }
 
@@ -217,5 +280,14 @@
   }
   .print-page-break {
     page-break-after: always;
+  }
+  .pintu-spotlight::after {
+    display: none !important;
+  }
+  .pintu-reveal-init,
+  .pintu-reveal-in {
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
   }
 }

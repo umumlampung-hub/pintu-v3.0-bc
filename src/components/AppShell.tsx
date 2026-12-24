@@ -228,11 +228,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const renderSidebarContent = (isMobile = false) => (
     <div className="flex h-full flex-col bg-pintu-primary text-pintu-on-primary transition-colors">
-      <div
-        className={`flex items-center gap-3 border-b border-white/15 px-4 pb-4 ${
-          isMobile ? 'pt-[calc(1rem+env(safe-area-inset-top))]' : 'pt-4'
-        }`}
-      >
+      <div className="flex h-[calc(68px+env(safe-area-inset-top))] shrink-0 items-center gap-3 border-b border-white/15 px-4 pt-[env(safe-area-inset-top)]">
         <img
           src="/assets/emblem-pintu.webp"
           alt="Logo PINTU"
@@ -699,8 +695,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Header Bar */}
-        <header className="no-print sticky top-0 z-30 border-b border-[#E5EAF1] bg-white/95 pt-[calc(0.5rem+env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-2 pl-[max(1rem,env(safe-area-inset-left))] backdrop-blur-sm transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]/95 lg:px-6 lg:pt-[calc(0.75rem+env(safe-area-inset-top))] lg:pb-3">
-          <div className="flex items-center justify-between gap-2.5 md:gap-3">
+        <header className="no-print sticky top-0 z-30 border-b border-[#E5EAF1] bg-white/95 pt-[calc(0.5rem+env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-2 pl-[max(1rem,env(safe-area-inset-left))] backdrop-blur-sm transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38]/95 lg:flex lg:h-[calc(68px+env(safe-area-inset-top))] lg:items-center lg:px-6 lg:pt-[env(safe-area-inset-top)] lg:pb-0">
+          <div className="flex w-full items-center justify-between gap-2.5 md:gap-3">
             <div className="flex min-w-0 flex-1 items-center gap-2.5 lg:gap-3">
               <button
                 type="button"

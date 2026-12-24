@@ -1235,10 +1235,17 @@ export class PintuEngine {
             actorRoles.includes('Pimpinan Tingkat 1') ||
             actorRoles.includes('Pimpinan Tingkat 2') ||
             actorRoles.includes('Pelaksana TURT'));
+        const isSekpim2Core = !isPublic && actorRoles.includes('Sekretaris Pimpinan Tingkat 2');
         if (!canAccessMediaCore) {
           cfgClone.mediaBeritaRecords = [];
-          cfgClone.kontenRencanaRecords = [];
           cfgClone.googleAlertsRssFeeds = [];
+          if (isSekpim2Core && actor) {
+            cfgClone.kontenRencanaRecords = (cfgClone.kontenRencanaRecords || []).filter(
+              (k) => k.pengusulUserId === actor.userId,
+            );
+          } else {
+            cfgClone.kontenRencanaRecords = [];
+          }
         }
 
         return {
@@ -1387,10 +1394,17 @@ export class PintuEngine {
             actorRoles.includes('Pimpinan Tingkat 1') ||
             actorRoles.includes('Pimpinan Tingkat 2') ||
             actorRoles.includes('Pelaksana TURT'));
+        const isSekpim2Full = !isPublic && actorRoles.includes('Sekretaris Pimpinan Tingkat 2');
         if (!canAccessMediaFull) {
           snap.config.mediaBeritaRecords = [];
-          snap.config.kontenRencanaRecords = [];
           snap.config.googleAlertsRssFeeds = [];
+          if (isSekpim2Full && actor) {
+            snap.config.kontenRencanaRecords = (snap.config.kontenRencanaRecords || []).filter(
+              (k) => k.pengusulUserId === actor.userId,
+            );
+          } else {
+            snap.config.kontenRencanaRecords = [];
+          }
         }
         if (isPublic) {
           const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -5687,6 +5701,9 @@ export class PintuEngine {
         if (cfgUpdates.mediaBeritaRecords !== undefined) {
           cfgUpdates.mediaBeritaRecords = sanitizeMediaBeritaRecords(cfgUpdates.mediaBeritaRecords);
         }
+        const prevKontenMap = new Map(
+          (this.state.snapshot.config.kontenRencanaRecords || []).map((k) => [k.id, k]),
+        );
         if (cfgUpdates.kontenRencanaRecords !== undefined) {
           cfgUpdates.kontenRencanaRecords = sanitizeKontenRencanaRecords(cfgUpdates.kontenRencanaRecords);
         }
@@ -5697,6 +5714,32 @@ export class PintuEngine {
           ...this.state.snapshot.config,
           ...cfgUpdates,
         };
+        if (cfgUpdates.kontenRencanaRecords !== undefined) {
+          for (const nextK of cfgUpdates.kontenRencanaRecords) {
+            const prevK = prevKontenMap.get(nextK.id);
+            if (!nextK.pengusulUserId || !prevK) continue;
+            if (prevK.status !== nextK.status) {
+              const statusTitle =
+                nextK.status === 'Perlu Revisi'
+                  ? 'Usulan Konten Perlu Revisi'
+                  : nextK.status === 'Tayang'
+                    ? 'Usulan Konten Sudah Tayang'
+                    : `Status Usulan Konten: ${nextK.status}`;
+              const statusMsg =
+                nextK.status === 'Perlu Revisi' && nextK.catatanRevisi
+                  ? `"${nextK.judul.slice(0, 100)}" — Catatan TURT: ${nextK.catatanRevisi.slice(0, 120)}`
+                  : `"${nextK.judul.slice(0, 120)}" kini berstatus ${nextK.status}.`;
+              this.addNotification(
+                [],
+                statusTitle,
+                statusMsg,
+                'usulan-konten',
+                nextK.id,
+                nextK.pengusulUserId,
+              );
+            }
+          }
+        }
         if (cfgUpdates.mediaBeritaRecords !== undefined) {
           const newHighRiskItems = cfgUpdates.mediaBeritaRecords.filter(
             (b) =>
@@ -5868,6 +5911,119 @@ export class PintuEngine {
           };
         }
         throw new Error('Berkas privat hanya tersedia saat terhubung ke Google Drive GAS.');
+      }
+
+      case 'submitKontenUsulan': {
+        const proposer = this.requireRoles(actor, ['Sekretaris Pimpinan Tingkat 2']);
+        const inp = (payload || {}) as Record<string, unknown>;
+        const judul = String(inp.judul || '').trim().slice(0, 240);
+        const tanggalRencana = String(inp.tanggalRencana || '').trim().slice(0, 10);
+        const rawKanal = String(inp.kanal || 'Instagram').trim();
+        const validChannels = ['Instagram', 'TikTok', 'YouTube', 'Website', 'Press Release', 'Lainnya'] as const;
+        const kanal = validChannels.includes(rawKanal as (typeof validChannels)[number])
+          ? (rawKanal as (typeof validChannels)[number])
+          : 'Instagram';
+        if (!judul || !/^\d{4}-\d{2}-\d{2}$/.test(tanggalRencana)) {
+          throw new Error('Judul konten dan usulan tanggal tayang wajib diisi.');
+        }
+        const rawBahan = String(inp.tautanBahan || '').trim();
+        let tautanBahan = '';
+        if (rawBahan) {
+          try {
+            const parsed = new URL(rawBahan);
+            if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+              tautanBahan = parsed.toString();
+            }
+          } catch {
+            tautanBahan = '';
+          }
+          if (!tautanBahan) {
+            throw new Error('Tautan bahan konten harus diawali https:// atau http:// yang valid.');
+          }
+        }
+        const catatan = String(inp.catatan || '').trim().slice(0, 1500);
+        const linkedAgendaId = String(inp.linkedAgendaId || '').trim().slice(0, 80);
+        const unitObj = this.state.snapshot.unitKerja.find((u) => u.unitId === proposer.unitId);
+        const pengusulUnit = unitObj?.namaUnit || proposer.jabatan || 'Sekretaris Pimpinan Tingkat 2';
+        const list = this.state.snapshot.config.kontenRencanaRecords || [];
+        const requestedId = String(inp.id || '').trim().slice(0, 80);
+        const existing = requestedId ? list.find((k) => k.id === requestedId) : undefined;
+        if (existing) {
+          if (existing.pengusulUserId !== proposer.userId) {
+            throw new Error('Anda hanya dapat mengubah usulan konten milik sendiri.');
+          }
+          if (existing.status !== 'Usulan' && existing.status !== 'Perlu Revisi') {
+            throw new Error('Usulan yang sudah dijadwalkan atau diproses TURT tidak dapat diubah.');
+          }
+        }
+        const recordId = existing ? existing.id : `KTN-USL-${Date.now()}`;
+        const nowIso = new Date().toISOString();
+        const saved = sanitizeKontenRencanaRecords([
+          {
+            ...(existing || {}),
+            id: recordId,
+            judul,
+            kanal,
+            tanggalRencana,
+            status: 'Usulan',
+            picNama: existing?.picNama || proposer.nama,
+            picUnit: existing?.picUnit || pengusulUnit,
+            ...(tautanBahan ? { tautanBahan } : { tautanBahan: '' }),
+            ...(catatan ? { catatan } : { catatan: '' }),
+            ...(linkedAgendaId ? { linkedAgendaId } : { linkedAgendaId: '' }),
+            catatanRevisi: '',
+            pengusulUserId: proposer.userId,
+            pengusulNama: proposer.nama,
+            pengusulUnit,
+            createdBy: existing?.createdBy || proposer.nama,
+            updatedAt: nowIso,
+          },
+        ])[0];
+        const nextList = existing
+          ? list.map((k) => (k.id === existing.id ? saved : k))
+          : [...list, saved];
+        this.state.snapshot.config.kontenRencanaRecords = sanitizeKontenRencanaRecords(nextList);
+        this.addAudit(
+          proposer,
+          'Config',
+          existing ? 'UPDATE' : 'CREATE',
+          recordId,
+          existing
+            ? `Pengiriman ulang usulan konten medsos: ${judul}`
+            : `Usulan konten medsos baru: ${judul}`,
+        );
+        this.addNotification(
+          ['Pelaksana TURT'],
+          existing ? 'Usulan Konten Diperbarui' : 'Usulan Konten Medsos Baru',
+          `${proposer.nama} (${pengusulUnit}) mengusulkan "${judul.slice(0, 120)}" untuk ${kanal}.`,
+          'analisis-media',
+          recordId,
+        );
+        this.persist();
+        return saved;
+      }
+
+      case 'deleteKontenUsulan': {
+        const proposer = this.requireRoles(actor, ['Sekretaris Pimpinan Tingkat 2']);
+        const targetId = String((payload as Record<string, unknown>)?.id || '').trim();
+        if (!targetId) {
+          throw new Error('ID usulan konten tidak valid.');
+        }
+        const list = this.state.snapshot.config.kontenRencanaRecords || [];
+        const target = list.find((k) => k.id === targetId);
+        if (!target) {
+          throw new Error('Usulan konten tidak ditemukan.');
+        }
+        if (target.pengusulUserId !== proposer.userId) {
+          throw new Error('Anda hanya dapat menghapus usulan konten milik sendiri.');
+        }
+        if (target.status !== 'Usulan' && target.status !== 'Perlu Revisi') {
+          throw new Error('Usulan yang sudah dijadwalkan atau diproses TURT tidak dapat dihapus.');
+        }
+        this.state.snapshot.config.kontenRencanaRecords = list.filter((k) => k.id !== targetId);
+        this.addAudit(proposer, 'Config', 'DELETE', targetId, `Hapus usulan konten medsos: ${target.judul}`);
+        this.persist();
+        return { deletedId: targetId };
       }
 
       default:

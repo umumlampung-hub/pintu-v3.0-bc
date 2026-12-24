@@ -27,7 +27,14 @@ export const KONTEN_CHANNELS: KontenChannel[] = [
   'Press Release',
   'Lainnya',
 ];
-export const KONTEN_STATUSES: KontenStatus[] = ['Rencana', 'Produksi', 'Review', 'Tayang'];
+export const KONTEN_STATUSES: KontenStatus[] = [
+  'Usulan',
+  'Perlu Revisi',
+  'Rencana',
+  'Produksi',
+  'Review',
+  'Tayang',
+];
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -350,7 +357,13 @@ export function sanitizeKontenRencanaRecords(raw: unknown): KontenRencanaRecord[
     const picNip = String(obj.picNip || '').trim().slice(0, 40);
     const picUnit = String(obj.picUnit || '').trim().slice(0, 160);
     const linkedBeritaId = String(obj.linkedBeritaId || '').trim().slice(0, 80);
-    const catatan = String(obj.catatan || '').trim().slice(0, 1000);
+    const linkedAgendaId = String(obj.linkedAgendaId || '').trim().slice(0, 80);
+    const tautanBahan = sanitizeMediaHttpUrl(obj.tautanBahan);
+    const catatan = String(obj.catatan || '').trim().slice(0, 1500);
+    const catatanRevisi = String(obj.catatanRevisi || '').trim().slice(0, 1000);
+    const pengusulUserId = String(obj.pengusulUserId || '').trim().slice(0, 80);
+    const pengusulNama = String(obj.pengusulNama || '').trim().slice(0, 140);
+    const pengusulUnit = String(obj.pengusulUnit || '').trim().slice(0, 160);
     const tautanPublikasi = sanitizeMediaHttpUrl(obj.tautanPublikasi);
     const createdBy = String(obj.createdBy || '').trim().slice(0, 120);
 
@@ -365,7 +378,13 @@ export function sanitizeKontenRencanaRecords(raw: unknown): KontenRencanaRecord[
       ...(picNip ? { picNip } : {}),
       ...(picUnit ? { picUnit } : {}),
       ...(linkedBeritaId ? { linkedBeritaId } : {}),
+      ...(linkedAgendaId ? { linkedAgendaId } : {}),
+      ...(tautanBahan ? { tautanBahan } : {}),
       ...(catatan ? { catatan } : {}),
+      ...(catatanRevisi ? { catatanRevisi } : {}),
+      ...(pengusulUserId ? { pengusulUserId } : {}),
+      ...(pengusulNama ? { pengusulNama } : {}),
+      ...(pengusulUnit ? { pengusulUnit } : {}),
       ...(tautanPublikasi ? { tautanPublikasi } : {}),
       ...(createdBy ? { createdBy } : {}),
       updatedAt: String(obj.updatedAt || new Date().toISOString()),
@@ -528,6 +547,8 @@ export function computeMediaDashboardStats(
   }
 
   const kontenByStatus: Record<KontenStatus, number> = {
+    Usulan: 0,
+    'Perlu Revisi': 0,
     Rencana: 0,
     Produksi: 0,
     Review: 0,
@@ -541,12 +562,20 @@ export function computeMediaDashboardStats(
   const kontenByChannel = Array.from(channelMap.entries())
     .map(([kanal, count]) => ({ kanal, count }))
     .sort((a, b) => b.count - a.count || a.kanal.localeCompare(b.kanal, 'id'));
-  const kontenTotal = scopedKonten.length;
+  const scheduledTotal =
+    kontenByStatus.Rencana + kontenByStatus.Produksi + kontenByStatus.Review + kontenByStatus.Tayang;
+  const kontenTotal = scheduledTotal;
   const kontenCompletionPct =
-    kontenTotal > 0 ? Math.round((kontenByStatus.Tayang / kontenTotal) * 100) : 0;
+    scheduledTotal > 0 ? Math.round((kontenByStatus.Tayang / scheduledTotal) * 100) : 0;
 
   const upcomingKonten = allKonten
-    .filter((k) => k.status !== 'Tayang' && k.tanggalRencana >= todayWib)
+    .filter(
+      (k) =>
+        k.status !== 'Tayang' &&
+        k.status !== 'Usulan' &&
+        k.status !== 'Perlu Revisi' &&
+        k.tanggalRencana >= todayWib,
+    )
     .sort((a, b) => a.tanggalRencana.localeCompare(b.tanggalRencana))
     .slice(0, 4);
 

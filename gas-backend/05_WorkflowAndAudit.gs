@@ -295,17 +295,25 @@ function scopeMtlConfigForActor_(cfgObj, roles, isPublicOnly, actor, unitList) {
   }
 }
 
-function scopeMediaConfigForActor_(cfgObj, roles, isPublicOnly) {
+function scopeMediaConfigForActor_(cfgObj, roles, isPublicOnly, actor) {
   var canViewMedia =
     !isPublicOnly &&
     (roles.indexOf('Admin') !== -1 ||
       roles.indexOf('Pimpinan Tingkat 1') !== -1 ||
       roles.indexOf('Pimpinan Tingkat 2') !== -1 ||
       roles.indexOf('Pelaksana TURT') !== -1);
+  var isSekpim2 = !isPublicOnly && roles.indexOf('Sekretaris Pimpinan Tingkat 2') !== -1;
   if (!canViewMedia) {
     cfgObj.mediaBeritaRecords = [];
-    cfgObj.kontenRencanaRecords = [];
     cfgObj.googleAlertsRssFeeds = [];
+    if (isSekpim2 && actor && actor.userId) {
+      var rawList = Array.isArray(cfgObj.kontenRencanaRecords) ? cfgObj.kontenRencanaRecords : [];
+      cfgObj.kontenRencanaRecords = rawList.filter(function (k) {
+        return k && String(k.pengusulUserId || '') === String(actor.userId);
+      });
+    } else {
+      cfgObj.kontenRencanaRecords = [];
+    }
   }
 }
 
@@ -329,7 +337,7 @@ function getBootstrapCoreSnapshot_(actor) {
     cfgObj.kinerjaLinks = [];
   }
   scopeMtlConfigForActor_(cfgObj, roles, isPublicOnly, actor, unitList);
-  scopeMediaConfigForActor_(cfgObj, roles, isPublicOnly);
+  scopeMediaConfigForActor_(cfgObj, roles, isPublicOnly, actor);
   if (isPublicOnly || !canAccessNko) {
     cfgObj.nkoRecords = [];
   }
@@ -379,7 +387,7 @@ function getBootstrapSnapshot_(actor) {
     cfgObj.kinerjaLinks = [];
   }
   scopeMtlConfigForActor_(cfgObj, roles, isPublicOnly, actor, unitListFull);
-  scopeMediaConfigForActor_(cfgObj, roles, isPublicOnly);
+  scopeMediaConfigForActor_(cfgObj, roles, isPublicOnly, actor);
   if (isPublicOnly || !canAccessNko) {
     cfgObj.nkoRecords = [];
   }

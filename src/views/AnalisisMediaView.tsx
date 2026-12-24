@@ -1,10 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   CalendarDays,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
   LayoutDashboard,
+  Link2,
   List,
   Loader2,
   Newspaper,
@@ -64,6 +67,8 @@ const SENTIMENT_DOT_CLASS: Record<MediaSentiment, string> = {
 };
 
 const KONTEN_STATUS_TEXT_CLASS: Record<KontenStatus, string> = {
+  Usulan: 'text-indigo-700 dark:text-indigo-300',
+  'Perlu Revisi': 'text-rose-700 dark:text-rose-300',
   Rencana: 'text-slate-600 dark:text-slate-300',
   Produksi: 'text-sky-700 dark:text-sky-300',
   Review: 'text-amber-700 dark:text-amber-300',
@@ -71,6 +76,8 @@ const KONTEN_STATUS_TEXT_CLASS: Record<KontenStatus, string> = {
 };
 
 const KONTEN_STATUS_DOT_CLASS: Record<KontenStatus, string> = {
+  Usulan: 'bg-indigo-500 dark:bg-indigo-400',
+  'Perlu Revisi': 'bg-rose-500 dark:bg-rose-400',
   Rencana: 'bg-slate-400',
   Produksi: 'bg-sky-500',
   Review: 'bg-amber-500',
@@ -179,7 +186,11 @@ export const AnalisisMediaView: React.FC = () => {
   const [kPicUnit, setKPicUnit] = useState('');
   const [kLinkedBeritaId, setKLinkedBeritaId] = useState('');
   const [kCatatan, setKCatatan] = useState('');
+  const [kTautanBahan, setKTautanBahan] = useState('');
+  const [kCatatanRevisi, setKCatatanRevisi] = useState('');
   const [kLinkPublikasi, setKLinkPublikasi] = useState('');
+  const [revisionKonten, setRevisionKonten] = useState<KontenRencanaRecord | null>(null);
+  const [revisionNote, setRevisionNote] = useState('');
   const [savingKonten, setSavingKonten] = useState(false);
 
   const liveAnalysis = useMemo(
@@ -424,6 +435,12 @@ export const AnalisisMediaView: React.FC = () => {
     return map;
   }, [beritaRecords]);
 
+  const pendingUsulanRecords = useMemo(() => {
+    return kontenRecords
+      .filter((k) => k.status === 'Usulan')
+      .sort((a, b) => a.tanggalRencana.localeCompare(b.tanggalRencana));
+  }, [kontenRecords]);
+
   const openCreateKonten = (prefillDate?: string, linkedBerita?: MediaBeritaRecord) => {
     setEditingKonten(null);
     setKJudul(linkedBerita ? `Klarifikasi / Edukasi: ${linkedBerita.topik}` : '');
@@ -438,6 +455,8 @@ export const AnalisisMediaView: React.FC = () => {
     setKCatatan(
       linkedBerita ? `Respons terhadap pemberitaan "${linkedBerita.judul}" (${linkedBerita.sumberMedia}).` : '',
     );
+    setKTautanBahan('');
+    setKCatatanRevisi('');
     setKLinkPublikasi('');
     setActiveTab('kalender');
     setKontenModalOpen(true);
@@ -455,8 +474,58 @@ export const AnalisisMediaView: React.FC = () => {
     setKPicUnit(item.picUnit || '');
     setKLinkedBeritaId(item.linkedBeritaId || '');
     setKCatatan(item.catatan || '');
+    setKTautanBahan(item.tautanBahan || '');
+    setKCatatanRevisi(item.catatanRevisi || '');
     setKLinkPublikasi(item.tautanPublikasi || '');
     setKontenModalOpen(true);
+  };
+
+  const handleScheduleUsulan = async (item: KontenRencanaRecord) => {
+    setSavingKonten(true);
+    try {
+      const updated: KontenRencanaRecord = {
+        ...item,
+        status: 'Rencana',
+        catatanRevisi: undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextList = kontenRecords.map((r) => (r.id === item.id ? updated : r));
+      await performAction('updateConfig', { kontenRencanaRecords: nextList });
+      setCalendarMonth(item.tanggalRencana.slice(0, 7));
+      notify('success', `Usulan "${item.judul}" dijadwalkan ke Kalender Konten.`);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menjadwalkan usulan konten.');
+    } finally {
+      setSavingKonten(false);
+    }
+  };
+
+  const handleRequestRevision = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!revisionKonten) return;
+    const note = revisionNote.trim();
+    if (!note) {
+      notify('error', 'Tuliskan catatan revisi agar pengusul mengetahui perbaikan yang diperlukan.');
+      return;
+    }
+    setSavingKonten(true);
+    try {
+      const updated: KontenRencanaRecord = {
+        ...revisionKonten,
+        status: 'Perlu Revisi',
+        catatanRevisi: note,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextList = kontenRecords.map((r) => (r.id === revisionKonten.id ? updated : r));
+      await performAction('updateConfig', { kontenRencanaRecords: nextList });
+      notify('success', 'Permintaan revisi terkirim kepada pengusul konten.');
+      setRevisionKonten(null);
+      setRevisionNote('');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal mengirim permintaan revisi.');
+    } finally {
+      setSavingKonten(false);
+    }
   };
 
   const handleSelectPicPegawai = (val: string, matched: PegawaiRecord | null) => {
@@ -485,6 +554,12 @@ export const AnalisisMediaView: React.FC = () => {
       notify('error', 'Tautan publikasi harus diawali https:// atau http://.');
       return;
     }
+    const rawBahan = kTautanBahan.trim();
+    const cleanBahan = rawBahan ? sanitizeMediaHttpUrl(rawBahan) : '';
+    if (rawBahan && !cleanBahan) {
+      notify('error', 'Tautan bahan konten harus diawali https:// atau http://.');
+      return;
+    }
 
     setSavingKonten(true);
     try {
@@ -499,8 +574,18 @@ export const AnalisisMediaView: React.FC = () => {
         ...(kPicNip ? { picNip: kPicNip } : {}),
         ...(kPicUnit ? { picUnit: kPicUnit } : {}),
         ...(kLinkedBeritaId ? { linkedBeritaId: kLinkedBeritaId } : {}),
+        ...(editingKonten?.linkedAgendaId ? { linkedAgendaId: editingKonten.linkedAgendaId } : {}),
         ...(kCatatan.trim() ? { catatan: kCatatan.trim() } : {}),
+        ...(cleanBahan ? { tautanBahan: cleanBahan } : {}),
+        ...(kStatus === 'Perlu Revisi' && kCatatanRevisi.trim()
+          ? { catatanRevisi: kCatatanRevisi.trim() }
+          : kStatus !== 'Rencana' && kStatus !== 'Usulan' && kCatatanRevisi.trim()
+            ? { catatanRevisi: kCatatanRevisi.trim() }
+            : {}),
         ...(cleanPub ? { tautanPublikasi: cleanPub } : {}),
+        ...(editingKonten?.pengusulUserId ? { pengusulUserId: editingKonten.pengusulUserId } : {}),
+        ...(editingKonten?.pengusulNama ? { pengusulNama: editingKonten.pengusulNama } : {}),
+        ...(editingKonten?.pengusulUnit ? { pengusulUnit: editingKonten.pengusulUnit } : {}),
         createdBy: editingKonten?.createdBy || currentUser?.nama || 'Pelaksana TURT',
         updatedAt: new Date().toISOString(),
       };
@@ -591,7 +676,7 @@ export const AnalisisMediaView: React.FC = () => {
           [
             { key: 'ringkasan' as const, label: 'Ringkasan', icon: LayoutDashboard },
             { key: 'kliping' as const, label: 'Kliping', icon: Newspaper },
-            { key: 'kalender' as const, label: 'Konten', icon: CalendarDays },
+            { key: 'kalender' as const, label: pendingUsulanRecords.length > 0 ? `Konten (${pendingUsulanRecords.length})` : 'Konten', icon: CalendarDays },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -829,6 +914,85 @@ export const AnalisisMediaView: React.FC = () => {
 
       {/* TAB 3: KALENDER KONTEN BULANAN */}
       {activeTab === 'kalender' && (
+        <div className="space-y-4">
+          {pendingUsulanRecords.length > 0 && (
+            <section className="overflow-hidden rounded-2xl border border-indigo-200 bg-indigo-50/70 dark:border-indigo-900/70 dark:bg-indigo-950/30">
+              <div className="flex flex-col gap-2 border-b border-indigo-200/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-indigo-900/60">
+                <div className="flex items-center gap-2 text-xs font-semibold text-indigo-900 dark:text-indigo-200">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                  <span>
+                    {pendingUsulanRecords.length} usulan konten dari Sekretaris Pimpinan menunggu tinjauan
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCalendarMonth(pendingUsulanRecords[0].tanggalRencana.slice(0, 7));
+                    setKontenStatusFilter('Usulan');
+                    setCalendarDisplayMode('list');
+                  }}
+                  className="self-start text-xs font-semibold text-indigo-700 hover:underline sm:self-auto dark:text-indigo-300"
+                >
+                  Filter Usulan
+                </button>
+              </div>
+              <div className="divide-y divide-indigo-200/60 dark:divide-indigo-900/50">
+                {pendingUsulanRecords.slice(0, 5).map((u) => {
+                  const safeBahan = sanitizeMediaHttpUrl(u.tautanBahan);
+                  return (
+                    <div
+                      key={u.id}
+                      className="flex flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          {u.judul}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                          {u.pengusulNama || u.createdBy}
+                          {u.pengusulUnit ? ` (${u.pengusulUnit})` : ''} · {u.kanal} ·{' '}
+                          <span className="font-mono-tabular">{formatTanggalIndo(u.tanggalRencana)}</span>
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        {safeBahan && (
+                          <a
+                            href={safeBahan}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-indigo-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 sm:min-h-[32px] dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200"
+                          >
+                            <Link2 className="h-3.5 w-3.5" />
+                            Bahan
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          disabled={savingKonten}
+                          onClick={() => handleScheduleUsulan(u)}
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-pintu-primary px-2.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-60 sm:min-h-[32px]"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Jadwalkan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRevisionKonten(u);
+                            setRevisionNote(u.catatanRevisi || '');
+                          }}
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-rose-200 bg-white px-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 sm:min-h-[32px] dark:border-rose-900/60 dark:bg-[#0F1F38] dark:text-rose-300"
+                        >
+                          Minta Revisi
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
         <section className="overflow-hidden rounded-2xl border border-[#E5EAF1] bg-white dark:border-[#243B61] dark:bg-[#0F1F38]">
           {/* Toolbar bulan & filter */}
           <div className="flex flex-col gap-3 border-b border-[#E5EAF1] p-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61]">
@@ -1005,6 +1169,7 @@ export const AnalisisMediaView: React.FC = () => {
               <div className="divide-y divide-[#E5EAF1] dark:divide-[#243B61]">
                 {monthKonten.map((k) => {
                   const linked = k.linkedBeritaId ? beritaById.get(k.linkedBeritaId) : undefined;
+                  const safeBahan = sanitizeMediaHttpUrl(k.tautanBahan);
                   const safePub = sanitizeMediaHttpUrl(k.tautanPublikasi);
                   return (
                     <div
@@ -1026,6 +1191,12 @@ export const AnalisisMediaView: React.FC = () => {
                           {k.judul}
                         </p>
                         <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                          {k.pengusulNama ? (
+                            <>
+                              Usulan oleh <span className="font-medium">{k.pengusulNama}</span>
+                              {k.pengusulUnit ? ` (${k.pengusulUnit})` : ''} ·{' '}
+                            </>
+                          ) : null}
                           PIC: <span className="font-medium">{k.picNama}</span>
                           {k.picUnit ? ` (${k.picUnit})` : ''}
                         </p>
@@ -1034,9 +1205,48 @@ export const AnalisisMediaView: React.FC = () => {
                             Terkait berita: {linked.judul}
                           </p>
                         )}
+                        {k.catatanRevisi && (
+                          <p className="mt-1 text-[11px] text-rose-700 dark:text-rose-300">
+                            Catatan revisi: {k.catatanRevisi}
+                          </p>
+                        )}
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        {safeBahan && (
+                          <a
+                            href={safeBahan}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-[#E5EAF1] bg-white px-2.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 sm:min-h-[34px] dark:border-[#243B61] dark:bg-[#152A4A] dark:text-slate-200"
+                          >
+                            <Link2 className="h-3.5 w-3.5" />
+                            Bahan
+                          </a>
+                        )}
+                        {k.status === 'Usulan' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={savingKonten}
+                              onClick={() => handleScheduleUsulan(k)}
+                              className="inline-flex min-h-[40px] items-center gap-1 rounded-xl bg-pintu-primary px-2.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-60 sm:min-h-[34px]"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Jadwalkan
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRevisionKonten(k);
+                                setRevisionNote(k.catatanRevisi || '');
+                              }}
+                              className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-rose-200 bg-white px-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 sm:min-h-[34px] dark:border-rose-900/60 dark:bg-[#152A4A] dark:text-rose-300"
+                            >
+                              Minta Revisi
+                            </button>
+                          </>
+                        )}
                         {safePub && (
                           <a
                             href={safePub}
@@ -1072,6 +1282,7 @@ export const AnalisisMediaView: React.FC = () => {
             )}
           </div>
         </section>
+        </div>
       )}
 
       {/* MODAL REKAM / UBAH BERITA HYBRID */}
@@ -1424,6 +1635,35 @@ export const AnalisisMediaView: React.FC = () => {
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-200">
+              Tautan Bahan (Google Drive / SharePoint / Canva)
+            </label>
+            <input
+              type="url"
+              value={kTautanBahan}
+              onChange={(e) => setKTautanBahan(e.target.value)}
+              placeholder="https://drive.google.com/..."
+              className="min-h-[42px] w-full rounded-xl border border-[#E5EAF1] bg-white px-3 text-sm text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white"
+            />
+          </div>
+
+          {(kStatus === 'Perlu Revisi' || Boolean(kCatatanRevisi)) && (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-rose-700 dark:text-rose-300">
+                Catatan Revisi untuk Pengusul
+              </label>
+              <textarea
+                rows={2}
+                maxLength={1000}
+                value={kCatatanRevisi}
+                onChange={(e) => setKCatatanRevisi(e.target.value)}
+                placeholder="Jelaskan revisi foto, caption, atau informasi yang dibutuhkan..."
+                className="w-full rounded-xl border border-rose-200 bg-rose-50/50 px-3 py-2 text-sm text-slate-900 dark:border-rose-900/60 dark:bg-rose-950/20 dark:text-white"
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-200">
               Tautan Publikasi (jika sudah tayang)
             </label>
             <input
@@ -1516,6 +1756,55 @@ export const AnalisisMediaView: React.FC = () => {
             </button>
           </div>
         </div>
+      </ModalShell>
+
+      {/* MODAL MINTA REVISI USULAN KONTEN */}
+      <ModalShell
+        open={Boolean(revisionKonten)}
+        onClose={() => {
+          setRevisionKonten(null);
+          setRevisionNote('');
+        }}
+        title="Minta Revisi Usulan Konten"
+        subtitle={revisionKonten?.judul}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleRequestRevision} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-200">
+              Catatan Revisi untuk {revisionKonten?.pengusulNama || 'Pengusul'}{' '}
+              <span className="text-rose-500">*</span>
+            </label>
+            <textarea
+              rows={3}
+              required
+              maxLength={1000}
+              value={revisionNote}
+              onChange={(e) => setRevisionNote(e.target.value)}
+              placeholder="Contoh: Mohon lengkapi foto resolusi tinggi dan cantumkan nama narasumber pada caption."
+              className="w-full rounded-xl border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setRevisionKonten(null);
+                setRevisionNote('');
+              }}
+              className="min-h-[40px] rounded-xl border border-[#E5EAF1] px-4 text-xs font-semibold text-slate-700 dark:border-[#243B61] dark:text-slate-200"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={savingKonten}
+              className="min-h-[40px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+            >
+              {savingKonten ? 'Mengirim...' : 'Kirim Permintaan Revisi'}
+            </button>
+          </div>
+        </form>
       </ModalShell>
 
       <GoogleAlertsImportModal

@@ -92,6 +92,10 @@ const AnalisisMediaView = lazyWithRetry(
   () => import('./views/AnalisisMediaView').then((m) => ({ default: m.AnalisisMediaView })),
   'analisis-media',
 );
+const UsulanKontenView = lazyWithRetry(
+  () => import('./views/UsulanKontenView').then((m) => ({ default: m.UsulanKontenView })),
+  'usulan-konten',
+);
 const CetakLaporanView = lazyWithRetry(
   () => import('./views/CetakLaporanView').then((m) => ({ default: m.CetakLaporanView })),
   'laporan',
@@ -164,6 +168,8 @@ const PintuWorkspace: React.FC = () => {
         return <HelpdeskSarprasView />;
       case 'analisis-media':
         return <AnalisisMediaView />;
+      case 'usulan-konten':
+        return <UsulanKontenView />;
       case 'laporan':
         return <CetakLaporanView />;
       case 'pengaturan':

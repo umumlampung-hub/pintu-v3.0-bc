@@ -118,6 +118,7 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'belanja-ringkasan',
     'belanja-rencana',
     'rumah-dinas',
+    'usulan-konten',
     'kehadiran-lembur',
     'laporan',
   ],
@@ -329,4 +330,8 @@ export function canViewMediaDashboard(user: UserAccount | null): boolean {
 
 export function canManageMedia(user: UserAccount | null): boolean {
   return hasRole(user, 'Pelaksana TURT');
+}
+
+export function canProposeKonten(user: UserAccount | null): boolean {
+  return hasRole(user, 'Sekretaris Pimpinan Tingkat 2');
 }

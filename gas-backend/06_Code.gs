@@ -3166,7 +3166,18 @@ function doPost(e) {
         if (payload.kontenRencanaRecords !== undefined) {
           var rawKontenGas = Array.isArray(payload.kontenRencanaRecords) ? payload.kontenRencanaRecords : [];
           var validChannelsGas = ['Instagram', 'TikTok', 'YouTube', 'Website', 'Press Release', 'Lainnya'];
-          var validStatusesGas = ['Rencana', 'Produksi', 'Review', 'Tayang'];
+          var validStatusesGas = ['Usulan', 'Perlu Revisi', 'Rencana', 'Produksi', 'Review', 'Tayang'];
+          var prevKontenStatusGas = {};
+          if (existingCfgValMap.kontenRencanaRecordsJson) {
+            try {
+              var oldKontenParsed = JSON.parse(existingCfgValMap.kontenRencanaRecordsJson);
+              if (Array.isArray(oldKontenParsed)) {
+                oldKontenParsed.forEach(function (ok) {
+                  if (ok && ok.id) prevKontenStatusGas[String(ok.id)] = String(ok.status || '');
+                });
+              }
+            } catch (eOldKonten) {}
+          }
           var kontenMapGas = {};
           var kontenOrderGas = [];
           var kontenNowIso = new Date().toISOString();
@@ -3180,6 +3191,8 @@ function doPost(e) {
             var kId = String(kItem.id || ('KTN-' + (ki + 1))).trim().slice(0, 80);
             var kLink = String(kItem.tautanPublikasi || '').trim();
             if (kLink && !/^https?:\/\//i.test(kLink)) kLink = '';
+            var kBahan = String(kItem.tautanBahan || '').trim();
+            if (kBahan && !/^https?:\/\//i.test(kBahan)) kBahan = '';
             var kClean = {
               id: kId,
               judul: kJudul,
@@ -3193,7 +3206,13 @@ function doPost(e) {
             if (kItem.picNip) kClean.picNip = String(kItem.picNip).slice(0, 40);
             if (kItem.picUnit) kClean.picUnit = String(kItem.picUnit).slice(0, 160);
             if (kItem.linkedBeritaId) kClean.linkedBeritaId = String(kItem.linkedBeritaId).slice(0, 80);
-            if (kItem.catatan) kClean.catatan = String(kItem.catatan).trim().slice(0, 1000);
+            if (kItem.linkedAgendaId) kClean.linkedAgendaId = String(kItem.linkedAgendaId).slice(0, 80);
+            if (kBahan) kClean.tautanBahan = kBahan;
+            if (kItem.catatan) kClean.catatan = String(kItem.catatan).trim().slice(0, 1500);
+            if (kItem.catatanRevisi) kClean.catatanRevisi = String(kItem.catatanRevisi).trim().slice(0, 1000);
+            if (kItem.pengusulUserId) kClean.pengusulUserId = String(kItem.pengusulUserId).slice(0, 80);
+            if (kItem.pengusulNama) kClean.pengusulNama = String(kItem.pengusulNama).slice(0, 140);
+            if (kItem.pengusulUnit) kClean.pengusulUnit = String(kItem.pengusulUnit).slice(0, 160);
             if (kLink) kClean.tautanPublikasi = kLink;
             if (kItem.createdBy) kClean.createdBy = String(kItem.createdBy).slice(0, 120);
             if (!(kId in kontenMapGas)) kontenOrderGas.push(kId);
@@ -3208,6 +3227,19 @@ function doPost(e) {
           } else {
             newCfgBatch.push({ key: 'kontenRencanaRecordsJson', value: kontenJson });
           }
+          cleanKontenGasResult.forEach(function (nk) {
+            if (!nk.pengusulUserId) return;
+            var prevSt = prevKontenStatusGas[String(nk.id)];
+            if (prevSt && prevSt !== nk.status) {
+              var stTitle = nk.status === 'Perlu Revisi'
+                ? 'Usulan Konten Perlu Revisi'
+                : (nk.status === 'Tayang' ? 'Usulan Konten Sudah Tayang' : ('Status Usulan Konten: ' + nk.status));
+              var stMsg = (nk.status === 'Perlu Revisi' && nk.catatanRevisi)
+                ? ('"' + String(nk.judul).slice(0, 100) + '" — Catatan TURT: ' + String(nk.catatanRevisi).slice(0, 120))
+                : ('"' + String(nk.judul).slice(0, 120) + '" kini berstatus ' + nk.status + '.');
+              createNotification_([], nk.pengusulUserId, stTitle, stMsg, 'usulan-konten', nk.id);
+            }
+          });
         }
         var cleanRssFeedsGasResult = null;
         if (payload.googleAlertsRssFeeds !== undefined) {
@@ -3391,6 +3423,102 @@ function doPost(e) {
           requireRoles(['Admin', 'Pimpinan Tingkat 1', 'Pelaksana SDM dan Kinerja', 'Pelaksana TURT']);
         }
         return jsonResponse_(true, readPrivateDriveFile_(reqFileId));
+
+      case 'submitKontenUsulan':
+        requireRoles(['Sekretaris Pimpinan Tingkat 2']);
+        var pJudul = String(payload.judul || '').trim().slice(0, 240);
+        var pTanggal = String(payload.tanggalRencana || '').trim().slice(0, 10);
+        var pChannels = ['Instagram', 'TikTok', 'YouTube', 'Website', 'Press Release', 'Lainnya'];
+        var pKanal = pChannels.indexOf(String(payload.kanal || '')) !== -1 ? String(payload.kanal) : 'Instagram';
+        if (!pJudul || !/^\d{4}-\d{2}-\d{2}$/.test(pTanggal)) {
+          return jsonResponse_(false, 'Judul konten dan usulan tanggal tayang wajib diisi.');
+        }
+        var pBahan = String(payload.tautanBahan || '').trim();
+        if (pBahan && !/^https?:\/\//i.test(pBahan)) {
+          return jsonResponse_(false, 'Tautan bahan konten harus diawali https:// atau http://.');
+        }
+        var pCfgRows = readTable_('DB_CORE', 'Config');
+        var pCfgMap = {};
+        pCfgRows.forEach(function (r) { pCfgMap[r.key] = String(r.value !== undefined ? r.value : ''); });
+        var pList = pCfgMap.kontenRencanaRecordsJson ? JSON.parse(pCfgMap.kontenRencanaRecordsJson) : [];
+        if (!Array.isArray(pList)) pList = [];
+        var pReqId = String(payload.id || '').trim().slice(0, 80);
+        var pExisting = null;
+        for (var pIdx = 0; pIdx < pList.length; pIdx++) {
+          if (pList[pIdx] && String(pList[pIdx].id) === pReqId && pReqId) {
+            pExisting = pList[pIdx];
+            break;
+          }
+        }
+        if (pExisting) {
+          if (String(pExisting.pengusulUserId || '') !== String(actor.userId)) {
+            return jsonResponse_(false, 'Anda hanya dapat mengubah usulan konten milik sendiri.');
+          }
+          if (pExisting.status !== 'Usulan' && pExisting.status !== 'Perlu Revisi') {
+            return jsonResponse_(false, 'Usulan yang sudah dijadwalkan atau diproses TURT tidak dapat diubah.');
+          }
+        }
+        var pUnits = readTable_('DB_CORE', 'UnitKerja');
+        var pUnitObj = pUnits.filter(function (u) { return String(u.unitId) === String(actor.unitId); })[0];
+        var pPengusulUnit = pUnitObj ? String(pUnitObj.namaUnit || '') : String(actor.jabatan || 'Sekretaris Pimpinan Tingkat 2');
+        var pId = pExisting ? String(pExisting.id) : ('KTN-USL-' + Date.now());
+        var pSaved = {
+          id: pId,
+          judul: pJudul,
+          kanal: pKanal,
+          tanggalRencana: pTanggal,
+          status: 'Usulan',
+          picNama: (pExisting && pExisting.picNama) ? String(pExisting.picNama) : String(actor.nama),
+          picUnit: (pExisting && pExisting.picUnit) ? String(pExisting.picUnit) : pPengusulUnit,
+          pengusulUserId: String(actor.userId),
+          pengusulNama: String(actor.nama),
+          pengusulUnit: pPengusulUnit,
+          createdBy: (pExisting && pExisting.createdBy) ? String(pExisting.createdBy) : String(actor.nama),
+          updatedAt: new Date().toISOString()
+        };
+        if (pBahan) pSaved.tautanBahan = pBahan;
+        if (payload.catatan) pSaved.catatan = String(payload.catatan).trim().slice(0, 1500);
+        if (payload.linkedAgendaId) pSaved.linkedAgendaId = String(payload.linkedAgendaId).trim().slice(0, 80);
+        var pNext = pExisting
+          ? pList.map(function (it) { return String(it.id) === pId ? pSaved : it; })
+          : pList.concat([pSaved]);
+        var pNextJson = JSON.stringify(pNext);
+        if ('kontenRencanaRecordsJson' in pCfgMap) {
+          updateRecordById_('DB_CORE', 'Config', 'key', 'kontenRencanaRecordsJson', { value: pNextJson });
+        } else {
+          appendRecord_('DB_CORE', 'Config', { key: 'kontenRencanaRecordsJson', value: pNextJson });
+        }
+        recordAudit_(actor.userId, actor.nama, 'Config', pExisting ? 'UPDATE' : 'CREATE', pId, 'Usulan konten medsos: ' + pJudul);
+        createNotification_(
+          ['Pelaksana TURT'],
+          '',
+          pExisting ? 'Usulan Konten Diperbarui' : 'Usulan Konten Medsos Baru',
+          actor.nama + ' (' + pPengusulUnit + ') mengusulkan "' + pJudul.slice(0, 120) + '" untuk ' + pKanal + '.',
+          'analisis-media',
+          pId
+        );
+        return jsonResponse_(true, pSaved);
+
+      case 'deleteKontenUsulan':
+        requireRoles(['Sekretaris Pimpinan Tingkat 2']);
+        var dKontenId = String(payload.id || '').trim();
+        var dCfgRows = readTable_('DB_CORE', 'Config');
+        var dCfgMap = {};
+        dCfgRows.forEach(function (r) { dCfgMap[r.key] = String(r.value !== undefined ? r.value : ''); });
+        var dList = dCfgMap.kontenRencanaRecordsJson ? JSON.parse(dCfgMap.kontenRencanaRecordsJson) : [];
+        if (!Array.isArray(dList)) dList = [];
+        var dTarget = dList.filter(function (it) { return it && String(it.id) === dKontenId; })[0];
+        if (!dTarget) return jsonResponse_(false, 'Usulan konten tidak ditemukan.');
+        if (String(dTarget.pengusulUserId || '') !== String(actor.userId)) {
+          return jsonResponse_(false, 'Anda hanya dapat menghapus usulan konten milik sendiri.');
+        }
+        if (dTarget.status !== 'Usulan' && dTarget.status !== 'Perlu Revisi') {
+          return jsonResponse_(false, 'Usulan yang sudah dijadwalkan atau diproses TURT tidak dapat dihapus.');
+        }
+        var dNextJson = JSON.stringify(dList.filter(function (it) { return String(it.id) !== dKontenId; }));
+        updateRecordById_('DB_CORE', 'Config', 'key', 'kontenRencanaRecordsJson', { value: dNextJson });
+        recordAudit_(actor.userId, actor.nama, 'Config', 'DELETE', dKontenId, 'Hapus usulan konten medsos: ' + dTarget.judul);
+        return jsonResponse_(true, { deletedId: dKontenId });
 
       default:
         return jsonResponse_(false, 'Aksi tidak dikenali: ' + action);

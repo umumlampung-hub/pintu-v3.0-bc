@@ -1838,6 +1838,30 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               : { ...prev.config, ...(payload as Partial<PintuDatabaseSnapshot['config']>) };
           return { ...prev, config: nextCfg, lastSyncedAt: nowIso };
         }
+        case 'submitKontenUsulan': {
+          if (!result || typeof result !== 'object') return prev;
+          const saved = result as NonNullable<PintuDatabaseSnapshot['config']['kontenRencanaRecords']>[number];
+          if (!saved.id) return prev;
+          const list = prev.config.kontenRencanaRecords || [];
+          const exists = list.some((k) => k.id === saved.id);
+          const nextList = exists ? list.map((k) => (k.id === saved.id ? saved : k)) : [...list, saved];
+          return {
+            ...prev,
+            config: { ...prev.config, kontenRencanaRecords: nextList },
+            lastSyncedAt: nowIso,
+          };
+        }
+        case 'deleteKontenUsulan': {
+          const resObj = result && typeof result === 'object' ? (result as { deletedId?: string }) : null;
+          const deletedId = String(resObj?.deletedId || payload.id || '').trim();
+          if (!deletedId) return prev;
+          const list = prev.config.kontenRencanaRecords || [];
+          return {
+            ...prev,
+            config: { ...prev.config, kontenRencanaRecords: list.filter((k) => k.id !== deletedId) },
+            lastSyncedAt: nowIso,
+          };
+        }
         case 'markNotificationsRead': {
           if (!currentUser) return prev;
           const notifIds = Array.isArray(payload.notifIds) ? (payload.notifIds as string[]) : [];

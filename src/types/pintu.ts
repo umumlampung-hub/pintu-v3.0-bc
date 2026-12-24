@@ -54,6 +54,7 @@ export type MenuId =
   | 'rumah-dinas'
   | 'helpdesk-sarpras'
   | 'analisis-media'
+  | 'usulan-konten'
   | 'laporan'
   | 'pengaturan';
 
@@ -781,7 +782,13 @@ export type KontenChannel =
   | 'Press Release'
   | 'Lainnya';
 
-export type KontenStatus = 'Rencana' | 'Produksi' | 'Review' | 'Tayang';
+export type KontenStatus =
+  | 'Usulan'
+  | 'Perlu Revisi'
+  | 'Rencana'
+  | 'Produksi'
+  | 'Review'
+  | 'Tayang';
 
 export interface KontenRencanaRecord {
   id: string;
@@ -794,7 +801,13 @@ export interface KontenRencanaRecord {
   picNip?: string;
   picUnit?: string;
   linkedBeritaId?: string;
+  linkedAgendaId?: string;
+  tautanBahan?: string;
   catatan?: string;
+  catatanRevisi?: string;
+  pengusulUserId?: string;
+  pengusulNama?: string;
+  pengusulUnit?: string;
   tautanPublikasi?: string;
   createdBy?: string;
   updatedAt: string;

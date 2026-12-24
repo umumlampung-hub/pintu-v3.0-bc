@@ -703,8 +703,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       {/* Mobile Drawer */}
       {mobileDrawerOpen && (
         <div className="no-print fixed inset-0 z-50 flex lg:hidden">
-          <div className="fixed inset-0 bg-slate-950/60" onClick={() => setMobileDrawerOpen(false)} />
-          <div className="relative z-10 h-full w-72 max-w-[85vw]">{renderSidebarContent(true)}</div>
+          <div className="animate-modal-backdrop fixed inset-0 bg-slate-950/55" onClick={() => setMobileDrawerOpen(false)} />
+          <div className="animate-drawer-blur-in relative z-10 h-full w-72 max-w-[85vw]">{renderSidebarContent(true)}</div>
         </div>
       )}
 
@@ -815,7 +815,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     )}
                   </button>
                   {notifOpen && (
-                    <div className="absolute right-0 top-full z-40 mt-2 w-80 overflow-hidden rounded-xl border border-[#E5EAF1] bg-white shadow-xl dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+                    <div className="animate-modal-blur-in absolute right-0 top-full z-40 mt-2 w-80 overflow-hidden rounded-xl border border-[#E5EAF1] bg-white shadow-xl dark:border-[#1E3557] dark:bg-[#0C1E3A]">
                       <div className="flex items-center justify-between border-b border-[#E5EAF1] px-4 py-2.5 dark:border-[#1E3557]">
                         <span className="text-xs font-semibold text-slate-900 dark:text-white">
                           Notifikasi ({unreadCount} baru)
@@ -983,10 +983,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       {mobileMenuSheetOpen && (
         <div className="no-print fixed inset-0 z-50 flex flex-col justify-end lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-950/55 backdrop-blur-[1px]"
+            className="animate-modal-backdrop fixed inset-0 bg-slate-950/55"
             onClick={() => setMobileMenuSheetOpen(false)}
           />
-          <div className="relative z-10 flex max-h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] flex-col rounded-t-3xl border-t border-[#E5EAF1] bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+          <div className="animate-sheet-blur-in relative z-10 flex max-h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] flex-col rounded-t-3xl border-t border-[#E5EAF1] bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl dark:border-[#1E3557] dark:bg-[#0C1E3A]">
             <div className="flex justify-center pt-2.5 pb-1">
               <span className="h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-600" />
             </div>

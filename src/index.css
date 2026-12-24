@@ -121,6 +121,89 @@
   background: rgba(100, 116, 139, 0.45);
 }
 
+/* Blur-in entrance animations for custom pop-up modals, sheets & overlays */
+@keyframes pintu-backdrop-blur-in {
+  from {
+    opacity: 0;
+    backdrop-filter: blur(0px);
+    -webkit-backdrop-filter: blur(0px);
+  }
+  to {
+    opacity: 1;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+}
+
+@keyframes pintu-modal-blur-in {
+  from {
+    opacity: 0;
+    filter: blur(10px);
+    transform: translate3d(0, 12px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pintu-sheet-blur-in {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translate3d(0, 28px, 0);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pintu-drawer-blur-in {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translate3d(-24px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-modal-backdrop {
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: pintu-backdrop-blur-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-modal-blur-in {
+  animation: pintu-modal-blur-in 280ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.animate-sheet-blur-in {
+  animation: pintu-sheet-blur-in 280ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.animate-drawer-blur-in {
+  animation: pintu-drawer-blur-in 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-modal-backdrop,
+  .animate-modal-blur-in,
+  .animate-sheet-blur-in,
+  .animate-drawer-blur-in {
+    animation: none !important;
+    filter: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+}
+
 @media print {
   body {
     background: #ffffff !important;

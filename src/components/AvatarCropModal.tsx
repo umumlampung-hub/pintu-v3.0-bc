@@ -281,12 +281,12 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/75 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-xs sm:p-6"
+      className="animate-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/70 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label="Potong dan Sesuaikan Foto Profil"
     >
-      <div className="my-auto w-full max-w-[380px] overflow-hidden rounded-[24px] border border-[#E5EAF1] bg-white shadow-2xl dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+      <div className="animate-modal-blur-in my-auto w-full max-w-[380px] overflow-hidden rounded-[24px] border border-[#E5EAF1] bg-white shadow-2xl dark:border-[#1E3557] dark:bg-[#0C1E3A]">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#E5EAF1] px-5 py-3.5 dark:border-[#1E3557]">
           <div className="min-w-0 pr-2">

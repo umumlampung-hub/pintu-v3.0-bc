@@ -437,7 +437,7 @@ export const AuthModals: React.FC = () => {
     <>
       {isAuthFlowOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-[2px] sm:p-4"
+          className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/55 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label={headingTitle}
@@ -446,7 +446,7 @@ export const AuthModals: React.FC = () => {
           {/* Centered split authentication card */}
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative z-10 my-auto flex w-full max-w-[780px] flex-col overflow-hidden rounded-[24px] border border-white/60 bg-white p-2.5 shadow-2xl md:min-h-[450px] md:flex-row dark:border-[#1E3557] dark:bg-[#0C1E3A]"
+            className="animate-modal-blur-in relative z-10 my-auto flex w-full max-w-[780px] flex-col overflow-hidden rounded-[24px] border border-white/60 bg-white p-2.5 shadow-2xl md:min-h-[450px] md:flex-row dark:border-[#1E3557] dark:bg-[#0C1E3A]"
           >
             {/* Left visual showcase panel (Reference 1 composition + Reference 2 Kanwil photo) */}
             <div className="relative hidden overflow-hidden rounded-[18px] bg-gradient-to-br from-[#092653] via-[#13386B] to-[#06152B] md:flex md:w-[44%] md:flex-col md:justify-between">
@@ -1094,7 +1094,7 @@ export const AuthModals: React.FC = () => {
 
         return (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-[2px] sm:p-6"
+            className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/55 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6"
             role="dialog"
             aria-modal="true"
             aria-label="Profil dan Keamanan Akun"
@@ -1102,7 +1102,7 @@ export const AuthModals: React.FC = () => {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="relative z-10 my-auto w-full max-w-[440px] overflow-hidden rounded-[24px] border border-[#E5EAF1] bg-white px-5 py-5 shadow-2xl sm:px-7 sm:py-6 dark:border-[#1E3557] dark:bg-[#0C1E3A]"
+              className="animate-modal-blur-in relative z-10 my-auto w-full max-w-[440px] overflow-hidden rounded-[24px] border border-[#E5EAF1] bg-white px-5 py-5 shadow-2xl sm:px-7 sm:py-6 dark:border-[#1E3557] dark:bg-[#0C1E3A]"
             >
               {/* Top close pill bar */}
               <div className="flex items-center justify-end">

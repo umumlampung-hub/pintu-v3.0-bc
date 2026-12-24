@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createDemoSandboxSnapshot, createDemoUserForRole } from '../data/demoSandboxSeed';
 import { createKanwilSeedData } from '../data/kanwilSeed';
 import { callPintuApi } from '../services/pintuApi';
 import type {
@@ -136,6 +137,13 @@ interface PintuContextValue {
   pushSyncStatus: 'idle' | 'syncing' | 'synced' | 'error';
   pushSyncError: string;
   retryPushSync: () => Promise<boolean>;
+  isDemoMode: boolean;
+  demoTourOpen: boolean;
+  setDemoTourOpen: (open: boolean) => void;
+  startDemoMode: (initialRole?: UserRole, openTour?: boolean) => void;
+  switchDemoRole: (role: UserRole, targetMenu?: MenuId) => void;
+  resetDemoData: () => void;
+  exitDemoMode: () => void;
 }
 
 export type LoginStepResult =
@@ -725,6 +733,14 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [pushSyncStatus, setPushSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
   const [pushSyncError, setPushSyncError] = useState<string>('');
   const lastPushSyncAtRef = React.useRef<number>(0);
+  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [demoTourOpen, setDemoTourOpen] = useState(false);
+  const isDemoModeRef = React.useRef(false);
+  const realSessionRef = React.useRef<{
+    token: string | null;
+    user: UserAccount | null;
+    snapshot: PintuDatabaseSnapshot | null;
+  }>({ token: null, user: null, snapshot: null });
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -1883,6 +1899,12 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const refreshData = useCallback(
     async (silent = false) => {
+      if (isDemoModeRef.current) {
+        setIsLoading(false);
+        setIsSyncing(false);
+        setSyncError(null);
+        return;
+      }
       const reqToken = token;
       if (bootstrapInFlightRef.current && bootstrapInFlightTokenRef.current === reqToken) {
         return bootstrapInFlightRef.current;
@@ -2106,6 +2128,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const scheduleBackgroundRefresh = useCallback(
     (delayMs = 1500) => {
+      if (isDemoModeRef.current) return;
       if (bgSyncTimerRef.current) {
         clearTimeout(bgSyncTimerRef.current);
       }
@@ -2150,6 +2173,104 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           sheetName: payload.sheetName || target.sheetName,
         };
       })();
+
+      // Strict client-side sandbox isolation: zero writes reach the backend in Demo Mode
+      if (isDemoModeRef.current) {
+        const nowIso = new Date().toISOString();
+        const actor = currentUserRef.current;
+        let syntheticResult: unknown = { ok: true, demoSimulated: true };
+
+        if (action === 'submitKontenUsulan') {
+          const judul = String(effectivePayload.judul || '').trim().slice(0, 240);
+          const tanggalRencana = String(effectivePayload.tanggalRencana || '').trim().slice(0, 10);
+          if (!judul || !tanggalRencana) {
+            throw new Error('Judul konten dan usulan tanggal tayang wajib diisi.');
+          }
+          const rawBahan = String(effectivePayload.tautanBahan || '').trim();
+          let safeBahan = '';
+          if (rawBahan) {
+            try {
+              const parsed = new URL(rawBahan);
+              if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                safeBahan = parsed.toString();
+              }
+            } catch {
+              safeBahan = '';
+            }
+            if (!safeBahan) {
+              throw new Error('Tautan bahan konten harus diawali https:// atau http:// yang valid.');
+            }
+          }
+          const id = String(effectivePayload.id || `DEMO-KTN-USL-${Date.now()}`);
+          syntheticResult = {
+            id,
+            judul,
+            kanal: String(effectivePayload.kanal || 'Instagram'),
+            tanggalRencana,
+            status: 'Usulan',
+            picNama: actor?.nama || 'Sekretaris Demo',
+            picUnit: 'Bidang Pembinaan Pelaksanaan Anggaran I (PPA I)',
+            ...(safeBahan ? { tautanBahan: safeBahan } : {}),
+            ...(effectivePayload.catatan ? { catatan: String(effectivePayload.catatan) } : {}),
+            ...(effectivePayload.linkedAgendaId ? { linkedAgendaId: String(effectivePayload.linkedAgendaId) } : {}),
+            pengusulUserId: actor?.userId || 'DEMO-USR-sekretaris-pimpinan-tingkat-2',
+            pengusulNama: actor?.nama || 'Dina Saputri (Demo)',
+            pengusulUnit: 'Bidang Pembinaan Pelaksanaan Anggaran I (PPA I)',
+            createdBy: actor?.nama || 'Dina Saputri (Demo)',
+            updatedAt: nowIso,
+          };
+        } else if (action === 'deleteKontenUsulan') {
+          syntheticResult = { deletedId: String(effectivePayload.id || '') };
+        } else if (action === 'updateConfig') {
+          syntheticResult = { ...effectivePayload };
+        } else if (action === 'createAgenda') {
+          syntheticResult = {
+            agendaId: `DEMO-AGD-${Date.now()}`,
+            ...effectivePayload,
+            createdBy: actor?.userId || 'DEMO-USR',
+            createdByName: actor?.nama || 'Pengguna Demo',
+            createdAt: nowIso,
+          };
+        } else if (action === 'requestLoan') {
+          syntheticResult = {
+            pinjamId: `DEMO-PNJ-${Date.now()}`,
+            ...effectivePayload,
+            pemohonId: actor?.userId || 'DEMO-USR',
+            namaPemohon: actor?.nama || 'Pengguna Demo',
+            status: 'Menunggu',
+            createdAt: nowIso,
+          };
+        } else if (action === 'requestAtk') {
+          syntheticResult = {
+            reqId: `DEMO-ATK-${Date.now()}`,
+            ...effectivePayload,
+            pemohonId: actor?.userId || 'DEMO-USR',
+            namaPemohon: actor?.nama || 'Pengguna Demo',
+            status: 'Menunggu',
+            createdAt: nowIso,
+          };
+        } else if (action === 'updateProfile') {
+          syntheticResult = { ...(actor || {}), ...effectivePayload };
+        } else if (
+          action === 'changePassword' ||
+          action === 'manageUser' ||
+          action === 'savePushSubscription' ||
+          action === 'sendTestPush'
+        ) {
+          throw new Error('Aksi keamanan/notifikasi eksternal dinonaktifkan dalam Mode Demo.');
+        }
+
+        setSnapshot((prev) => applyMutationToSnapshot(prev, action, effectivePayload, syntheticResult));
+        if (action === 'updateProfile' && syntheticResult && typeof syntheticResult === 'object') {
+          const updatedUsr = normalizeUserAccount(syntheticResult);
+          if (updatedUsr) {
+            currentUserRef.current = updatedUsr;
+            setCurrentUser(updatedUsr);
+          }
+        }
+        return syntheticResult as T;
+      }
+
       try {
         const result = await callPintuApi<T>(action, effectivePayload, token, forceLocal);
 
@@ -2318,6 +2439,12 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!normalizedUser || !res.token) {
         throw new Error('Data akun pengguna tidak valid.');
       }
+      if (isDemoModeRef.current) {
+        isDemoModeRef.current = false;
+        setIsDemoMode(false);
+        setDemoTourOpen(false);
+        realSessionRef.current = { token: null, user: null, snapshot: null };
+      }
       tokenRef.current = res.token;
       currentUserRef.current = normalizedUser;
       setToken(res.token);
@@ -2365,6 +2492,12 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!normalizedUser) {
         throw new Error('Data akun Admin tidak valid.');
       }
+      if (isDemoModeRef.current) {
+        isDemoModeRef.current = false;
+        setIsDemoMode(false);
+        setDemoTourOpen(false);
+        realSessionRef.current = { token: null, user: null, snapshot: null };
+      }
       tokenRef.current = res.token;
       currentUserRef.current = normalizedUser;
       setToken(res.token);
@@ -2376,8 +2509,88 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [notify, runPushRoleSync],
   );
 
+  const startDemoMode = useCallback(
+    (initialRole: UserRole = 'Pimpinan Tingkat 1', openTour = true) => {
+      if (!isDemoModeRef.current) {
+        realSessionRef.current = {
+          token: tokenRef.current,
+          user: currentUserRef.current,
+          snapshot,
+        };
+      }
+      const demoSnap = createDemoSandboxSnapshot();
+      const demoUser = createDemoUserForRole(initialRole);
+      isDemoModeRef.current = true;
+      setIsDemoMode(true);
+      setDemoTourOpen(openTour);
+      tokenRef.current = null;
+      currentUserRef.current = demoUser;
+      setToken(null);
+      setCurrentUser(demoUser);
+      setSnapshot(demoSnap);
+      setSyncError(null);
+      setIsLoading(false);
+      setIsSyncing(false);
+      setAuthModalMode(null);
+      setActiveMenuState('dashboard');
+      notify('info', `Mode Demo aktif (${initialRole}). Semua perubahan bersifat simulasi lokal.`);
+    },
+    [notify, snapshot],
+  );
+
+  const switchDemoRole = useCallback(
+    (role: UserRole, targetMenu?: MenuId) => {
+      if (!isDemoModeRef.current) return;
+      const demoUser = createDemoUserForRole(role);
+      currentUserRef.current = demoUser;
+      setCurrentUser(demoUser);
+      setActiveMenuState((prevMenu) => {
+        if (targetMenu && canAccessMenu(demoUser, targetMenu)) return targetMenu;
+        return canAccessMenu(demoUser, prevMenu) ? prevMenu : 'dashboard';
+      });
+      notify('success', `Peran demo beralih ke ${role}.`);
+    },
+    [notify],
+  );
+
+  const resetDemoData = useCallback(() => {
+    if (!isDemoModeRef.current) return;
+    setSnapshot(createDemoSandboxSnapshot());
+    notify('info', 'Data simulasi demo direset ke kondisi awal.');
+  }, [notify]);
+
+  const exitDemoMode = useCallback(() => {
+    if (!isDemoModeRef.current) return;
+    const saved = realSessionRef.current;
+    realSessionRef.current = { token: null, user: null, snapshot: null };
+    isDemoModeRef.current = false;
+    setIsDemoMode(false);
+    setDemoTourOpen(false);
+    tokenRef.current = saved.token;
+    currentUserRef.current = saved.user;
+    setToken(saved.token);
+    setCurrentUser(saved.user);
+    setSnapshot(saved.snapshot || sanitizeSnapshotForSekelik(createKanwilSeedData()));
+    setActiveMenuState('dashboard');
+    setAuthModalMode(null);
+    notify('info', 'Keluar dari Mode Demo. Kembali ke aplikasi normal.');
+    void (async () => {
+      try {
+        const fresh = await callPintuApi<PintuDatabaseSnapshot>('bootstrapCore', {}, saved.token);
+        const normalized = normalizeSnapshot(fresh);
+        setSnapshot(saved.user ? normalized : sanitizeSnapshotForSekelik(normalized));
+      } catch {
+        // ignore background reload error
+      }
+    })();
+  }, [notify]);
+
   const switchUserRole = useCallback(
     async (role: UserRole) => {
+      if (isDemoModeRef.current) {
+        switchDemoRole(role);
+        return;
+      }
       if (!currentUser && !token) {
         throw new Error('Silakan login terlebih dahulu.');
       }
@@ -2402,10 +2615,14 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       notify('success', `Peran aktif beralih ke ${normalizedUser.roles[0] || normalizedUser.roles.join(', ')}.`);
       void runPushRoleSync(res.token, { warnOnError: true, force: true });
     },
-    [token, currentUser, notify, runPushRoleSync],
+    [token, currentUser, notify, runPushRoleSync, switchDemoRole],
   );
 
   const logoutUser = useCallback(() => {
+    if (isDemoModeRef.current) {
+      exitDemoMode();
+      return;
+    }
     const activeTok = token;
     restRequestIdRef.current += 1;
     tokenRef.current = null;
@@ -2482,6 +2699,13 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         pushSyncStatus,
         pushSyncError,
         retryPushSync,
+        isDemoMode,
+        demoTourOpen,
+        setDemoTourOpen,
+        startDemoMode,
+        switchDemoRole,
+        resetDemoData,
+        exitDemoMode,
       }}
     >
       {children}

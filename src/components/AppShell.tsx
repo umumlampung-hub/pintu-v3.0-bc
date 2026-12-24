@@ -15,6 +15,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   Clock,
+  Compass,
   Crown,
   FileSpreadsheet,
   FileText,
@@ -57,6 +58,7 @@ import { canAccessMenu, getEffectiveRoles, hasRole, isNotificationVisibleForActi
 import { RealTimeAvailabilityWidget } from './AvailabilityWidget';
 import { BackToTopButton } from './BackToTopButton';
 import { ModalShell } from './CommonUI';
+import { DemoModeBar } from './DemoTourOverlay';
 import { PullToRefresh } from './PullToRefresh';
 import { PwaMotionEnhancer } from './PwaMotionEnhancer';
 import { UserAvatar } from './UserAvatar';
@@ -100,6 +102,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     pushSyncStatus,
     pushSyncError,
     retryPushSync,
+    isDemoMode,
+    startDemoMode,
   } = usePintu();
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -930,18 +934,31 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   </span>
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => setAuthModalMode('login')}
-                  className="hidden h-9 shrink-0 items-center gap-1.5 rounded-lg bg-pintu-primary px-3.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary whitespace-nowrap sm:inline-flex"
-                >
-                  <LogIn className="h-3.5 w-3.5 text-pintu-accent" />
-                  <span>Login / Masuk</span>
-                </button>
+                <div className="hidden shrink-0 items-center gap-1.5 sm:inline-flex">
+                  <button
+                    type="button"
+                    onClick={() => startDemoMode('Pimpinan Tingkat 1', true)}
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 text-xs font-semibold text-pintu-ink transition hover:bg-slate-50 whitespace-nowrap dark:border-[#243B61] dark:bg-[#0A162B] dark:text-pintu-accent dark:hover:bg-[#132645]"
+                  >
+                    <Compass className="h-3.5 w-3.5" />
+                    <span>Tur Demo</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAuthModalMode('login')}
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-pintu-primary px-3.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary whitespace-nowrap"
+                  >
+                    <LogIn className="h-3.5 w-3.5 text-pintu-accent" />
+                    <span>Login / Masuk</span>
+                  </button>
+                </div>
               )}
             </div>
           </div>
         </header>
+
+        {/* Demo Mode Bar + Guided Tour Card */}
+        {isDemoMode && <DemoModeBar />}
 
         {/* Main Viewport */}
         <PullToRefresh
@@ -1042,6 +1059,17 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   >
                     <LogIn className="h-4 w-4" />
                     Masuk Akun Pegawai
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuSheetOpen(false);
+                      startDemoMode('Pimpinan Tingkat 1', true);
+                    }}
+                    className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-[#E5EAF1] bg-white px-4 text-xs font-bold text-pintu-ink shadow-xs dark:border-[#243B61] dark:bg-[#0A162B] dark:text-pintu-accent"
+                  >
+                    <Compass className="h-4 w-4" />
+                    Coba Tur / Demo Interaktif
                   </button>
                 </div>
               ) : (

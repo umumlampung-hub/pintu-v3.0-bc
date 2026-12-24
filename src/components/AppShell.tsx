@@ -56,6 +56,7 @@ import { isPushApiSupported } from '../utils/pushNotifications';
 import { canAccessMenu, getEffectiveRoles, hasRole, isNotificationVisibleForActiveRole, isSekelikGuest } from '../utils/rbac';
 import { RealTimeAvailabilityWidget } from './AvailabilityWidget';
 import { ModalShell } from './CommonUI';
+import { PullToRefresh } from './PullToRefresh';
 import { UserAvatar } from './UserAvatar';
 
 const PENGATURAN_ITEMS: Array<{ id: PengaturanSubmenuId; label: string }> = [
@@ -941,26 +942,33 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </header>
 
         {/* Main Viewport */}
-        <main className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(5.75rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:p-6">
-          {syncError && (
-            <div
-              role="alert"
-              className="mb-4 flex flex-col justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 sm:flex-row sm:items-center dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200"
-            >
-              <span>Gagal menyinkronkan data terbaru: {syncError}</span>
-              <button
-                type="button"
-                disabled={isSyncing}
-                onClick={() => void refreshData(false)}
-                className="inline-flex min-h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 font-semibold text-rose-800 transition hover:bg-rose-100 disabled:opacity-50 dark:border-rose-700 dark:bg-rose-900/40 dark:text-rose-100 dark:hover:bg-rose-900/60"
+        <PullToRefresh
+          onRefresh={() => refreshData(true)}
+          disabled={mobileMenuSheetOpen || mobileDrawerOpen || availabilityModalOpen || notifOpen}
+          syncError={syncError}
+          lastSyncedAt={snapshot.lastSyncedAt}
+        >
+          <main className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(5.75rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:p-6">
+            {syncError && (
+              <div
+                role="alert"
+                className="mb-4 flex flex-col justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 sm:flex-row sm:items-center dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                {isSyncing ? 'Memuat...' : 'Muat Ulang Data'}
-              </button>
-            </div>
-          )}
-          {children}
-        </main>
+                <span>Gagal menyinkronkan data terbaru: {syncError}</span>
+                <button
+                  type="button"
+                  disabled={isSyncing}
+                  onClick={() => void refreshData(false)}
+                  className="inline-flex min-h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 font-semibold text-rose-800 transition hover:bg-rose-100 disabled:opacity-50 dark:border-rose-700 dark:bg-rose-900/40 dark:text-rose-100 dark:hover:bg-rose-900/60"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                  {isSyncing ? 'Memuat...' : 'Muat Ulang Data'}
+                </button>
+              </div>
+            )}
+            {children}
+          </main>
+        </PullToRefresh>
 
         {/* Footer (Desktop) */}
         <footer className="no-print hidden border-t border-[#E5EAF1] bg-white px-6 py-3 text-xs text-slate-500 transition-colors duration-200 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-400 lg:block">

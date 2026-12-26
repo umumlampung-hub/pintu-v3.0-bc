@@ -675,6 +675,21 @@ export interface MediaTopicBreakdown {
   linkedKontenCount: number;
 }
 
+export type MediaNarrativeAspectKey =
+  | 'sentimen'
+  | 'ikhtisar'
+  | 'pergerakan'
+  | 'framing'
+  | 'simpulan';
+
+export interface MediaNarrativeAspect {
+  nomor: 1 | 2 | 3 | 4 | 5;
+  key: MediaNarrativeAspectKey;
+  judul: string;
+  ringkasanLabel: string;
+  isi: string;
+}
+
 export interface MediaContentRecommendation {
   id: string;
   prioritas: RecommendationPriority;
@@ -731,8 +746,73 @@ export interface MediaSentimentSynthesis {
   kontenLinkedToNegatifCount: number;
   kontenAlignmentLabel: string;
   kontenAlignmentDetail: string;
+  framingDominan: string;
+  narasiAspek: MediaNarrativeAspect[];
   narasiParagraf: string[];
   rekomendasiStrategi: MediaContentRecommendation[];
+}
+
+const FRAMING_PATTERNS: Array<{ label: string; keywords: string[] }> = [
+  {
+    label: 'Capaian & Kinerja Positif',
+    keywords: ['capai', 'capaian', 'realisasi', 'tumbuh', 'meningkat', 'naik', 'optimal', 'penghargaan', 'prestasi', 'surplus', 'wtp', 'wbk', 'wbbm', 'sukses', 'berhasil'],
+  },
+  {
+    label: 'Risiko, Keluhan & Evaluasi',
+    keywords: ['keluhan', 'protes', 'lambat', 'terlambat', 'hambat', 'terhambat', 'masalah', 'kendala', 'turun', 'defisit', 'pungli', 'dugaan', 'korupsi', 'sanksi', 'teguran', 'polemik', 'kritik'],
+  },
+  {
+    label: 'Layanan, Sinergi & Pendampingan',
+    keywords: ['layanan', 'sinergi', 'asistensi', 'bimtek', 'sosialisasi', 'edukasi', 'digitalisasi', 'inovasi', 'dukungan', 'pendampingan', 'kerja sama', 'kolaborasi'],
+  },
+  {
+    label: 'Analisis Fiskal & Kebijakan Ekonomi',
+    keywords: ['apbn', 'tkd', 'alco', 'kfr', 'rce', 'inflasi', 'fiskal', 'ekonomi', 'pdrb', 'dipa', 'dana desa', 'anggaran', 'transfer'],
+  },
+  {
+    label: 'Akses Pembiayaan & Pemberdayaan UMKM',
+    keywords: ['kur', 'umi', 'ultra mikro', 'umkm', 'pembiayaan', 'debitur', 'kredit usaha', 'pelaku usaha'],
+  },
+];
+
+function detectFramingSummary(records: MediaBeritaRecord[]): {
+  dominantLabel: string;
+  counts: Array<{ label: string; count: number; pct: number }>;
+} {
+  if (records.length === 0) {
+    return { dominantLabel: 'Belum Terpetakan', counts: [] };
+  }
+  const map = new Map<string, number>();
+  for (const r of records) {
+    const text = `${r.judul} ${r.cuplikan || ''}`.toLowerCase();
+    let matchedAny = false;
+    for (const pat of FRAMING_PATTERNS) {
+      if (pat.keywords.some((kw) => text.includes(kw))) {
+        map.set(pat.label, (map.get(pat.label) || 0) + 1);
+        matchedAny = true;
+      }
+    }
+    if (!matchedAny) {
+      map.set('Informasi Umum & Faktual', (map.get('Informasi Umum & Faktual') || 0) + 1);
+    }
+  }
+  const counts = Array.from(map.entries())
+    .map(([label, count]) => ({
+      label,
+      count,
+      pct: Math.round((count / records.length) * 100),
+    }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'id'));
+  return {
+    dominantLabel: counts[0]?.label || 'Informasi Umum & Faktual',
+    counts,
+  };
+}
+
+function shortenHeadline(judul: string, maxLen = 78): string {
+  const clean = judul.trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen).trim()}…`;
 }
 
 const TOPIC_MATCH_KEYWORDS: Record<MediaTopic, string[]> = {
@@ -892,6 +972,44 @@ export function buildMediaSentimentSynthesis(
         kontenTotalAll === 0
           ? 'Belum ada berita maupun rencana konten yang direkam.'
           : `${kontenTotalAll} konten tercatat, menunggu kliping berita sebagai acuan penyelarasan.`,
+      framingDominan: 'Belum Terpetakan',
+      narasiAspek: [
+        {
+          nomor: 1,
+          key: 'sentimen',
+          judul: 'Sentimen',
+          ringkasanLabel: 'Belum Ada Data',
+          isi: 'Belum ada kliping berita yang direkam sehingga komposisi sentimen positif, netral, dan negatif maupun indeks sentimen bersih belum dapat dihitung.',
+        },
+        {
+          nomor: 2,
+          key: 'ikhtisar',
+          judul: 'Ikhtisar Berita / Isu',
+          ringkasanLabel: '0 Berita',
+          isi: 'Rekam kliping berita atau tarik feed Alert RSS wilayah Lampung agar pemetaan topik dan isu utama dapat ditampilkan.',
+        },
+        {
+          nomor: 3,
+          key: 'pergerakan',
+          judul: 'Pergerakan Isu',
+          ringkasanLabel: 'Data Awal',
+          isi: 'Arah pergerakan dan tren sentimen antarperiode akan muncul otomatis setelah terdapat kliping berita pada beberapa tanggal atau bulan.',
+        },
+        {
+          nomor: 4,
+          key: 'framing',
+          judul: 'Framing Isu',
+          ringkasanLabel: 'Belum Terpetakan',
+          isi: 'Belum tersedia variasi sumber media maupun isi berita untuk membandingkan sudut pandang dan bingkai pemberitaan.',
+        },
+        {
+          nomor: 5,
+          key: 'simpulan',
+          judul: 'Simpulan',
+          ringkasanLabel: 'Menunggu Data',
+          isi: 'Silakan mulai perekaman berita dari minimal 3 media berbeda agar narasi triangulasi dan rekomendasi strategi konten dapat tersusun secara utuh.',
+        },
+      ],
       narasiParagraf: [
         'Belum ada berita yang direkam dalam basis data Analisis Media sehingga narasi hasil analisis sentimen dan triangulasi lintas sumber belum dapat disusun. Silakan lakukan perekaman kliping berita atau tarik feed Alert RSS wilayah Lampung terlebih dahulu.',
       ],
@@ -924,13 +1042,17 @@ export function buildMediaSentimentSynthesis(
     if (b.tingkatRisiko === 'Tinggi') highRiskCount += 1;
     if (b.dikoreksiManual || b.metodeAnalisis === 'NLP') verifiedCount += 1;
 
-    const isLampung = matchesLampungRegion(b);
-    if (isLampung) lampungBeritaCount += 1;
+    const isLampungArticle = matchesLampungRegion(b);
+    if (isLampungArticle) lampungBeritaCount += 1;
 
+    const isLampungOutlet = matchesLampungRegion({
+      sumberMedia: b.sumberMedia,
+      linkBerita: b.linkBerita,
+    });
     const srcKey = b.sumberMedia.trim() || 'Tidak Diketahui';
     const src = sourceMap.get(srcKey) || { count: 0, positif: 0, netral: 0, negatif: 0, isLampung: false };
     src.count += 1;
-    if (isLampung) src.isLampung = true;
+    if (isLampungOutlet) src.isLampung = true;
     if (b.sentimenFinal === 'Positif') src.positif += 1;
     else if (b.sentimenFinal === 'Negatif') src.negatif += 1;
     else src.netral += 1;
@@ -1116,38 +1238,172 @@ export function buildMediaSentimentSynthesis(
     triangulationNote = `Sampel masih terbatas (${totalBerita} berita, ${uniqueMediaCount} media); interpretasi perlu dilengkapi pemantauan lanjutan.`;
   }
 
-  // 6. Susun Narasi Eksekutif (3 paragraf terstruktur)
+  // 6. Susun Narasi Ringkasan dalam 5 Aspek Terstruktur
   const periodRangeText =
     dateFrom === dateTo
       ? `pada tanggal ${dateFrom}`
       : `dalam rentang ${dateFrom} hingga ${dateTo}`;
   const scoreFormatted = netSentimentScore > 0 ? `+${netSentimentScore}` : `${netSentimentScore}`;
 
-  const p1 = `Berdasarkan kompilasi seluruh ${totalBerita} kliping berita yang telah direkam ${periodRangeText} dari ${uniqueMediaCount} sumber media, nada pemberitaan secara umum berada pada posisi ${dominantTone} dengan indeks sentimen bersih ${scoreFormatted}. Rinciannya terdiri atas ${positifCount} berita positif (${positifPct}%), ${netralCount} berita netral (${netralPct}%), dan ${negatifCount} berita negatif (${negatifPct}%)${highRiskCount > 0 ? `, termasuk ${highRiskCount} berita berisiko tinggi yang perlu perhatian prioritas` : ''}.`;
+  // Aspek 1: Sentimen
+  const sentimenIsi = `Dari kompilasi seluruh ${totalBerita} berita yang telah direkam ${periodRangeText}, sentimen pemberitaan berada pada posisi ${dominantTone} dengan indeks sentimen bersih ${scoreFormatted}. Proporsinya terdiri atas ${positifCount} berita positif (${positifPct}%), ${netralCount} berita netral (${netralPct}%), dan ${negatifCount} berita negatif (${negatifPct}%)${highRiskCount > 0 ? `, dengan ${highRiskCount} berita berkategori risiko tinggi` : ' tanpa temuan risiko tinggi'}. Tingkat validasi analisis (NLP atau koreksi manual) mencapai ${verifiedPct}% (${verifiedCount}/${totalBerita} berita)${unaddressedHighRiskBerita.length > 0 ? `; terdapat ${unaddressedHighRiskBerita.length} berita negatif yang belum tertaut ke konten respons.` : '.'}`;
 
-  const topSourceText = sourceBreakdown[0]
-    ? `Sumber paling aktif adalah ${sourceBreakdown[0].name} (${sourceBreakdown[0].count} berita / ${sourceBreakdown[0].sharePct}%)`
-    : '';
-  const biasClause = singleSourceConcentrationWarning
-    ? ` Konsentrasi sumber masih tinggi sehingga temuan ini berpotensi bias terhadap satu sudut pandang media.`
-    : '';
-  const lampungClause =
-    lampungBeritaPct >= 80
-      ? ` Mayoritas kliping (${lampungBeritaPct}%) terkonfirmasi relevan dengan konteks wilayah Lampung.`
-      : ` Sekitar ${lampungBeritaPct}% kliping teridentifikasi secara eksplisit memuat referensi wilayah Lampung, sisanya bersifat umum/nasional.`;
-  const topicClauseParts: string[] = [];
-  if (topTopic) topicClauseParts.push(`topik paling dominan adalah ${topTopic.topic} (${topTopic.count} berita)`);
-  if (riskiestTopic) {
-    topicClauseParts.push(
-      `konsentrasi risiko negatif tertinggi berada pada ${riskiestTopic.topic} (${riskiestTopic.negatif} negatif${riskiestTopic.highRisk > 0 ? `, ${riskiestTopic.highRisk} risiko tinggi` : ''})`,
+  // Aspek 2: Ikhtisar Berita / Isu
+  const top3TopicsText = topicBreakdown
+    .slice(0, 3)
+    .map(
+      (tp) =>
+        `${tp.topic} (${tp.count} berita${tp.negatif > 0 ? `, ${tp.negatif} negatif` : tp.positif > 0 ? `, ${tp.positif} positif` : ''})`,
+    )
+    .join(', ');
+  const leadNegativeBerita = allBerita
+    .filter((b) => b.sentimenFinal === 'Negatif')
+    .sort((a, b) => riskWeight[a.tingkatRisiko] - riskWeight[b.tingkatRisiko] || b.tanggal.localeCompare(a.tanggal))[0];
+  const leadPositiveBerita = allBerita
+    .filter((b) => b.sentimenFinal === 'Positif')
+    .sort((a, b) => b.tanggal.localeCompare(a.tanggal))[0];
+  const latestNeutralBerita = allBerita
+    .filter((b) => b.sentimenFinal === 'Netral')
+    .sort((a, b) => b.tanggal.localeCompare(a.tanggal))[0];
+
+  const highlightParts: string[] = [];
+  if (leadNegativeBerita) {
+    highlightParts.push(
+      `isu kritis utama adalah "${shortenHeadline(leadNegativeBerita.judul)}" (${leadNegativeBerita.sumberMedia}, risiko ${leadNegativeBerita.tingkatRisiko})`,
     );
   }
-  if (bestPositiveTopic && (!riskiestTopic || bestPositiveTopic.topic !== riskiestTopic.topic)) {
-    topicClauseParts.push(`sentimen positif terkuat tercatat pada ${bestPositiveTopic.topic} (${bestPositiveTopic.positif} positif)`);
+  if (leadPositiveBerita) {
+    highlightParts.push(
+      `sorotan positif terbaru adalah "${shortenHeadline(leadPositiveBerita.judul)}" (${leadPositiveBerita.sumberMedia})`,
+    );
+  } else if (!leadNegativeBerita && latestNeutralBerita) {
+    highlightParts.push(
+      `berita terbaru adalah "${shortenHeadline(latestNeutralBerita.judul)}" (${latestNeutralBerita.sumberMedia})`,
+    );
   }
-  const p2 = `Dari sisi triangulasi sumber dan topik, status pemberitaan menunjukkan ${mediaConsensus} — ${mediaConsensusDetail} ${topSourceText ? `${topSourceText}.` : ''}${biasClause}${lampungClause}${topicClauseParts.length > 0 ? ` Pemetaan tematik menunjukkan ${topicClauseParts.join('; ')}.` : ''}`;
+  const lampungContextText =
+    lampungBeritaPct >= 80
+      ? `Mayoritas pemberitaan (${lampungBeritaPct}%) terkonfirmasi relevan dengan konteks wilayah Provinsi Lampung.`
+      : `Sebanyak ${lampungBeritaPct}% berita secara eksplisit memuat konteks Provinsi Lampung, sedangkan sisanya bersifat umum/nasional.`;
+  const ikhtisarIsi = `Peta isu yang terekam didominasi oleh topik ${top3TopicsText || '-'}. ${lampungContextText}${highlightParts.length > 0 ? ` Secara spesifik, ${highlightParts.join('; ')}.` : ''}`;
 
-  const p3 = `${trendDetail} Pada sisi keselarasan kalender konten, tercatat ${kontenScheduledAll} rencana konten terjadwal (${kontenTayangAll} sudah tayang / ${kontenCompletionPctAll}%)${kontenPendingQueueCount > 0 ? ` serta ${kontenPendingQueueCount} item dalam antrean usulan/revisi/review` : ''}. ${kontenAlignmentDetail}`;
+  // Aspek 3: Pergerakan Isu
+  let pergerakanExtra = '';
+  const sortedByDateAsc = [...allBerita].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+  const latestTopics = Array.from(
+    new Set(
+      sortedByDateAsc
+        .slice(Math.max(0, sortedByDateAsc.length - Math.min(3, sortedByDateAsc.length)))
+        .map((b) => b.topik),
+    ),
+  );
+  if (activeMonths.length === 1 && totalBerita >= 4) {
+    const mid = Math.floor(sortedByDateAsc.length / 2);
+    const earlyHalf = sortedByDateAsc.slice(0, mid);
+    const lateHalf = sortedByDateAsc.slice(mid);
+    const calcScore = (arr: MediaBeritaRecord[]) => {
+      let p = 0;
+      let n = 0;
+      for (const it of arr) {
+        if (it.sentimenFinal === 'Positif') p += 1;
+        else if (it.sentimenFinal === 'Negatif') n += 1;
+      }
+      return Math.round(((p - n) / arr.length) * 100);
+    };
+    const earlyScore = calcScore(earlyHalf);
+    const lateScore = calcScore(lateHalf);
+    const diff = lateScore - earlyScore;
+    pergerakanExtra = ` Di dalam bulan berjalan, paruh akhir (${lateHalf[0]?.tanggal} s.d. ${lateHalf[lateHalf.length - 1]?.tanggal}) mencatat indeks ${lateScore > 0 ? `+${lateScore}` : lateScore} dibanding paruh awal (${earlyScore > 0 ? `+${earlyScore}` : earlyScore}), atau bergeser ${diff > 0 ? `+${diff}` : diff} poin.`;
+  } else if (activeMonths.length >= 2) {
+    const latestMk = activeMonths[activeMonths.length - 1];
+    const prevMk = activeMonths[activeMonths.length - 2];
+    const latestVol = monthStatsMap.get(latestMk)?.total || 0;
+    const prevVol = monthStatsMap.get(prevMk)?.total || 0;
+    const volText =
+      latestVol > prevVol
+        ? `naik dari ${prevVol} menjadi ${latestVol} berita`
+        : latestVol < prevVol
+          ? `turun dari ${prevVol} menjadi ${latestVol} berita`
+          : `stabil pada ${latestVol} berita`;
+    pergerakanExtra = ` Dari sisi intensitas liputan, volume pemberitaan ${volText}.`;
+  }
+  const pergerakanIsi = `${trendDetail}${pergerakanExtra}${latestTopics.length > 0 ? ` Topik yang paling aktif muncul pada rekaman terbaru meliputi ${latestTopics.join(', ')}.` : ''}`;
+
+  // Aspek 4: Framing Isu
+  const framingStats = detectFramingSummary(allBerita);
+  const framingTopText = framingStats.counts
+    .slice(0, 2)
+    .map((f) => `${f.label} (${f.pct}%)`)
+    .join(' dan ');
+  const topSourceText = sourceBreakdown[0]
+    ? `${sourceBreakdown[0].name} menjadi kontributor terbesar (${sourceBreakdown[0].count} berita / ${sourceBreakdown[0].sharePct}%)`
+    : '';
+  const biasClause = singleSourceConcentrationWarning
+    ? ` Konsentrasi pemberitaan pada satu sumber masih tinggi sehingga perlu kewaspadaan terhadap potensi bias sudut pandang.`
+    : '';
+  const lampungSources = sourceBreakdown.filter((s) => s.isLampung);
+  const nonLampungSources = sourceBreakdown.filter((s) => !s.isLampung);
+  let regionalFramingClause = '';
+  if (lampungSources.length > 0 && nonLampungSources.length > 0) {
+    const lNeg = lampungSources.reduce((acc, s) => acc + s.negatif, 0);
+    const lPos = lampungSources.reduce((acc, s) => acc + s.positif, 0);
+    const nNeg = nonLampungSources.reduce((acc, s) => acc + s.negatif, 0);
+    const nPos = nonLampungSources.reduce((acc, s) => acc + s.positif, 0);
+    regionalFramingClause = ` Perbandingan lintas cakupan menunjukkan media berciri Lampung (${lampungSources.length} sumber) memuat ${lPos} positif / ${lNeg} negatif, sedangkan media umum/nasional (${nonLampungSources.length} sumber) memuat ${nPos} positif / ${nNeg} negatif.`;
+  }
+  const framingIsi = `Triangulasi lintas ${uniqueMediaCount} sumber media menunjukkan status ${mediaConsensus}: ${mediaConsensusDetail}${topSourceText ? ` ${topSourceText}.` : ''}${biasClause} Berdasarkan pola diksi judul dan cuplikan, bingkai (framing) pemberitaan paling menonjol adalah ${framingTopText || 'Informasi Umum & Faktual'}.${regionalFramingClause}`;
+
+  // Aspek 5: Simpulan
+  const nextFocusText =
+    unaddressedHighRiskBerita.length > 0 && riskiestTopic
+      ? `Prioritas jangka pendek adalah segera menutup celah respons pada topik ${riskiestTopic.topic} melalui klarifikasi berbasis data sekaligus menjaga eksposur positif di topik unggulan.`
+      : positifCount > negatifCount
+        ? `Posisi reputasi saat ini kondusif; fokus berikutnya adalah mempertahankan momentum positif, memperluas edukasi pada berita netral, dan menuntaskan jadwal konten rutin.`
+        : `Fokus utama adalah mengubah persepsi publik melalui edukasi faktual lintas kanal, penguatan kualitas data kliping, dan koordinasi cepat antarunit terkait.`;
+  const simpulanIsi = `Secara keseluruhan, triangulasi seluruh ${totalBerita} berita menunjukkan kekuatan data tingkat ${triangulationStrength} dengan posisi nada ${dominantTone} (indeks ${scoreFormatted}). Pada sisi tindak lanjut, tercatat ${kontenScheduledAll} rencana konten terjadwal (${kontenTayangAll} tayang / ${kontenCompletionPctAll}%)${kontenPendingQueueCount > 0 ? ` dan ${kontenPendingQueueCount} item dalam antrean usulan/revisi/review` : ''} dengan status keselarasan ${kontenAlignmentLabel}. ${nextFocusText}`;
+
+  const narasiAspek: MediaNarrativeAspect[] = [
+    {
+      nomor: 1,
+      key: 'sentimen',
+      judul: 'Sentimen',
+      ringkasanLabel: `${dominantTone} (${scoreFormatted})`,
+      isi: sentimenIsi,
+    },
+    {
+      nomor: 2,
+      key: 'ikhtisar',
+      judul: 'Ikhtisar Berita / Isu',
+      ringkasanLabel: topTopic ? `${topTopic.topic} · ${totalBerita} berita` : `${totalBerita} berita`,
+      isi: ikhtisarIsi,
+    },
+    {
+      nomor: 3,
+      key: 'pergerakan',
+      judul: 'Pergerakan Isu',
+      ringkasanLabel:
+        trendDirection === 'Membaik' || trendDirection === 'Menurun'
+          ? `${trendDirection} (${trendDeltaScore > 0 ? `+${trendDeltaScore}` : trendDeltaScore} poin)`
+          : trendDirection,
+      isi: pergerakanIsi,
+    },
+    {
+      nomor: 4,
+      key: 'framing',
+      judul: 'Framing Isu',
+      ringkasanLabel: framingStats.dominantLabel,
+      isi: framingIsi,
+    },
+    {
+      nomor: 5,
+      key: 'simpulan',
+      judul: 'Simpulan',
+      ringkasanLabel: `Triangulasi ${triangulationStrength} · ${kontenAlignmentLabel}`,
+      isi: simpulanIsi,
+    },
+  ];
+
+  const narasiParagraf = narasiAspek.map((aspek) => `${aspek.nomor}. ${aspek.judul}: ${aspek.isi}`);
 
   // 7. Rekomendasi Strategi Konten (dinamis & diprioritaskan)
   const rekomendasi: MediaContentRecommendation[] = [];
@@ -1292,7 +1548,9 @@ export function buildMediaSentimentSynthesis(
     kontenLinkedToNegatifCount,
     kontenAlignmentLabel,
     kontenAlignmentDetail,
-    narasiParagraf: [p1, p2, p3],
+    framingDominan: framingStats.dominantLabel,
+    narasiAspek,
+    narasiParagraf,
     rekomendasiStrategi,
   };
 }
@@ -1306,16 +1564,14 @@ export function formatMediaNarrativeForCopy(
     `Basis Data: ${synthesis.totalBerita} berita tercatat${synthesis.dateFrom ? ` (${synthesis.dateFrom} s.d. ${synthesis.dateTo})` : ''}`,
     `Posisi Nada: *${synthesis.dominantTone}* · Kekuatan Triangulasi: *${synthesis.triangulationStrength}*`,
     '',
-    ...synthesis.narasiParagraf.flatMap((p) => [p, '']),
-    `*MATRIKS TRIANGULASI:*`,
-    `- Sumber Media: ${synthesis.mediaConsensus} (${synthesis.uniqueMediaCount} media, ${synthesis.lampungBeritaPct}% konteks Lampung)`,
-    `- Topik & Risiko: ${synthesis.topTopic ? `Dominan ${synthesis.topTopic.topic}` : '-'}${synthesis.riskiestTopic ? ` · Risiko utama ${synthesis.riskiestTopic.topic} (${synthesis.riskiestTopic.negatif} negatif)` : ''}`,
-    `- Arah Tren: ${synthesis.trendDirection} — ${synthesis.trendDetail}`,
-    `- Kalender Konten: ${synthesis.kontenAlignmentLabel} (${synthesis.kontenAlignmentDetail})`,
+    ...synthesis.narasiAspek.flatMap((aspek) => [
+      `*${aspek.nomor}. ${aspek.judul.toUpperCase()}* (${aspek.ringkasanLabel})`,
+      aspek.isi,
+      '',
+    ]),
   ];
 
   if (synthesis.rekomendasiStrategi.length > 0) {
-    lines.push('');
     lines.push(`*REKOMENDASI STRATEGI KONTEN:*`);
     synthesis.rekomendasiStrategi.forEach((rec, idx) => {
       lines.push(

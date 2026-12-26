@@ -498,9 +498,26 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
               </div>
             )}
 
-            <div className="mt-3.5 space-y-2.5 text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">
-              {synthesis.narasiParagraf.map((paragraf, idx) => (
-                <p key={idx}>{paragraf}</p>
+            <div className="mt-3.5 divide-y divide-[#E5EAF1] rounded-xl border border-[#E5EAF1] bg-[#FCFDFE] dark:divide-[#243B61] dark:border-[#243B61] dark:bg-[#0B1930]/60">
+              {synthesis.narasiAspek.map((aspek) => (
+                <div key={aspek.key} className="flex gap-3 p-3.5 sm:p-4">
+                  <span className="font-mono-tabular flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#EEF2F8] text-xs font-bold text-pintu-ink dark:bg-[#173056] dark:text-pintu-accent-dark">
+                    {aspek.nomor}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                      <h4 className="font-display text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+                        {aspek.judul}
+                      </h4>
+                      <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        {aspek.ringkasanLabel}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">
+                      {aspek.isi}
+                    </p>
+                  </div>
+                </div>
               ))}
             </div>
 

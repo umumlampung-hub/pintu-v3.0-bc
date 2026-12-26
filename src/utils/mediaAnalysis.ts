@@ -640,6 +640,695 @@ export function buildMediaWhatsAppSummary(params: {
   return lines.join('\n');
 }
 
+export type TriangulationStrength = 'Rendah' | 'Sedang' | 'Tinggi';
+export type OverallSentimentTone =
+  | 'Sangat Positif'
+  | 'Cenderung Positif'
+  | 'Berimbang / Netral'
+  | 'Waspada'
+  | 'Kritis';
+export type MediaConsensusLabel =
+  | 'Konsensus Positif'
+  | 'Konsensus Negatif'
+  | 'Beragam Nada'
+  | 'Terbatas';
+export type TrendDirectionLabel = 'Membaik' | 'Menurun' | 'Stabil' | 'Data Awal';
+export type RecommendationPriority = 'Tinggi' | 'Sedang' | 'Rendah';
+
+export interface MediaSourceBreakdown {
+  name: string;
+  count: number;
+  positif: number;
+  netral: number;
+  negatif: number;
+  sharePct: number;
+  isLampung: boolean;
+}
+
+export interface MediaTopicBreakdown {
+  topic: MediaTopic;
+  count: number;
+  positif: number;
+  netral: number;
+  negatif: number;
+  highRisk: number;
+  linkedKontenCount: number;
+}
+
+export interface MediaContentRecommendation {
+  id: string;
+  prioritas: RecommendationPriority;
+  pilar: string;
+  judul: string;
+  alasanData: string;
+  formatKanal: string;
+  sudutPesan: string;
+  targetWaktu: string;
+  relatedBerita?: MediaBeritaRecord;
+}
+
+export interface MediaSentimentSynthesis {
+  totalBerita: number;
+  dateFrom: string;
+  dateTo: string;
+  scopedMonthKey: string;
+  scopedBeritaCount: number;
+  positifCount: number;
+  netralCount: number;
+  negatifCount: number;
+  positifPct: number;
+  netralPct: number;
+  negatifPct: number;
+  netSentimentScore: number;
+  highRiskCount: number;
+  verifiedCount: number;
+  verifiedPct: number;
+  dominantTone: OverallSentimentTone;
+  triangulationStrength: TriangulationStrength;
+  triangulationNote: string;
+  uniqueMediaCount: number;
+  lampungMediaCount: number;
+  lampungBeritaPct: number;
+  topSourceSharePct: number;
+  singleSourceConcentrationWarning: boolean;
+  mediaConsensus: MediaConsensusLabel;
+  mediaConsensusDetail: string;
+  sourceBreakdown: MediaSourceBreakdown[];
+  topicBreakdown: MediaTopicBreakdown[];
+  topTopic: MediaTopicBreakdown | null;
+  riskiestTopic: MediaTopicBreakdown | null;
+  bestPositiveTopic: MediaTopicBreakdown | null;
+  unaddressedNegativeTopics: MediaTopicBreakdown[];
+  unaddressedHighRiskBerita: MediaBeritaRecord[];
+  trendDirection: TrendDirectionLabel;
+  trendDeltaScore: number;
+  trendDetail: string;
+  kontenTotalAll: number;
+  kontenScheduledAll: number;
+  kontenTayangAll: number;
+  kontenCompletionPctAll: number;
+  kontenPendingQueueCount: number;
+  kontenLinkedToNegatifCount: number;
+  kontenAlignmentLabel: string;
+  kontenAlignmentDetail: string;
+  narasiParagraf: string[];
+  rekomendasiStrategi: MediaContentRecommendation[];
+}
+
+const TOPIC_MATCH_KEYWORDS: Record<MediaTopic, string[]> = {
+  'APBN & TKD': ['apbn', 'tkd', 'dana desa', 'dak', 'dau', 'dbh', 'dipa', 'anggaran', 'transfer ke daerah', 'belanja negara'],
+  'KUR & UMi': ['kur', 'umi', 'ultra mikro', 'umkm', 'pembiayaan', 'kredit usaha', 'debitur'],
+  'Kinerja Layanan': ['layanan', 'ikpa', 'kppn', 'penghargaan', 'wtp', 'wbk', 'wbbm', 'zona integritas', 'bimtek', 'sosialisasi', 'asistensi'],
+  'Opini & RCE': ['rce', 'alco', 'kfr', 'fiskal', 'opini', 'inflasi', 'ekonomi', 'pdrb', 'literasi'],
+  'Isu & Keluhan': ['klarifikasi', 'tanggapan', 'keluhan', 'respons', 'pengaduan', 'isu', 'integritas', 'pungli', 'gratifikasi'],
+  Lainnya: [],
+};
+
+function matchesKontenToTopic(konten: KontenRencanaRecord, topic: MediaTopic, beritaById: Map<string, MediaBeritaRecord>): boolean {
+  if (konten.linkedBeritaId) {
+    const linked = beritaById.get(konten.linkedBeritaId);
+    if (linked && linked.topik === topic) return true;
+  }
+  const kwList = TOPIC_MATCH_KEYWORDS[topic] || [];
+  if (kwList.length === 0) return false;
+  const hay = `${konten.judul} ${konten.catatan || ''}`.toLowerCase();
+  return kwList.some((kw) => hay.includes(kw));
+}
+
+function getTopicContentGuidance(topic: MediaTopic): { format: string; angle: string } {
+  switch (topic) {
+    case 'APBN & TKD':
+      return {
+        format: 'Infografis carousel Instagram, rilis data Website & Press Release',
+        angle: 'Sajikan data realisasi APBN/TKD Lampung secara transparan lengkap dengan dampak nyata ke daerah dan penjelasan kendala teknis bila ada.',
+      };
+    case 'KUR & UMi':
+      return {
+        format: 'Video pendek TikTok/Instagram Reels & panduan ringkas Website',
+        angle: 'Soroti kemudahan akses, kisah penerima manfaat UMKM lokal Lampung, dan kanal pengaduan resmi bagi pelaku usaha.',
+      };
+    case 'Kinerja Layanan':
+      return {
+        format: 'Infografis capaian Instagram, berita Website & testimoni mitra kerja',
+        angle: 'Tampilkan standar SLA layanan, inovasi digital perbendaharaan, dan penguatan komitmen Zona Integritas bebas biaya.',
+      };
+    case 'Opini & RCE':
+      return {
+        format: 'Artikel opini Website, ringkasan eksekutif Instagram & video explainer YouTube',
+        angle: 'Terjemahkan temuan fiskal regional (ALCo/KFR/RCE) ke bahasa populer yang mudah dipahami masyarakat dan pelaku usaha Lampung.',
+      };
+    case 'Isu & Keluhan':
+      return {
+        format: 'Press Release resmi, klarifikasi tertulis Website & FAQ carousel Instagram',
+        angle: 'Buka dengan fakta terverifikasi, jawab poin keluhan secara empatik tanpa defensif, dan sertakan kanal resmi tindak lanjut/pengaduan.',
+      };
+    default:
+      return {
+        format: 'Artikel Website & infografis edukasi Instagram',
+        angle: 'Berikan informasi berbasis data yang akurat, ringkas, dan relevan dengan kepentingan publik Provinsi Lampung.',
+      };
+  }
+}
+
+/**
+ * Kompilasi & triangulasi deterministik dari seluruh berita yang telah direkam
+ * terhadap sumber media, topik, tren waktu, dan kalender konten.
+ * Menghasilkan narasi eksekutif dan rekomendasi strategi konten tanpa memanggil LLM.
+ */
+export function buildMediaSentimentSynthesis(
+  allBerita: MediaBeritaRecord[],
+  allKonten: KontenRencanaRecord[],
+  scopedMonthKey: string,
+  todayWib: string,
+): MediaSentimentSynthesis {
+  const totalBerita = allBerita.length;
+  const scopedBeritaCount =
+    scopedMonthKey === 'ALL'
+      ? totalBerita
+      : allBerita.filter((b) => b.tanggal.startsWith(`${scopedMonthKey}-`)).length;
+
+  const kontenTotalAll = allKonten.length;
+  const kontenTayangAll = allKonten.filter((k) => k.status === 'Tayang').length;
+  const kontenScheduledAll = allKonten.filter(
+    (k) => k.status === 'Rencana' || k.status === 'Produksi' || k.status === 'Review' || k.status === 'Tayang',
+  ).length;
+  const kontenCompletionPctAll =
+    kontenScheduledAll > 0 ? Math.round((kontenTayangAll / kontenScheduledAll) * 100) : 0;
+  const kontenPendingQueueCount = allKonten.filter(
+    (k) => k.status === 'Usulan' || k.status === 'Perlu Revisi' || k.status === 'Review',
+  ).length;
+
+  if (totalBerita === 0) {
+    const rekomendasiStrategi: MediaContentRecommendation[] = [
+      {
+        id: 'rec-seed-data',
+        prioritas: 'Tinggi',
+        pilar: 'Fondasi Monitoring',
+        judul: 'Bangun basis data kliping dan aktifkan penarikan RSS Lampung',
+        alasanData: 'Belum ada kliping berita yang direkam sehingga triangulasi sentimen lintas media belum dapat dilakukan.',
+        formatKanal: 'Alert RSS Google News & Input Kliping Manual',
+        sudutPesan: 'Rekam minimal 5–10 berita dari sedikitnya 3 media berbeda (lokal Lampung dan nasional) pada topik APBN, TKD, KUR/UMi, serta layanan DJPb.',
+        targetWaktu: 'Minggu ini',
+      },
+      {
+        id: 'rec-base-calendar',
+        prioritas: kontenTotalAll === 0 ? 'Sedang' : 'Rendah',
+        pilar: 'Perencanaan Konten',
+        judul: 'Siapkan jadwal konten edukasi rutin selama data media terkumpul',
+        alasanData:
+          kontenTotalAll === 0
+            ? 'Kalender konten juga belum memiliki jadwal aktif.'
+            : `Saat ini tercatat ${kontenTotalAll} rencana konten (${kontenTayangAll} tayang) yang perlu dijaga kesinambungannya.`,
+        formatKanal: 'Instagram Carousel, TikTok/Reels & Website',
+        sudutPesan: 'Fokus pada literasi APBN/TKD Lampung dan pengenalan layanan perbendaharaan sembari memetakan respons publik.',
+        targetWaktu: '2 minggu ke depan',
+      },
+    ];
+
+    return {
+      totalBerita: 0,
+      dateFrom: '',
+      dateTo: '',
+      scopedMonthKey,
+      scopedBeritaCount: 0,
+      positifCount: 0,
+      netralCount: 0,
+      negatifCount: 0,
+      positifPct: 0,
+      netralPct: 0,
+      negatifPct: 0,
+      netSentimentScore: 0,
+      highRiskCount: 0,
+      verifiedCount: 0,
+      verifiedPct: 0,
+      dominantTone: 'Berimbang / Netral',
+      triangulationStrength: 'Rendah',
+      triangulationNote: 'Belum tersedia berita tercatat untuk ditriangulasi.',
+      uniqueMediaCount: 0,
+      lampungMediaCount: 0,
+      lampungBeritaPct: 0,
+      topSourceSharePct: 0,
+      singleSourceConcentrationWarning: false,
+      mediaConsensus: 'Terbatas',
+      mediaConsensusDetail: 'Belum ada sumber media yang tercatat.',
+      sourceBreakdown: [],
+      topicBreakdown: [],
+      topTopic: null,
+      riskiestTopic: null,
+      bestPositiveTopic: null,
+      unaddressedNegativeTopics: [],
+      unaddressedHighRiskBerita: [],
+      trendDirection: 'Data Awal',
+      trendDeltaScore: 0,
+      trendDetail: 'Diperlukan minimal 2 bulan pemberitaan untuk membaca arah tren.',
+      kontenTotalAll,
+      kontenScheduledAll,
+      kontenTayangAll,
+      kontenCompletionPctAll,
+      kontenPendingQueueCount,
+      kontenLinkedToNegatifCount: 0,
+      kontenAlignmentLabel: kontenTotalAll === 0 ? 'Belum Terjadwal' : 'Menunggu Data Media',
+      kontenAlignmentDetail:
+        kontenTotalAll === 0
+          ? 'Belum ada berita maupun rencana konten yang direkam.'
+          : `${kontenTotalAll} konten tercatat, menunggu kliping berita sebagai acuan penyelarasan.`,
+      narasiParagraf: [
+        'Belum ada berita yang direkam dalam basis data Analisis Media sehingga narasi hasil analisis sentimen dan triangulasi lintas sumber belum dapat disusun. Silakan lakukan perekaman kliping berita atau tarik feed Alert RSS wilayah Lampung terlebih dahulu.',
+      ],
+      rekomendasiStrategi,
+    };
+  }
+
+  // 1. Volume, tanggal, dan polaritas keseluruhan
+  const sortedDates = allBerita.map((b) => b.tanggal).filter(Boolean).sort();
+  const dateFrom = sortedDates[0] || todayWib;
+  const dateTo = sortedDates[sortedDates.length - 1] || todayWib;
+
+  let positifCount = 0;
+  let netralCount = 0;
+  let negatifCount = 0;
+  let highRiskCount = 0;
+  let verifiedCount = 0;
+  let lampungBeritaCount = 0;
+
+  const beritaById = new Map<string, MediaBeritaRecord>();
+  const sourceMap = new Map<string, { count: number; positif: number; netral: number; negatif: number; isLampung: boolean }>();
+  const topicMap = new Map<MediaTopic, { count: number; positif: number; netral: number; negatif: number; highRisk: number }>();
+
+  for (const b of allBerita) {
+    beritaById.set(b.id, b);
+    if (b.sentimenFinal === 'Positif') positifCount += 1;
+    else if (b.sentimenFinal === 'Negatif') negatifCount += 1;
+    else netralCount += 1;
+
+    if (b.tingkatRisiko === 'Tinggi') highRiskCount += 1;
+    if (b.dikoreksiManual || b.metodeAnalisis === 'NLP') verifiedCount += 1;
+
+    const isLampung = matchesLampungRegion(b);
+    if (isLampung) lampungBeritaCount += 1;
+
+    const srcKey = b.sumberMedia.trim() || 'Tidak Diketahui';
+    const src = sourceMap.get(srcKey) || { count: 0, positif: 0, netral: 0, negatif: 0, isLampung: false };
+    src.count += 1;
+    if (isLampung) src.isLampung = true;
+    if (b.sentimenFinal === 'Positif') src.positif += 1;
+    else if (b.sentimenFinal === 'Negatif') src.negatif += 1;
+    else src.netral += 1;
+    sourceMap.set(srcKey, src);
+
+    const tp = topicMap.get(b.topik) || { count: 0, positif: 0, netral: 0, negatif: 0, highRisk: 0 };
+    tp.count += 1;
+    if (b.sentimenFinal === 'Positif') tp.positif += 1;
+    else if (b.sentimenFinal === 'Negatif') tp.negatif += 1;
+    else tp.netral += 1;
+    if (b.tingkatRisiko === 'Tinggi') tp.highRisk += 1;
+    topicMap.set(b.topik, tp);
+  }
+
+  const positifPct = Math.round((positifCount / totalBerita) * 100);
+  const netralPct = Math.round((netralCount / totalBerita) * 100);
+  const negatifPct = Math.round((negatifCount / totalBerita) * 100);
+  const netSentimentScore = Math.round(((positifCount - negatifCount) / totalBerita) * 100);
+  const verifiedPct = Math.round((verifiedCount / totalBerita) * 100);
+  const lampungBeritaPct = Math.round((lampungBeritaCount / totalBerita) * 100);
+
+  let dominantTone: OverallSentimentTone = 'Berimbang / Netral';
+  if (netSentimentScore >= 40 && highRiskCount === 0) dominantTone = 'Sangat Positif';
+  else if (netSentimentScore >= 15) dominantTone = 'Cenderung Positif';
+  else if (netSentimentScore <= -30 || highRiskCount >= 3 || (negatifPct >= 50 && totalBerita >= 2)) dominantTone = 'Kritis';
+  else if (netSentimentScore < -10 || highRiskCount >= 1) dominantTone = 'Waspada';
+
+  // 2. Triangulasi sumber media
+  const sourceBreakdown: MediaSourceBreakdown[] = Array.from(sourceMap.entries())
+    .map(([name, st]) => ({
+      name,
+      count: st.count,
+      positif: st.positif,
+      netral: st.netral,
+      negatif: st.negatif,
+      sharePct: Math.round((st.count / totalBerita) * 100),
+      isLampung: st.isLampung,
+    }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'id'));
+
+  const uniqueMediaCount = sourceBreakdown.length;
+  const lampungMediaCount = sourceBreakdown.filter((s) => s.isLampung).length;
+  const topSourceSharePct = sourceBreakdown[0]?.sharePct || 0;
+  const singleSourceConcentrationWarning =
+    totalBerita >= 2 && (uniqueMediaCount <= 1 || (uniqueMediaCount >= 2 && topSourceSharePct >= 55));
+
+  let mediaWithPos = 0;
+  let mediaWithNeg = 0;
+  for (const s of sourceBreakdown) {
+    if (s.positif > 0) mediaWithPos += 1;
+    if (s.negatif > 0) mediaWithNeg += 1;
+  }
+
+  let mediaConsensus: MediaConsensusLabel = 'Terbatas';
+  let mediaConsensusDetail = '';
+  if (uniqueMediaCount < 2) {
+    mediaConsensus = 'Terbatas';
+    mediaConsensusDetail = `Pemberitaan baru bersumber dari ${uniqueMediaCount} media (${sourceBreakdown[0]?.name || '-'}), sehingga belum terverifikasi lintas outlet.`;
+  } else if (mediaWithNeg > 0 && mediaWithPos === 0 && mediaWithNeg / uniqueMediaCount >= 0.5) {
+    mediaConsensus = 'Konsensus Negatif';
+    mediaConsensusDetail = `${mediaWithNeg} dari ${uniqueMediaCount} media memuat nada negatif tanpa penyeimbang positif.`;
+  } else if (mediaWithPos > 0 && mediaWithNeg === 0 && mediaWithPos / uniqueMediaCount >= 0.5) {
+    mediaConsensus = 'Konsensus Positif';
+    mediaConsensusDetail = `${mediaWithPos} dari ${uniqueMediaCount} media serempak memberitakan sentimen positif.`;
+  } else if (mediaWithPos > 0 && mediaWithNeg > 0) {
+    mediaConsensus = 'Beragam Nada';
+    mediaConsensusDetail = `${mediaWithPos} media memuat berita positif dan ${mediaWithNeg} media memuat kritik/risiko; perlu pemetaan sudut pandang.`;
+  } else {
+    mediaConsensus = 'Beragam Nada';
+    mediaConsensusDetail = `Mayoritas dari ${uniqueMediaCount} media memberitakan secara informatif/netral.`;
+  }
+
+  // 3. Triangulasi topik & keselarasan konten
+  const topicBreakdown: MediaTopicBreakdown[] = Array.from(topicMap.entries())
+    .map(([topic, st]) => ({
+      topic,
+      count: st.count,
+      positif: st.positif,
+      netral: st.netral,
+      negatif: st.negatif,
+      highRisk: st.highRisk,
+      linkedKontenCount: allKonten.filter((k) => matchesKontenToTopic(k, topic, beritaById)).length,
+    }))
+    .sort((a, b) => b.count - a.count || b.negatif - a.negatif || a.topic.localeCompare(b.topic, 'id'));
+
+  const topTopic = topicBreakdown[0] || null;
+  const riskiestTopic =
+    [...topicBreakdown]
+      .filter((t) => t.negatif > 0 || t.highRisk > 0)
+      .sort((a, b) => b.highRisk - a.highRisk || b.negatif - a.negatif || b.count - a.count)[0] || null;
+  const bestPositiveTopic =
+    [...topicBreakdown]
+      .filter((t) => t.positif > 0)
+      .sort((a, b) => b.positif - a.positif || a.negatif - b.negatif)[0] || null;
+
+  const negativeBeritaIds = new Set(allBerita.filter((b) => b.sentimenFinal === 'Negatif').map((b) => b.id));
+  const linkedNegBeritaIds = new Set(
+    allKonten
+      .filter((k) => k.linkedBeritaId && negativeBeritaIds.has(k.linkedBeritaId))
+      .map((k) => k.linkedBeritaId as string),
+  );
+  const kontenLinkedToNegatifCount = linkedNegBeritaIds.size;
+
+  const unaddressedNegativeTopics = topicBreakdown.filter((t) => t.negatif > 0 && t.linkedKontenCount === 0);
+  const riskWeight: Record<MediaRiskLevel, number> = { Tinggi: 0, Sedang: 1, Rendah: 2 };
+  const unaddressedHighRiskBerita = allBerita
+    .filter((b) => b.sentimenFinal === 'Negatif' && !linkedNegBeritaIds.has(b.id))
+    .sort((a, b) => riskWeight[a.tingkatRisiko] - riskWeight[b.tingkatRisiko] || b.tanggal.localeCompare(a.tanggal));
+
+  let kontenAlignmentLabel = 'Selaras';
+  let kontenAlignmentDetail = '';
+  if (negatifCount > 0 && kontenLinkedToNegatifCount === 0 && unaddressedNegativeTopics.length > 0) {
+    kontenAlignmentLabel = 'Ada Celah Respons';
+    kontenAlignmentDetail = `${unaddressedNegativeTopics.length} topik negatif belum memiliki konten respons atau jadwal terkait.`;
+  } else if (negatifCount > 0 && kontenLinkedToNegatifCount < negatifCount) {
+    kontenAlignmentLabel = 'Sebagian Tertangani';
+    kontenAlignmentDetail = `${kontenLinkedToNegatifCount} dari ${negatifCount} berita negatif sudah tertaut ke rencana konten respons.`;
+  } else if (negatifCount > 0 && kontenLinkedToNegatifCount >= negatifCount) {
+    kontenAlignmentLabel = 'Terrespons Penuh';
+    kontenAlignmentDetail = `Seluruh ${negatifCount} berita negatif telah ditindaklanjuti dengan rencana konten.`;
+  } else if (kontenScheduledAll === 0) {
+    kontenAlignmentLabel = 'Perlu Dijadwalkan';
+    kontenAlignmentDetail = 'Belum ada konten terjadwal untuk memperkuat momentum sentimen saat ini.';
+  } else {
+    kontenAlignmentLabel = 'Selaras';
+    kontenAlignmentDetail = `${kontenTayangAll} dari ${kontenScheduledAll} konten terjadwal telah tayang (${kontenCompletionPctAll}%).`;
+  }
+
+  // 4. Triangulasi tren waktu (bandingkan bulan dengan data terbaru vs bulan berdata sebelumnya)
+  const monthStatsMap = new Map<string, { pos: number; neg: number; total: number }>();
+  for (const b of allBerita) {
+    const mk = b.tanggal.slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(mk)) continue;
+    const ms = monthStatsMap.get(mk) || { pos: 0, neg: 0, total: 0 };
+    ms.total += 1;
+    if (b.sentimenFinal === 'Positif') ms.pos += 1;
+    else if (b.sentimenFinal === 'Negatif') ms.neg += 1;
+    monthStatsMap.set(mk, ms);
+  }
+  const activeMonths = Array.from(monthStatsMap.keys()).sort();
+  let trendDirection: TrendDirectionLabel = 'Data Awal';
+  let trendDeltaScore = 0;
+  let trendDetail = '';
+
+  if (activeMonths.length >= 2) {
+    const latestMk = activeMonths[activeMonths.length - 1];
+    const prevMk = activeMonths[activeMonths.length - 2];
+    const latest = monthStatsMap.get(latestMk)!;
+    const prev = monthStatsMap.get(prevMk)!;
+    const latestScore = Math.round(((latest.pos - latest.neg) / latest.total) * 100);
+    const prevScore = Math.round(((prev.pos - prev.neg) / prev.total) * 100);
+    trendDeltaScore = latestScore - prevScore;
+    if (trendDeltaScore >= 10) trendDirection = 'Membaik';
+    else if (trendDeltaScore <= -10) trendDirection = 'Menurun';
+    else trendDirection = 'Stabil';
+    const sign = trendDeltaScore > 0 ? '+' : '';
+    trendDetail = `Indeks ${formatMonthLabelIndo(latestMk, true)} (${latestScore > 0 ? `+${latestScore}` : latestScore}) dibanding ${formatMonthLabelIndo(prevMk, true)} (${prevScore > 0 ? `+${prevScore}` : prevScore}) bergeser ${sign}${trendDeltaScore} poin.`;
+  } else if (activeMonths.length === 1) {
+    trendDirection = 'Data Awal';
+    trendDetail = `Seluruh kliping saat ini terkumpul pada ${formatMonthLabelIndo(activeMonths[0])}; tren antarbulan muncul setelah ada data bulan lain.`;
+  } else {
+    trendDetail = 'Belum cukup variasi tanggal untuk menghitung arah tren antarbulan.';
+  }
+
+  // 5. Kekuatan triangulasi data
+  let strengthScore = 0;
+  if (totalBerita >= 10) strengthScore += 2;
+  else if (totalBerita >= 5) strengthScore += 1;
+  if (uniqueMediaCount >= 4) strengthScore += 2;
+  else if (uniqueMediaCount >= 2) strengthScore += 1;
+  if (verifiedPct >= 50) strengthScore += 1;
+
+  let triangulationStrength: TriangulationStrength = 'Rendah';
+  let triangulationNote = '';
+  if (strengthScore >= 4) {
+    triangulationStrength = 'Tinggi';
+    triangulationNote = `Kompilasi kuat: ${totalBerita} berita dari ${uniqueMediaCount} media berbeda (${verifiedPct}% tervalidasi NLP/koreksi manual).`;
+  } else if (strengthScore >= 2) {
+    triangulationStrength = 'Sedang';
+    triangulationNote = `Kompilasi memadai (${totalBerita} berita, ${uniqueMediaCount} media), namun disarankan memperluas sumber atau verifikasi manual.`;
+  } else {
+    triangulationStrength = 'Rendah';
+    triangulationNote = `Sampel masih terbatas (${totalBerita} berita, ${uniqueMediaCount} media); interpretasi perlu dilengkapi pemantauan lanjutan.`;
+  }
+
+  // 6. Susun Narasi Eksekutif (3 paragraf terstruktur)
+  const periodRangeText =
+    dateFrom === dateTo
+      ? `pada tanggal ${dateFrom}`
+      : `dalam rentang ${dateFrom} hingga ${dateTo}`;
+  const scoreFormatted = netSentimentScore > 0 ? `+${netSentimentScore}` : `${netSentimentScore}`;
+
+  const p1 = `Berdasarkan kompilasi seluruh ${totalBerita} kliping berita yang telah direkam ${periodRangeText} dari ${uniqueMediaCount} sumber media, nada pemberitaan secara umum berada pada posisi ${dominantTone} dengan indeks sentimen bersih ${scoreFormatted}. Rinciannya terdiri atas ${positifCount} berita positif (${positifPct}%), ${netralCount} berita netral (${netralPct}%), dan ${negatifCount} berita negatif (${negatifPct}%)${highRiskCount > 0 ? `, termasuk ${highRiskCount} berita berisiko tinggi yang perlu perhatian prioritas` : ''}.`;
+
+  const topSourceText = sourceBreakdown[0]
+    ? `Sumber paling aktif adalah ${sourceBreakdown[0].name} (${sourceBreakdown[0].count} berita / ${sourceBreakdown[0].sharePct}%)`
+    : '';
+  const biasClause = singleSourceConcentrationWarning
+    ? ` Konsentrasi sumber masih tinggi sehingga temuan ini berpotensi bias terhadap satu sudut pandang media.`
+    : '';
+  const lampungClause =
+    lampungBeritaPct >= 80
+      ? ` Mayoritas kliping (${lampungBeritaPct}%) terkonfirmasi relevan dengan konteks wilayah Lampung.`
+      : ` Sekitar ${lampungBeritaPct}% kliping teridentifikasi secara eksplisit memuat referensi wilayah Lampung, sisanya bersifat umum/nasional.`;
+  const topicClauseParts: string[] = [];
+  if (topTopic) topicClauseParts.push(`topik paling dominan adalah ${topTopic.topic} (${topTopic.count} berita)`);
+  if (riskiestTopic) {
+    topicClauseParts.push(
+      `konsentrasi risiko negatif tertinggi berada pada ${riskiestTopic.topic} (${riskiestTopic.negatif} negatif${riskiestTopic.highRisk > 0 ? `, ${riskiestTopic.highRisk} risiko tinggi` : ''})`,
+    );
+  }
+  if (bestPositiveTopic && (!riskiestTopic || bestPositiveTopic.topic !== riskiestTopic.topic)) {
+    topicClauseParts.push(`sentimen positif terkuat tercatat pada ${bestPositiveTopic.topic} (${bestPositiveTopic.positif} positif)`);
+  }
+  const p2 = `Dari sisi triangulasi sumber dan topik, status pemberitaan menunjukkan ${mediaConsensus} — ${mediaConsensusDetail} ${topSourceText ? `${topSourceText}.` : ''}${biasClause}${lampungClause}${topicClauseParts.length > 0 ? ` Pemetaan tematik menunjukkan ${topicClauseParts.join('; ')}.` : ''}`;
+
+  const p3 = `${trendDetail} Pada sisi keselarasan kalender konten, tercatat ${kontenScheduledAll} rencana konten terjadwal (${kontenTayangAll} sudah tayang / ${kontenCompletionPctAll}%)${kontenPendingQueueCount > 0 ? ` serta ${kontenPendingQueueCount} item dalam antrean usulan/revisi/review` : ''}. ${kontenAlignmentDetail}`;
+
+  // 7. Rekomendasi Strategi Konten (dinamis & diprioritaskan)
+  const rekomendasi: MediaContentRecommendation[] = [];
+
+  if (unaddressedHighRiskBerita.length > 0 && riskiestTopic) {
+    const leadBerita = unaddressedHighRiskBerita[0];
+    const guidance = getTopicContentGuidance(riskiestTopic.topic);
+    rekomendasi.push({
+      id: 'rec-crisis-response',
+      prioritas: 'Tinggi',
+      pilar: 'Respons Cepat & Klarifikasi',
+      judul: `Terbitkan konten klarifikasi terukur untuk topik ${riskiestTopic.topic}`,
+      alasanData: `Terdapat ${unaddressedHighRiskBerita.length} berita negatif belum tertaut ke konten respons${highRiskCount > 0 ? ` (${highRiskCount} risiko tinggi)` : ''}, termasuk "${leadBerita.judul.slice(0, 72)}${leadBerita.judul.length > 72 ? '…' : ''}".`,
+      formatKanal: guidance.format,
+      sudutPesan: guidance.angle,
+      targetWaktu: highRiskCount > 0 ? 'Dalam 24 jam' : '1–3 hari kerja',
+      relatedBerita: leadBerita,
+    });
+  } else if (negatifCount > 0 && riskiestTopic) {
+    const guidance = getTopicContentGuidance(riskiestTopic.topic);
+    rekomendasi.push({
+      id: 'rec-monitor-response',
+      prioritas: 'Sedang',
+      pilar: 'Mitigasi & Pengawalan Isu',
+      judul: `Kawal penayangan dan tindak lanjut isu pada topik ${riskiestTopic.topic}`,
+      alasanData: `Seluruh ${negatifCount} berita negatif sudah tertaut ke rencana konten; pastikan eksekusi tepat waktu agar isu tidak kembali mencuat.`,
+      formatKanal: guidance.format,
+      sudutPesan: guidance.angle,
+      targetWaktu: 'Pekan ini',
+    });
+  }
+
+  if (bestPositiveTopic && positifCount > 0) {
+    const guidance = getTopicContentGuidance(bestPositiveTopic.topic);
+    rekomendasi.push({
+      id: 'rec-amplify-positive',
+      prioritas: negatifCount === 0 ? 'Tinggi' : 'Sedang',
+      pilar: 'Amplifikasi Capaian',
+      judul: `Gandakan jangkauan sentimen positif pada topik ${bestPositiveTopic.topic}`,
+      alasanData: `Tercatat ${bestPositiveTopic.positif} berita positif di topik ${bestPositiveTopic.topic} (${positifPct}% dari seluruh kliping bernada positif).`,
+      formatKanal: guidance.format,
+      sudutPesan: `Kemas ulang capaian dan data terverifikasi menjadi cerita visual ringkas berorientasi manfaat bagi masyarakat Lampung.`,
+      targetWaktu: '1–2 konten per minggu',
+    });
+  }
+
+  if (netralPct >= 35 || (topTopic && topTopic.netral >= 2)) {
+    const eduTopic = topTopic ? topTopic.topic : 'APBN & TKD';
+    const guidance = getTopicContentGuidance(eduTopic);
+    rekomendasi.push({
+      id: 'rec-educate-neutral',
+      prioritas: 'Sedang',
+      pilar: 'Edukasi & Pembentukan Persepsi',
+      judul: `Konversi pemberitaan netral topik ${eduTopic} menjadi literasi publik`,
+      alasanData: `${netralCount} berita (${netralPct}%) masih bernada netral/informatif sehingga peluang mengarahkan pemahaman publik sangat terbuka.`,
+      formatKanal: guidance.format,
+      sudutPesan: guidance.angle,
+      targetWaktu: '2–4 konten per bulan',
+    });
+  }
+
+  if (kontenScheduledAll === 0 || kontenCompletionPctAll < 50 || kontenPendingQueueCount >= 3) {
+    rekomendasi.push({
+      id: 'rec-calendar-execution',
+      prioritas: kontenScheduledAll === 0 ? 'Tinggi' : 'Sedang',
+      pilar: 'Eksekusi Kalender Konten',
+      judul:
+        kontenScheduledAll === 0
+          ? 'Susun jadwal publikasi rutin selaras dengan topik pemberitaan'
+          : 'Tuntaskan antrean produksi dan review untuk meningkatkan rasio tayang',
+      alasanData:
+        kontenScheduledAll === 0
+          ? 'Belum ada rencana konten terjadwal yang mendampingi pemantauan media saat ini.'
+          : `Rasio tayang baru ${kontenCompletionPctAll}% (${kontenTayangAll}/${kontenScheduledAll})${kontenPendingQueueCount > 0 ? ` dengan ${kontenPendingQueueCount} item menunggu di antrean usulan/revisi/review` : ''}.`,
+      formatKanal: 'Kalender Konten Lintas Kanal (Instagram, TikTok, Website)',
+      sudutPesan: 'Terapkan ritme 2 konten edukasi/capaian per minggu dan sediakan slot tanggap cepat apabila muncul berita berisiko sedang/tinggi.',
+      targetWaktu: 'Siklus mingguan',
+    });
+  }
+
+  if (triangulationStrength !== 'Tinggi' || singleSourceConcentrationWarning) {
+    rekomendasi.push({
+      id: 'rec-triangulation-quality',
+      prioritas: 'Rendah',
+      pilar: 'Penguatan Data & Triangulasi',
+      judul: 'Perluas variasi sumber media lokal dan validasi sentimen manual',
+      alasanData: singleSourceConcentrationWarning
+        ? `Porsi ${sourceBreakdown[0]?.name || 'media utama'} mencapai ${topSourceSharePct}% dari ${uniqueMediaCount} media yang tercatat.`
+        : `Kekuatan triangulasi saat ini berada di tingkat ${triangulationStrength} (${totalBerita} berita, ${uniqueMediaCount} media, ${verifiedPct}% tervalidasi).`,
+      formatKanal: 'Pengaturan Kata Kunci RSS & Review Kliping',
+      sudutPesan: 'Tambahkan label kata kunci lokal Lampung (kabupaten/kota, TKD, UMKM) dan lakukan koreksi manual agar analisis makin presisi.',
+      targetWaktu: 'Evaluasi akhir bulan',
+    });
+  }
+
+  const priorityOrder: Record<RecommendationPriority, number> = { Tinggi: 0, Sedang: 1, Rendah: 2 };
+  const rekomendasiStrategi = rekomendasi
+    .sort((a, b) => priorityOrder[a.prioritas] - priorityOrder[b.prioritas])
+    .slice(0, 5);
+
+  return {
+    totalBerita,
+    dateFrom,
+    dateTo,
+    scopedMonthKey,
+    scopedBeritaCount,
+    positifCount,
+    netralCount,
+    negatifCount,
+    positifPct,
+    netralPct,
+    negatifPct,
+    netSentimentScore,
+    highRiskCount,
+    verifiedCount,
+    verifiedPct,
+    dominantTone,
+    triangulationStrength,
+    triangulationNote,
+    uniqueMediaCount,
+    lampungMediaCount,
+    lampungBeritaPct,
+    topSourceSharePct,
+    singleSourceConcentrationWarning,
+    mediaConsensus,
+    mediaConsensusDetail,
+    sourceBreakdown,
+    topicBreakdown,
+    topTopic,
+    riskiestTopic,
+    bestPositiveTopic,
+    unaddressedNegativeTopics,
+    unaddressedHighRiskBerita,
+    trendDirection,
+    trendDeltaScore,
+    trendDetail,
+    kontenTotalAll,
+    kontenScheduledAll,
+    kontenTayangAll,
+    kontenCompletionPctAll,
+    kontenPendingQueueCount,
+    kontenLinkedToNegatifCount,
+    kontenAlignmentLabel,
+    kontenAlignmentDetail,
+    narasiParagraf: [p1, p2, p3],
+    rekomendasiStrategi,
+  };
+}
+
+export function formatMediaNarrativeForCopy(
+  synthesis: MediaSentimentSynthesis,
+  appName = 'PINTU',
+): string {
+  const lines: string[] = [
+    `*NARASI ANALISIS SENTIMEN & TRIANGULASI PEMBERITAAN*`,
+    `Basis Data: ${synthesis.totalBerita} berita tercatat${synthesis.dateFrom ? ` (${synthesis.dateFrom} s.d. ${synthesis.dateTo})` : ''}`,
+    `Posisi Nada: *${synthesis.dominantTone}* · Kekuatan Triangulasi: *${synthesis.triangulationStrength}*`,
+    '',
+    ...synthesis.narasiParagraf.flatMap((p) => [p, '']),
+    `*MATRIKS TRIANGULASI:*`,
+    `- Sumber Media: ${synthesis.mediaConsensus} (${synthesis.uniqueMediaCount} media, ${synthesis.lampungBeritaPct}% konteks Lampung)`,
+    `- Topik & Risiko: ${synthesis.topTopic ? `Dominan ${synthesis.topTopic.topic}` : '-'}${synthesis.riskiestTopic ? ` · Risiko utama ${synthesis.riskiestTopic.topic} (${synthesis.riskiestTopic.negatif} negatif)` : ''}`,
+    `- Arah Tren: ${synthesis.trendDirection} — ${synthesis.trendDetail}`,
+    `- Kalender Konten: ${synthesis.kontenAlignmentLabel} (${synthesis.kontenAlignmentDetail})`,
+  ];
+
+  if (synthesis.rekomendasiStrategi.length > 0) {
+    lines.push('');
+    lines.push(`*REKOMENDASI STRATEGI KONTEN:*`);
+    synthesis.rekomendasiStrategi.forEach((rec, idx) => {
+      lines.push(
+        `${idx + 1}. [${rec.prioritas}] *${rec.judul}* (${rec.targetWaktu})\n   Kanal: ${rec.formatKanal}\n   Pesan: ${rec.sudutPesan}`,
+      );
+    });
+  }
+
+  lines.push('');
+  lines.push(`_Kompilasi otomatis dari data terekam · Portal ${appName}_`);
+  return lines.join('\n');
+}
+
 const ALLOWED_RSS_HOSTS = new Set([
   'www.google.com',
   'google.com',

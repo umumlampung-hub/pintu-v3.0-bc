@@ -6,16 +6,23 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Compass,
   Copy,
   ExternalLink,
+  FileText,
+  Layers,
   Newspaper,
   Plus,
+  TrendingDown,
+  TrendingUp,
 } from 'lucide-react';
 import type { KontenRencanaRecord, MediaBeritaRecord } from '../types/pintu';
 import { formatTanggalIndo, getTodayWib } from '../utils/formatters';
 import {
+  buildMediaSentimentSynthesis,
   buildMediaWhatsAppSummary,
   computeMediaDashboardStats,
+  formatMediaNarrativeForCopy,
   formatMonthLabelIndo,
   sanitizeMediaHttpUrl,
   shiftMonthKey,
@@ -47,10 +54,18 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
   const todayWib = getTodayWib();
   const [selectedMonth, setSelectedMonth] = useState<string>(todayWib.slice(0, 7));
   const [waCopied, setWaCopied] = useState(false);
-  const [detailTab, setDetailTab] = useState<'ringkasan' | 'risiko' | 'tren' | 'konten'>('risiko');
+  const [narrativeCopied, setNarrativeCopied] = useState(false);
+  const [detailTab, setDetailTab] = useState<'ringkasan' | 'risiko' | 'tren' | 'konten'>(
+    isPreviewInManager ? 'ringkasan' : 'risiko',
+  );
 
   const stats = useMemo(
     () => computeMediaDashboardStats(beritaRecords, kontenRecords, selectedMonth, todayWib),
+    [beritaRecords, kontenRecords, selectedMonth, todayWib],
+  );
+
+  const synthesis = useMemo(
+    () => buildMediaSentimentSynthesis(beritaRecords, kontenRecords, selectedMonth, todayWib),
     [beritaRecords, kontenRecords, selectedMonth, todayWib],
   );
 
@@ -72,6 +87,18 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
       setTimeout(() => setWaCopied(false), 2000);
     } else {
       onNotify?.('error', 'Gagal menyalin ringkasan secara otomatis.');
+    }
+  };
+
+  const handleCopyNarrative = async () => {
+    const text = formatMediaNarrativeForCopy(synthesis, appName);
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setNarrativeCopied(true);
+      onNotify?.('success', 'Narasi triangulasi dan rekomendasi strategi konten berhasil disalin.');
+      setTimeout(() => setNarrativeCopied(false), 2000);
+    } else {
+      onNotify?.('error', 'Gagal menyalin narasi secara otomatis.');
     }
   };
 
@@ -236,18 +263,31 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
         className="flex gap-1 overflow-x-auto border-b border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 sm:px-5 dark:border-[#243B61] dark:bg-[#0A162B]"
       >
         {(
-          [
-            {
-              key: 'risiko' as const,
-              label:
-                stats.negativeHighlights.length > 0
-                  ? `Sorotan Risiko (${stats.negativeHighlights.length})`
-                  : 'Sorotan Risiko',
-            },
-            { key: 'ringkasan' as const, label: 'Ringkasan' },
-            { key: 'tren' as const, label: 'Tren & Topik' },
-            { key: 'konten' as const, label: `Konten (${stats.kontenTotal})` },
-          ] as const
+          isPreviewInManager
+            ? [
+                { key: 'ringkasan' as const, label: 'Narasi & Strategi' },
+                {
+                  key: 'risiko' as const,
+                  label:
+                    stats.negativeHighlights.length > 0
+                      ? `Sorotan Risiko (${stats.negativeHighlights.length})`
+                      : 'Sorotan Risiko',
+                },
+                { key: 'tren' as const, label: 'Tren & Topik' },
+                { key: 'konten' as const, label: `Konten (${stats.kontenTotal})` },
+              ]
+            : [
+                {
+                  key: 'risiko' as const,
+                  label:
+                    stats.negativeHighlights.length > 0
+                      ? `Sorotan Risiko (${stats.negativeHighlights.length})`
+                      : 'Sorotan Risiko',
+                },
+                { key: 'ringkasan' as const, label: 'Narasi & Strategi' },
+                { key: 'tren' as const, label: 'Tren & Topik' },
+                { key: 'konten' as const, label: `Konten (${stats.kontenTotal})` },
+              ]
         ).map((tab) => {
           const active = detailTab === tab.key;
           return (
@@ -366,59 +406,324 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
         </div>
       )}
 
-      {/* PANEL TAB: RINGKASAN CEPAT */}
+      {/* PANEL TAB: NARASI ANALISIS SENTIMEN, TRIANGULASI & STRATEGI KONTEN */}
       {detailTab === 'ringkasan' && (
-        <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-5">
-          <div className="space-y-2">
-            <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-              Posisi Sentimen Periode Ini
-            </h3>
-            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              {stats.totalBerita === 0
-                ? 'Belum ada berita tercatat pada periode ini. Pelaksana TURT dapat merekam berita atau menarik Google Alerts RSS.'
-                : `Dari ${stats.totalBerita} pemberitaan, ${stats.positifPct}% bernada positif, ${stats.netralPct}% netral, dan ${stats.negatifPct}% negatif (indeks ${stats.netSentimentScore > 0 ? `+${stats.netSentimentScore}` : stats.netSentimentScore}).`}
-            </p>
-            {stats.topMedia.length > 0 && (
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Media paling aktif: <strong className="text-slate-700 dark:text-slate-200">{stats.topMedia[0].name}</strong> ({stats.topMedia[0].count} berita)
-                {stats.topTopics[0] && (
-                  <>
-                    {' · '}Topik utama: <strong className="text-slate-700 dark:text-slate-200">{stats.topTopics[0].topic}</strong>
-                  </>
-                )}
-              </p>
+        <div className="divide-y divide-[#E5EAF1] dark:divide-[#243B61]">
+          {/* A. Kompilasi & Narasi Eksekutif */}
+          <div className="p-4 sm:p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#EEF2F8] text-pintu-ink dark:bg-[#173056] dark:text-pintu-accent-dark">
+                  <FileText className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Narasi Analisis Sentimen &amp; Triangulasi Pemberitaan
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    {synthesis.totalBerita === 0
+                      ? 'Menunggu perekaman kliping berita'
+                      : `Kompilasi seluruh ${synthesis.totalBerita} berita tercatat (${formatTanggalIndo(synthesis.dateFrom)}${synthesis.dateFrom !== synthesis.dateTo ? ` – ${formatTanggalIndo(synthesis.dateTo)}` : ''})`}
+                  </p>
+                </div>
+              </div>
+
+              {synthesis.totalBerita > 0 && (
+                <button
+                  type="button"
+                  onClick={handleCopyNarrative}
+                  className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:min-h-[34px] dark:border-[#243B61] dark:bg-[#152A4A] dark:text-slate-100 dark:hover:bg-[#1B355C]"
+                >
+                  {narrativeCopied ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  <span>{narrativeCopied ? 'Narasi Tersalin' : 'Salin Narasi'}</span>
+                </button>
+              )}
+            </div>
+
+            {/* Meta ringkas tanpa badge berlebihan */}
+            {synthesis.totalBerita > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-y border-[#E5EAF1] py-2 text-[11px] dark:border-[#243B61]">
+                <span className="text-slate-500 dark:text-slate-400">
+                  Posisi nada:{' '}
+                  <strong
+                    className={
+                      synthesis.dominantTone === 'Sangat Positif' || synthesis.dominantTone === 'Cenderung Positif'
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : synthesis.dominantTone === 'Kritis' || synthesis.dominantTone === 'Waspada'
+                          ? 'text-rose-700 dark:text-rose-300'
+                          : 'text-slate-800 dark:text-slate-100'
+                    }
+                  >
+                    {synthesis.dominantTone}
+                  </strong>
+                </span>
+                <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">
+                  |
+                </span>
+                <span className="text-slate-500 dark:text-slate-400">
+                  Indeks kompilasi:{' '}
+                  <strong className="font-mono-tabular text-slate-800 dark:text-slate-100">
+                    {synthesis.netSentimentScore > 0
+                      ? `+${synthesis.netSentimentScore}`
+                      : synthesis.netSentimentScore}
+                  </strong>
+                </span>
+                <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">
+                  |
+                </span>
+                <span className="text-slate-500 dark:text-slate-400">
+                  Kekuatan triangulasi:{' '}
+                  <strong
+                    className={
+                      synthesis.triangulationStrength === 'Tinggi'
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : synthesis.triangulationStrength === 'Sedang'
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : 'text-slate-700 dark:text-slate-200'
+                    }
+                  >
+                    {synthesis.triangulationStrength}
+                  </strong>
+                </span>
+                <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">
+                  |
+                </span>
+                <span className="font-mono-tabular text-slate-500 dark:text-slate-400">
+                  Validasi NLP/manual: <strong className="text-slate-800 dark:text-slate-100">{synthesis.verifiedPct}%</strong>
+                </span>
+              </div>
             )}
-          </div>
-          <div className="space-y-2">
-            <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-              Progres Kalender Konten
-            </h3>
-            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              {stats.kontenTotal === 0
-                ? 'Belum ada rencana konten terjadwal pada periode ini.'
-                : `${stats.kontenByStatus.Tayang} dari ${stats.kontenTotal} rencana konten sudah tayang (${stats.kontenCompletionPct}%). ${stats.kontenByStatus.Review} menunggu review dan ${stats.kontenByStatus.Produksi} dalam produksi.`}
-            </p>
-            <div className="flex flex-wrap items-center gap-3 pt-0.5">
-              {onOpenKlipingTab && (
+
+            <div className="mt-3.5 space-y-2.5 text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">
+              {synthesis.narasiParagraf.map((paragraf, idx) => (
+                <p key={idx}>{paragraf}</p>
+              ))}
+            </div>
+
+            {synthesis.totalBerita === 0 && onOpenKlipingTab && (
+              <div className="mt-3.5">
                 <button
                   type="button"
                   onClick={onOpenKlipingTab}
-                  className="inline-flex min-h-[34px] items-center gap-1 text-xs font-semibold text-pintu-ink hover:underline dark:text-pintu-accent-dark"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-pintu-primary px-3.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-[34px] dark:bg-pintu-accent dark:text-pintu-on-accent"
                 >
-                  Buka Kliping
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  <Plus className="h-3.5 w-3.5" />
+                  Rekam Berita atau Tarik RSS
                 </button>
-              )}
-              {onOpenCalendarTab && (
-                <button
-                  type="button"
-                  onClick={onOpenCalendarTab}
-                  className="inline-flex min-h-[34px] items-center gap-1 text-xs font-semibold text-pintu-ink hover:underline dark:text-pintu-accent-dark"
-                >
-                  Kelola Kalender
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              )}
+              </div>
+            )}
+
+            {synthesis.totalBerita > 0 && !isAllPeriod && (
+              <p className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">
+                Catatan cakupan: Kartu KPI di atas menampilkan periode{' '}
+                <strong className="text-slate-700 dark:text-slate-200">{formatMonthLabelIndo(selectedMonth)}</strong>{' '}
+                ({synthesis.scopedBeritaCount} berita), sedangkan narasi dan triangulasi ini merangkum seluruh{' '}
+                <strong className="text-slate-700 dark:text-slate-200">{synthesis.totalBerita} berita</strong> yang telah direkam.
+              </p>
+            )}
+          </div>
+
+          {/* B. Matriks Triangulasi Pemberitaan */}
+          {synthesis.totalBerita > 0 && (
+            <div className="bg-[#F8FAFC]/70 p-4 sm:p-5 dark:bg-[#0A162B]/60">
+              <div className="mb-3 flex items-center gap-2">
+                <Layers className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
+                <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  Matriks Triangulasi Lintas Dimensi
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="rounded-xl border border-[#E5EAF1] bg-white p-3.5 dark:border-[#243B61] dark:bg-[#0F1F38]">
+                  <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    1. Sumber Media
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    {synthesis.mediaConsensus}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
+                    {synthesis.uniqueMediaCount} media ({synthesis.lampungBeritaPct}% konteks Lampung).
+                    {synthesis.singleSourceConcentrationWarning
+                      ? ` Terkonsentrasi di ${synthesis.sourceBreakdown[0]?.name} (${synthesis.topSourceSharePct}%).`
+                      : ` Sumber utama ${synthesis.sourceBreakdown[0]?.name} (${synthesis.topSourceSharePct}%).`}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[#E5EAF1] bg-white p-3.5 dark:border-[#243B61] dark:bg-[#0F1F38]">
+                  <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    2. Topik &amp; Risiko
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    {synthesis.topTopic ? synthesis.topTopic.topic : '-'}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
+                    {synthesis.riskiestTopic
+                      ? `Risiko negatif tertinggi di ${synthesis.riskiestTopic.topic} (${synthesis.riskiestTopic.negatif} negatif${synthesis.riskiestTopic.highRisk > 0 ? `, ${synthesis.riskiestTopic.highRisk} tinggi` : ''}).`
+                      : 'Tidak ditemukan topik dengan pemberitaan negatif.'}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[#E5EAF1] bg-white p-3.5 dark:border-[#243B61] dark:bg-[#0F1F38]">
+                  <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    3. Arah Tren Waktu
+                  </p>
+                  <p
+                    className={`mt-1 inline-flex items-center gap-1.5 text-sm font-semibold ${
+                      synthesis.trendDirection === 'Membaik'
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : synthesis.trendDirection === 'Menurun'
+                          ? 'text-rose-700 dark:text-rose-300'
+                          : 'text-slate-900 dark:text-slate-100'
+                    }`}
+                  >
+                    {synthesis.trendDirection === 'Membaik' && <TrendingUp className="h-3.5 w-3.5" />}
+                    {synthesis.trendDirection === 'Menurun' && <TrendingDown className="h-3.5 w-3.5" />}
+                    {synthesis.trendDirection}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
+                    {synthesis.trendDetail}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[#E5EAF1] bg-white p-3.5 dark:border-[#243B61] dark:bg-[#0F1F38]">
+                  <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    4. Keselarasan Konten
+                  </p>
+                  <p
+                    className={`mt-1 text-sm font-semibold ${
+                      synthesis.kontenAlignmentLabel === 'Ada Celah Respons' ||
+                      synthesis.kontenAlignmentLabel === 'Perlu Dijadwalkan'
+                        ? 'text-amber-700 dark:text-amber-300'
+                        : 'text-slate-900 dark:text-slate-100'
+                    }`}
+                  >
+                    {synthesis.kontenAlignmentLabel}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
+                    {synthesis.kontenAlignmentDetail}
+                  </p>
+                </div>
+              </div>
+              <p className="mt-2.5 text-[11px] text-slate-500 dark:text-slate-400">
+                {synthesis.triangulationNote}
+              </p>
+            </div>
+          )}
+
+          {/* C. Rekomendasi Strategi Konten */}
+          <div className="p-4 sm:p-5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2">
+                <Compass className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
+                <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  Rekomendasi Strategi Konten
+                </h3>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                {onOpenKlipingTab && (
+                  <button
+                    type="button"
+                    onClick={onOpenKlipingTab}
+                    className="inline-flex min-h-[34px] items-center gap-1 text-xs font-semibold text-pintu-ink hover:underline dark:text-pintu-accent-dark"
+                  >
+                    Buka Kliping
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                {onOpenCalendarTab && (
+                  <button
+                    type="button"
+                    onClick={onOpenCalendarTab}
+                    className="inline-flex min-h-[34px] items-center gap-1 text-xs font-semibold text-pintu-ink hover:underline dark:text-pintu-accent-dark"
+                  >
+                    Kelola Kalender
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-3 divide-y divide-[#E5EAF1] rounded-xl border border-[#E5EAF1] bg-white dark:divide-[#243B61] dark:border-[#243B61] dark:bg-[#0B1930]/60">
+              {synthesis.rekomendasiStrategi.map((rec, idx) => {
+                const priorityAccent =
+                  rec.prioritas === 'Tinggi'
+                    ? 'border-l-rose-500 dark:border-l-rose-400'
+                    : rec.prioritas === 'Sedang'
+                      ? 'border-l-amber-500 dark:border-l-amber-400'
+                      : 'border-l-sky-500 dark:border-l-sky-400';
+                const priorityText =
+                  rec.prioritas === 'Tinggi'
+                    ? 'text-rose-700 dark:text-rose-300'
+                    : rec.prioritas === 'Sedang'
+                      ? 'text-amber-700 dark:text-amber-300'
+                      : 'text-sky-700 dark:text-sky-300';
+
+                return (
+                  <div
+                    key={rec.id}
+                    className={`flex flex-col gap-2.5 border-l-4 p-3.5 sm:flex-row sm:items-start sm:justify-between sm:p-4 ${priorityAccent}`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                        <span className={`font-semibold ${priorityText}`}>
+                          Prioritas {rec.prioritas}
+                        </span>
+                        <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="font-medium text-slate-600 dark:text-slate-300">
+                          {rec.pilar}
+                        </span>
+                        <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          Target: {rec.targetWaktu}
+                        </span>
+                      </div>
+
+                      <p className="text-[13px] font-semibold leading-snug text-slate-900 dark:text-slate-100">
+                        {idx + 1}. {rec.judul}
+                      </p>
+
+                      <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                        {rec.alasanData}
+                      </p>
+
+                      <div className="grid grid-cols-1 gap-1.5 pt-1 text-[11px] sm:grid-cols-2">
+                        <p className="text-slate-600 dark:text-slate-300">
+                          <span className="font-semibold text-slate-800 dark:text-slate-100">
+                            Kanal &amp; format:{' '}
+                          </span>
+                          {rec.formatKanal}
+                        </p>
+                        <p className="text-slate-600 dark:text-slate-300">
+                          <span className="font-semibold text-slate-800 dark:text-slate-100">
+                            Sudut pesan:{' '}
+                          </span>
+                          {rec.sudutPesan}
+                        </p>
+                      </div>
+                    </div>
+
+                    {rec.relatedBerita && onCreateResponseFromBerita && (
+                      <button
+                        type="button"
+                        onClick={() => onCreateResponseFromBerita(rec.relatedBerita!)}
+                        className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 self-start rounded-xl bg-pintu-primary px-3 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-[34px] dark:bg-pintu-accent dark:text-pintu-on-accent"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Konten Respons
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

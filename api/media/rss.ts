@@ -12,6 +12,7 @@ interface VercelReq extends IncomingMessage {
     rssUrl?: string;
     dateFrom?: string;
     dateTo?: string;
+    lampungOnly?: boolean;
     limit?: number;
     token?: string;
   };
@@ -104,6 +105,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       rssUrl: body.rssUrl,
       dateFrom: body.dateFrom,
       dateTo: body.dateTo,
+      lampungOnly: body.lampungOnly !== false,
       limit: body.limit,
     });
     return res.status(200).json({ ok: true, data: result });

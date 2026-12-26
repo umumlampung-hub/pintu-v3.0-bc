@@ -743,19 +743,65 @@ export function shiftIsoDateDays(dateIso: string, deltaDays: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+const LAMPUNG_REGION_PATTERN =
+  /\b(lampung|bandar\s*lampung|bandarlampung|kota\s+metro|pemkot\s+metro|tanggamus|pringsewu|pesawaran|pesisir\s+barat|way\s+kanan|tulang\s*bawang|mesuji|kalianda|kotabumi|gunung\s+sugih|sukadana|gedong\s+tataan|kota\s*agung|blambangan\s+umpu|menggala|panaragan|krui|liwa|bakauheni|natar|teluk\s*betung|tanjung\s*karang|lamtim|lamsel|lamteng|lamut|lambar|tubaba|pesibar|lampost|radar\s*lampung|tribun\s*lampung|lampung\s*pro|rmol\s*lampung|kupas\s*tuntas|saibumi|duajurai|teras\s*lampung|fajar\s*lampung|berita\s*lampung)\b/i;
+
+const LAMPUNG_HOST_PATTERN =
+  /(lampung|lampost|kupastuntas|saibumi|duajurai|radarlpg)/i;
+
+/**
+ * Memeriksa apakah artikel berita (judul, cuplikan, nama media, atau host tautan)
+ * benar-benar relevan dengan wilayah Provinsi Lampung.
+ */
+export function matchesLampungRegion(article: {
+  judul?: string;
+  cuplikan?: string;
+  sumberMedia?: string;
+  linkBerita?: string;
+}): boolean {
+  const judul = String(article.judul || '');
+  const cuplikan = String(article.cuplikan || '');
+  const sumber = String(article.sumberMedia || '');
+  if (LAMPUNG_REGION_PATTERN.test(judul)) return true;
+  if (LAMPUNG_REGION_PATTERN.test(cuplikan)) return true;
+  if (LAMPUNG_REGION_PATTERN.test(sumber)) return true;
+  if (article.linkBerita) {
+    try {
+      const host = new URL(article.linkBerita).hostname;
+      if (LAMPUNG_HOST_PATTERN.test(host)) return true;
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  return false;
+}
+
 export function buildGoogleNewsRssUrl(
   kataKunciOrList: string | string[],
   dateFrom?: string,
   dateTo?: string,
+  lampungOnly = true,
 ): string {
   const keywords = parseRssKeywordsInput(kataKunciOrList);
-  const baseQuery =
+  let baseQuery =
     keywords.length > 0
       ? formatRssKeywordsForQuery(keywords)
       : String(Array.isArray(kataKunciOrList) ? kataKunciOrList.join(' ') : kataKunciOrList || '')
           .trim()
           .slice(0, 400);
   if (!baseQuery) return '';
+
+  if (lampungOnly) {
+    const allHaveLampung =
+      keywords.length > 0
+        ? keywords.every((kw) => /\blampung\b/i.test(kw))
+        : /\blampung\b/i.test(baseQuery);
+    if (!allHaveLampung) {
+      const wrapped =
+        baseQuery.startsWith('(') && baseQuery.endsWith(')') ? baseQuery : `(${baseQuery})`;
+      baseQuery = `${wrapped} "Lampung"`;
+    }
+  }
 
   const parts = [baseQuery];
   // Pad after/before by 1 day to account for UTC vs WIB boundary; exact WIB range filtering runs server-side

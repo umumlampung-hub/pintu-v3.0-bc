@@ -133,6 +133,8 @@ export interface RssFeedFetchResponse {
   fetchedCount: number;
   dateFrom?: string;
   dateTo?: string;
+  lampungOnly?: boolean;
+  filteredOutRegionCount?: number;
 }
 
 export async function fetchGoogleAlertsRss(
@@ -144,6 +146,7 @@ export async function fetchGoogleAlertsRss(
     rssUrl?: string;
     dateFrom?: string;
     dateTo?: string;
+    lampungOnly?: boolean;
     limit?: number;
   },
   token?: string | null,

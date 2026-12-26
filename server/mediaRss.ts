@@ -2,6 +2,7 @@ import {
   buildGoogleNewsRssUrl,
   getRssFeedKeywords,
   isValidIsoDateStr,
+  matchesLampungRegion,
   sanitizeGoogleAlertsRssUrl,
   sanitizeMediaHttpUrl,
 } from '../src/utils/mediaAnalysis.ts';
@@ -14,6 +15,7 @@ export interface RssFeedQuery {
   rssUrl?: string;
   dateFrom?: string;
   dateTo?: string;
+  lampungOnly?: boolean;
   limit?: number;
 }
 
@@ -37,6 +39,8 @@ export interface RssFetchResult {
   fetchedCount: number;
   dateFrom?: string;
   dateTo?: string;
+  lampungOnly?: boolean;
+  filteredOutRegionCount?: number;
 }
 
 const MAX_XML_BYTES = 2 * 1024 * 1024;
@@ -320,6 +324,7 @@ export async function fetchGoogleAlertsRssFeed(query: RssFeedQuery): Promise<Rss
     throw new Error('Tanggal mulai tidak boleh melebihi tanggal selesai.');
   }
 
+  const lampungOnly = query.lampungOnly !== false;
   const providedUrl = String(query.rssUrl || '').trim();
   let feedUrlUsed = '';
   let sourceType: 'google-alerts' | 'google-news' = 'google-news';
@@ -337,7 +342,12 @@ export async function fetchGoogleAlertsRssFeed(query: RssFeedQuery): Promise<Rss
     if (keywords.length === 0 && !kataKunci) {
       throw new Error('Isi minimal satu kata kunci atau URL RSS Google Alerts terlebih dahulu.');
     }
-    feedUrlUsed = buildGoogleNewsRssUrl(keywords.length > 0 ? keywords : kataKunci, dateFrom, dateTo);
+    feedUrlUsed = buildGoogleNewsRssUrl(
+      keywords.length > 0 ? keywords : kataKunci,
+      dateFrom,
+      dateTo,
+      lampungOnly,
+    );
     sourceType = 'google-news';
   }
 
@@ -348,13 +358,15 @@ export async function fetchGoogleAlertsRssFeed(query: RssFeedQuery): Promise<Rss
       feedUrlUsed,
       sourceType,
       fetchedCount: 0,
+      lampungOnly,
+      filteredOutRegionCount: 0,
       ...(dateFrom ? { dateFrom } : {}),
       ...(dateTo ? { dateTo } : {}),
     };
   }
 
-  // Parse a wider raw pool when a date window is active so matching articles aren't truncated early
-  const parseLimit = dateFrom || dateTo ? Math.min(80, Math.max(limit * 4, 40)) : limit;
+  // Parse a wider raw pool when a date window or region filter is active so matching articles aren't truncated early
+  const parseLimit = dateFrom || dateTo || lampungOnly ? Math.min(100, Math.max(limit * 5, 50)) : limit;
   const parsedItems = parseRssOrAtomXml(xml, {
     feedId,
     feedNama,
@@ -363,7 +375,7 @@ export async function fetchGoogleAlertsRssFeed(query: RssFeedQuery): Promise<Rss
     limit: parseLimit,
   });
 
-  const filteredItems =
+  const dateFiltered =
     dateFrom || dateTo
       ? parsedItems.filter(
           (item) =>
@@ -372,14 +384,21 @@ export async function fetchGoogleAlertsRssFeed(query: RssFeedQuery): Promise<Rss
         )
       : parsedItems;
 
-  filteredItems.sort((a, b) => b.tanggal.localeCompare(a.tanggal));
-  const items = filteredItems.slice(0, limit);
+  const regionFiltered = lampungOnly
+    ? dateFiltered.filter((item) => matchesLampungRegion(item))
+    : dateFiltered;
+  const filteredOutRegionCount = lampungOnly ? dateFiltered.length - regionFiltered.length : 0;
+
+  regionFiltered.sort((a, b) => b.tanggal.localeCompare(a.tanggal));
+  const items = regionFiltered.slice(0, limit);
 
   return {
     items,
     feedUrlUsed,
     sourceType,
     fetchedCount: items.length,
+    lampungOnly,
+    filteredOutRegionCount,
     ...(dateFrom ? { dateFrom } : {}),
     ...(dateTo ? { dateTo } : {}),
   };

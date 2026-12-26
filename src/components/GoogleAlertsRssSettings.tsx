@@ -182,15 +182,20 @@ export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = (
           kataKunci: item.kataKunci,
           kataKunciList: kws,
           rssUrl: item.rssUrl,
+          lampungOnly: true,
           limit: 3,
         },
         token,
       );
       setPreviewById((prev) => ({ ...prev, [item.id]: res.items }));
+      const filteredNote =
+        res.filteredOutRegionCount && res.filteredOutRegionCount > 0
+          ? ` (${res.filteredOutRegionCount} berita luar Lampung disaring)`
+          : '';
       if (res.items.length === 0) {
-        notify('info', `Belum ditemukan berita terbaru untuk "${item.nama}".`);
+        notify('info', `Belum ditemukan berita wilayah Lampung terbaru untuk "${item.nama}"${filteredNote}.`);
       } else {
-        notify('success', `Berhasil menarik ${res.items.length} contoh berita dari feed.`);
+        notify('success', `Berhasil menarik ${res.items.length} contoh berita wilayah Lampung${filteredNote}.`);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal menguji feed RSS.';

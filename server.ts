@@ -231,6 +231,7 @@ app.post('/api/media/rss', async (req, res) => {
       rssUrl: body.rssUrl,
       dateFrom: body.dateFrom,
       dateTo: body.dateTo,
+      lampungOnly: body.lampungOnly !== false,
       limit: body.limit,
     });
     return res.json({ ok: true, data: result });

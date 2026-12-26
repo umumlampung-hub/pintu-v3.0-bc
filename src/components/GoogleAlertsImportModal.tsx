@@ -62,6 +62,8 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
   const [selectedFeedId, setSelectedFeedId] = useState<string>('ALL');
   const [dateFrom, setDateFrom] = useState<string>(() => shiftIsoDateDays(getTodayWib(), -6));
   const [dateTo, setDateTo] = useState<string>(() => getTodayWib());
+  const [lampungOnly, setLampungOnly] = useState<boolean>(true);
+  const [filteredOutCount, setFilteredOutCount] = useState<number>(0);
   const [fetching, setFetching] = useState(false);
   const [importing, setImporting] = useState(false);
   const [articles, setArticles] = useState<RssFeedArticleItem[]>([]);
@@ -138,11 +140,13 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
     setFetching(true);
     setHasFetched(true);
     setFetchError('');
+    setFilteredOutCount(0);
     try {
       const merged: RssFeedArticleItem[] = [];
       const seenKeys = new Set<string>();
       const failedLabels: string[] = [];
       const failedReasons: string[] = [];
+      let totalFilteredOut = 0;
 
       for (const feed of targets) {
         try {
@@ -156,10 +160,12 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
               rssUrl: feed.rssUrl,
               ...(dateFrom ? { dateFrom } : {}),
               ...(dateTo ? { dateTo } : {}),
+              lampungOnly,
               limit: targets.length > 1 ? 10 : 20,
             },
             token,
           );
+          totalFilteredOut += Number(res.filteredOutRegionCount || 0);
           for (const it of res.items) {
             const dk = normKey(it.linkBerita) || normKey(it.judul);
             if (dk && seenKeys.has(dk)) continue;
@@ -175,6 +181,7 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
         }
       }
 
+      setFilteredOutCount(totalFilteredOut);
       merged.sort((a, b) => b.tanggal.localeCompare(a.tanggal));
       setArticles(merged);
 
@@ -435,6 +442,23 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
                   ))}
                 </div>
               </div>
+
+              <label className="flex min-h-[34px] cursor-pointer items-center gap-2 border-t border-[#E5EAF1] pt-2.5 text-xs text-slate-700 dark:border-[#243B61] dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={lampungOnly}
+                  onChange={(e) => setLampungOnly(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-pintu-primary focus:ring-pintu-primary"
+                />
+                <span>
+                  Batasi hanya berita dari wilayah <strong>Provinsi Lampung</strong>
+                  {filteredOutCount > 0 && lampungOnly && (
+                    <span className="ml-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      ({filteredOutCount} berita luar Lampung disaring)
+                    </span>
+                  )}
+                </span>
+              </label>
             </div>
 
             {articles.length > 0 && (

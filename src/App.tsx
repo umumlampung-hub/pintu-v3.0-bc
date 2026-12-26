@@ -111,9 +111,7 @@ const PintuWorkspace: React.FC = () => {
 
   useEffect(() => {
     if (!showSplash) return;
-    const delayMs = isLoading ? 250 : 80;
-    const t = setTimeout(() => setShowSplash(false), delayMs);
-    return () => clearTimeout(t);
+    if (!isLoading) setShowSplash(false);
   }, [isLoading, showSplash]);
 
   const renderView = () => {

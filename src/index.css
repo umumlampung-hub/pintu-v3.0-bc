@@ -243,75 +243,53 @@ html.dark .pintu-spotlight::after {
   transition-delay: var(--reveal-delay, 0ms);
 }
 
-/* Skeleton handoff shimmer wave & splash emblem entrance */
-@keyframes pintu-shimmer {
-  0% {
-    background-position: -200% 0;
+/* Lightweight GPU-composited skeleton pulse & splash entrance (no blur/paint thrashing) */
+@keyframes pintu-skeleton-pulse {
+  0%, 100% {
+    opacity: 0.92;
   }
-  100% {
-    background-position: 200% 0;
+  50% {
+    opacity: 0.5;
   }
 }
 
 @keyframes pintu-splash-emblem {
   0% {
     opacity: 0;
-    transform: translate3d(0, 12px, 0) scale(0.92);
-    filter: blur(6px);
+    transform: translate3d(0, 8px, 0) scale(0.96);
   }
   100% {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
-    filter: blur(0);
   }
 }
 
 @keyframes pintu-splash-progress {
   0% {
-    transform: translateX(-100%);
+    transform: translate3d(-100%, 0, 0);
   }
   100% {
-    transform: translateX(220%);
+    transform: translate3d(220%, 0, 0);
   }
 }
 
 .pintu-shimmer {
-  background-image: linear-gradient(
-    90deg,
-    rgba(226, 232, 240, 0.72) 0%,
-    rgba(248, 250, 252, 0.96) 50%,
-    rgba(226, 232, 240, 0.72) 100%
-  );
-  background-size: 200% 100%;
-  animation: pintu-shimmer 1.35s linear infinite;
+  background-color: #e2e8f0;
+  animation: pintu-skeleton-pulse 1.25s ease-in-out infinite;
+  will-change: opacity;
 }
 
 html.dark .pintu-shimmer {
-  background-image: linear-gradient(
-    90deg,
-    rgba(21, 42, 74, 0.85) 0%,
-    rgba(36, 63, 107, 0.95) 50%,
-    rgba(21, 42, 74, 0.85) 100%
-  );
-}
-
-.pintu-shimmer-navy {
-  background-image: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.08) 0%,
-    rgba(255, 255, 255, 0.20) 50%,
-    rgba(255, 255, 255, 0.08) 100%
-  );
-  background-size: 200% 100%;
-  animation: pintu-shimmer 1.4s linear infinite;
+  background-color: #1c3357;
 }
 
 .animate-splash-emblem {
-  animation: pintu-splash-emblem 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation: pintu-splash-emblem 220ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .animate-splash-progress {
-  animation: pintu-splash-progress 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: pintu-splash-progress 1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -321,8 +299,7 @@ html.dark .pintu-shimmer {
   .animate-drawer-blur-in,
   .animate-splash-emblem,
   .animate-splash-progress,
-  .pintu-shimmer,
-  .pintu-shimmer-navy {
+  .pintu-shimmer {
     animation: none !important;
     filter: none !important;
     transform: none !important;

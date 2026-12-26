@@ -8,48 +8,49 @@ export const SplashScreen: React.FC<{ visible: boolean; loading?: boolean }> = (
   visible,
   loading = false,
 }) => {
-  const [phase, setPhase] = useState<SplashPhase>(visible ? 'brand' : 'done');
+  const [phase, setPhase] = useState<SplashPhase>(visible || loading ? 'brand' : 'done');
+
+  // Single global safety cap from mount so splash never blocks indefinitely
+  useEffect(() => {
+    const cap = setTimeout(() => {
+      setPhase((prev) => (prev === 'done' ? 'done' : 'exit'));
+    }, 1800);
+    return () => clearTimeout(cap);
+  }, []);
 
   useEffect(() => {
-    if (!visible && !loading && phase === 'done') return;
+    if (phase === 'done') return;
 
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     if (prefersReduced) {
-      if (!loading && !visible) {
-        setPhase('done');
-        return;
-      }
-      const t = setTimeout(() => setPhase('done'), 180);
-      return () => clearTimeout(t);
+      if (phase === 'exit' || (!loading && !visible)) setPhase('done');
+      return;
     }
 
     if (phase === 'brand') {
-      const t = setTimeout(() => setPhase('skeleton'), 420);
+      // If data is already ready, skip skeleton wait and fade straight out
+      if (!loading) {
+        const t = setTimeout(() => setPhase('exit'), 90);
+        return () => clearTimeout(t);
+      }
+      // Still loading: hand off quickly to lightweight layout skeleton
+      const t = setTimeout(() => setPhase('skeleton'), 180);
       return () => clearTimeout(t);
     }
 
     if (phase === 'skeleton' && !loading) {
-      const t = setTimeout(() => setPhase('exit'), 380);
-      return () => clearTimeout(t);
+      setPhase('exit');
+      return;
     }
 
     if (phase === 'exit') {
-      const t = setTimeout(() => setPhase('done'), 340);
+      const t = setTimeout(() => setPhase('done'), 180);
       return () => clearTimeout(t);
     }
   }, [phase, visible, loading]);
-
-  // Safety cap so splash never blocks indefinitely even on stalled network
-  useEffect(() => {
-    if (phase === 'done') return;
-    const cap = setTimeout(() => {
-      setPhase((prev) => (prev === 'done' ? 'done' : 'exit'));
-    }, 3200);
-    return () => clearTimeout(cap);
-  }, [phase]);
 
   if (phase === 'done') return null;
 
@@ -61,164 +62,126 @@ export const SplashScreen: React.FC<{ visible: boolean; loading?: boolean }> = (
       aria-hidden={isExiting}
       aria-label="Memuat aplikasi PINTU"
       role="status"
-      className={`no-print fixed inset-0 z-[100] overflow-hidden transition-all duration-300 ease-out motion-reduce:transition-none ${
-        isExiting ? 'pointer-events-none scale-[1.015] opacity-0 blur-[6px]' : 'opacity-100'
+      className={`no-print fixed inset-0 z-[100] overflow-hidden transition-opacity duration-[180ms] ease-out motion-reduce:transition-none ${
+        isExiting ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >
-      {/* Layer 1: Pixel-faithful Skeleton Handoff (Desktop Sidebar + Header + Mobile PWA Bottom Bar) */}
-      <div className="flex h-full w-full bg-[#F3F5F9] dark:bg-[#081326]">
-        {/* Desktop Sidebar Skeleton */}
-        <div className="hidden h-full w-64 shrink-0 flex-col bg-pintu-primary pt-[env(safe-area-inset-top)] lg:flex">
-          <div className="flex h-[68px] items-center gap-3 border-b border-white/15 px-4">
-            <div className="h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-pintu-accent/40 bg-pintu-primary p-1">
+      {isBrand ? (
+        <div className="relative flex h-full w-full flex-col items-center justify-center bg-pintu-primary bg-[radial-gradient(circle_at_50%_42%,rgba(217,170,67,0.14)_0%,rgba(9,38,83,0)_58%)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-pintu-on-primary">
+          <div className="animate-splash-emblem flex flex-col items-center gap-4 px-6 text-center">
+            <div className="h-20 w-20 overflow-hidden rounded-2xl border border-pintu-accent/45 bg-pintu-primary p-2 shadow-xl">
               <img
                 src="/assets/emblem-pintu.webp"
-                alt=""
-                width={28}
-                height={28}
+                alt="Logo PINTU"
+                width={64}
+                height={64}
                 decoding="async"
+                referrerPolicy="no-referrer"
                 className="h-full w-full object-contain"
               />
             </div>
-            <div className="min-w-0 flex-1 space-y-1.5">
-              <div className="pintu-shimmer-navy h-3.5 w-20 rounded" />
-              <div className="pintu-shimmer-navy h-2.5 w-32 rounded opacity-75" />
+            <div>
+              <h1 className="font-display text-2xl font-bold tracking-tight text-pintu-on-primary">PINTU</h1>
+              <p className="mt-1 text-xs font-medium text-pintu-accent">Satu Pintu, Semua Terbantu</p>
             </div>
-          </div>
-          <div className="flex-1 space-y-2.5 px-3 py-4">
-            {[82, 68, 76, 60, 72, 64, 56].map((w, idx) => (
-              <div key={idx} className="flex items-center gap-3 rounded-lg px-2 py-2">
-                <div className="pintu-shimmer-navy h-4 w-4 shrink-0 rounded" />
-                <div
-                  className="pintu-shimmer-navy h-3 rounded"
-                  style={{ width: `${w}%` }}
-                />
-              </div>
-            ))}
+            <div className="relative mt-1 h-1 w-40 overflow-hidden rounded-full bg-white/15">
+              <div className="animate-splash-progress absolute inset-y-0 left-0 w-1/2 rounded-full bg-pintu-accent" />
+            </div>
           </div>
         </div>
-
-        {/* Main Chrome Skeleton */}
-        <div className="flex min-w-0 flex-1 flex-col">
-          {/* Header Skeleton (matches aligned 68px desktop height + mobile safe-area) */}
-          <div className="flex items-center justify-between border-b border-[#E5EAF1] bg-white pt-[calc(0.5rem+env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-2 pl-[max(1rem,env(safe-area-inset-left))] lg:h-[calc(68px+env(safe-area-inset-top))] lg:px-6 lg:pt-[env(safe-area-inset-top)] lg:pb-0 dark:border-[#243B61] dark:bg-[#0F1F38]">
-            <div className="flex items-center gap-3">
-              <div className="pintu-shimmer h-10 w-10 rounded-xl lg:h-9 lg:w-9 lg:rounded-lg" />
-              <div className="space-y-1.5">
-                <div className="pintu-shimmer h-3 w-44 max-w-[42vw] rounded" />
-                <div className="pintu-shimmer h-2.5 w-32 max-w-[30vw] rounded opacity-80" />
+      ) : (
+        /* Lightweight Skeleton Handoff (only hero card pulses; chrome stays static) */
+        <div className="flex h-full w-full bg-[#F3F5F9] dark:bg-[#081326]">
+          {/* Desktop Sidebar Skeleton (static) */}
+          <div className="hidden h-full w-64 shrink-0 flex-col bg-pintu-primary pt-[env(safe-area-inset-top)] lg:flex">
+            <div className="flex h-[68px] items-center gap-3 border-b border-white/15 px-4">
+              <div className="h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-pintu-accent/40 bg-pintu-primary p-1">
+                <img
+                  src="/assets/emblem-pintu.webp"
+                  alt=""
+                  width={28}
+                  height={28}
+                  decoding="async"
+                  className="h-full w-full object-contain"
+                />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="h-3.5 w-20 rounded bg-white/15" />
+                <div className="h-2.5 w-32 rounded bg-white/10" />
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <div className="pintu-shimmer hidden h-9 w-24 rounded-lg sm:block" />
-              <div className="pintu-shimmer h-9 w-9 rounded-lg" />
-              <div className="pintu-shimmer h-9 w-9 rounded-full sm:w-28 sm:rounded-lg" />
-            </div>
-          </div>
-
-          {/* Viewport Content Skeleton */}
-          <div className="mx-auto w-full max-w-[1440px] flex-1 space-y-4 overflow-hidden pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(5.75rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:space-y-5 lg:p-6">
-            {/* Greeting / Hero Card */}
-            <div className="rounded-2xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#243B61] dark:bg-[#0F1F38]">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="space-y-2">
-                  <div className="pintu-shimmer h-5 w-52 max-w-[70%] rounded-md" />
-                  <div className="pintu-shimmer h-3 w-72 max-w-[85%] rounded" />
-                </div>
-                <div className="pintu-shimmer h-10 w-36 rounded-xl" />
-              </div>
-            </div>
-
-            {/* KPI Grid */}
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-              {[0, 1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="rounded-2xl border border-[#E5EAF1] bg-white p-4 dark:border-[#243B61] dark:bg-[#0F1F38]"
-                >
-                  <div className="pintu-shimmer h-3 w-20 rounded" />
-                  <div className="pintu-shimmer mt-3 h-7 w-16 rounded-md" />
-                  <div className="pintu-shimmer mt-2.5 h-2.5 w-24 rounded opacity-75" />
+            <div className="flex-1 space-y-2.5 px-3 py-4">
+              {[82, 68, 76, 60, 72].map((w, idx) => (
+                <div key={idx} className="flex items-center gap-3 rounded-lg px-2 py-2">
+                  <div className="h-4 w-4 shrink-0 rounded bg-white/10" />
+                  <div className="h-3 rounded bg-white/10" style={{ width: `${w}%` }} />
                 </div>
               ))}
             </div>
+          </div>
 
-            {/* Main Panel Rows */}
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-              <div className="rounded-2xl border border-[#E5EAF1] bg-white p-4 sm:p-5 lg:col-span-2 dark:border-[#243B61] dark:bg-[#0F1F38]">
-                <div className="flex items-center justify-between border-b border-[#E5EAF1] pb-3 dark:border-[#243B61]">
-                  <div className="pintu-shimmer h-4 w-40 rounded" />
-                  <div className="pintu-shimmer h-3 w-16 rounded" />
+          {/* Main Chrome Skeleton */}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex items-center justify-between border-b border-[#E5EAF1] bg-white pt-[calc(0.5rem+env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-2 pl-[max(1rem,env(safe-area-inset-left))] lg:h-[calc(68px+env(safe-area-inset-top))] lg:px-6 lg:pt-[env(safe-area-inset-top)] lg:pb-0 dark:border-[#243B61] dark:bg-[#0F1F38]">
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 rounded-xl bg-slate-200/75 lg:h-9 lg:w-9 lg:rounded-lg dark:bg-[#193052]" />
+                <div className="space-y-1.5">
+                  <div className="h-3 w-40 max-w-[42vw] rounded bg-slate-200/75 dark:bg-[#193052]" />
+                  <div className="h-2.5 w-28 max-w-[30vw] rounded bg-slate-200/60 dark:bg-[#152946]" />
                 </div>
-                <div className="mt-4 space-y-3.5">
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="h-9 w-9 rounded-lg bg-slate-200/75 dark:bg-[#193052]" />
+                <div className="h-9 w-9 rounded-full bg-slate-200/75 sm:w-24 sm:rounded-lg dark:bg-[#193052]" />
+              </div>
+            </div>
+
+            <div className="mx-auto w-full max-w-[1440px] flex-1 space-y-4 overflow-hidden pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(5.75rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:space-y-5 lg:p-6">
+              {/* Hero Card — Only animated skeleton area */}
+              <div className="rounded-2xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#243B61] dark:bg-[#0F1F38]">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="space-y-2">
+                    <div className="pintu-shimmer h-5 w-48 max-w-[70%] rounded-md" />
+                    <div className="pintu-shimmer h-3 w-64 max-w-[85%] rounded" />
+                  </div>
+                  <div className="pintu-shimmer h-9 w-32 rounded-xl" />
+                </div>
+              </div>
+
+              {/* Static KPI & Content Placeholders */}
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+                {[0, 1, 2, 3].map((i) => (
+                  <div
+                    key={i}
+                    className="rounded-2xl border border-[#E5EAF1] bg-white p-4 dark:border-[#243B61] dark:bg-[#0F1F38]"
+                  >
+                    <div className="h-3 w-20 rounded bg-slate-200/70 dark:bg-[#162B4B]" />
+                    <div className="mt-3 h-7 w-16 rounded-md bg-slate-200/80 dark:bg-[#193052]" />
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-2xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#243B61] dark:bg-[#0F1F38]">
+                <div className="h-4 w-36 rounded bg-slate-200/75 dark:bg-[#193052]" />
+                <div className="mt-4 space-y-3">
                   {[0, 1, 2].map((row) => (
-                    <div key={row} className="flex items-center gap-3">
-                      <div className="pintu-shimmer h-10 w-10 shrink-0 rounded-xl" />
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="pintu-shimmer h-3.5 w-3/4 rounded" />
-                        <div className="pintu-shimmer h-2.5 w-1/2 rounded opacity-75" />
-                      </div>
-                    </div>
+                    <div key={row} className="h-10 w-full rounded-xl bg-slate-100 dark:bg-[#132642]" />
                   ))}
                 </div>
               </div>
+            </div>
 
-              <div className="hidden rounded-2xl border border-[#E5EAF1] bg-white p-5 lg:block dark:border-[#243B61] dark:bg-[#0F1F38]">
-                <div className="pintu-shimmer h-4 w-32 rounded" />
-                <div className="mt-4 space-y-3">
-                  <div className="pintu-shimmer h-24 w-full rounded-xl" />
-                  <div className="pintu-shimmer h-3 w-4/5 rounded" />
-                  <div className="pintu-shimmer h-3 w-2/3 rounded opacity-80" />
+            <div className="grid min-h-[64px] grid-cols-4 border-t border-[#E5EAF1] bg-white pt-2 pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] lg:hidden dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+              {[0, 1, 2, 3].map((tab) => (
+                <div key={tab} className="flex flex-col items-center justify-center gap-1.5">
+                  <div className="h-5 w-8 rounded-full bg-slate-200/75 dark:bg-[#193052]" />
+                  <div className="h-2 w-10 rounded bg-slate-200/60 dark:bg-[#152946]" />
                 </div>
-              </div>
+              ))}
             </div>
           </div>
-
-          {/* Mobile PWA Bottom Navigation Skeleton */}
-          <div className="grid min-h-[64px] grid-cols-4 border-t border-[#E5EAF1] bg-white pt-2 pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] lg:hidden dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-            {[0, 1, 2, 3].map((tab) => (
-              <div key={tab} className="flex flex-col items-center justify-center gap-1.5">
-                <div className="pintu-shimmer h-5 w-8 rounded-full" />
-                <div className="pintu-shimmer h-2 w-10 rounded" />
-              </div>
-            ))}
-          </div>
         </div>
-      </div>
-
-      {/* Layer 2: Brand Splash Cross-fading out into the Skeleton */}
-      <div
-        className={`absolute inset-0 flex flex-col items-center justify-center bg-pintu-primary pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-pintu-on-primary transition-all duration-350 ease-out motion-reduce:transition-none ${
-          isBrand ? 'opacity-100 scale-100' : 'pointer-events-none opacity-0 scale-[1.03] blur-[4px]'
-        }`}
-      >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute h-72 w-72 rounded-full bg-pintu-accent/15 blur-3xl"
-        />
-        <div className="animate-splash-emblem relative flex flex-col items-center gap-5 px-6 text-center">
-          <div className="h-24 w-24 overflow-hidden rounded-2xl border border-pintu-accent/45 bg-pintu-primary p-2 shadow-2xl">
-            <img
-              src="/assets/emblem-pintu.webp"
-              alt="Logo PINTU"
-              width={80}
-              height={80}
-              decoding="async"
-              referrerPolicy="no-referrer"
-              className="h-full w-full object-contain"
-            />
-          </div>
-          <div>
-            <h1 className="font-display text-3xl font-bold tracking-tight text-pintu-on-primary">PINTU</h1>
-            <p className="mt-1 text-sm font-medium text-pintu-accent">Satu Pintu, Semua Terbantu</p>
-            <p className="mt-1 text-xs text-pintu-on-primary-muted">Kantor Wilayah DJPb Provinsi Lampung</p>
-          </div>
-          <div className="relative mt-1 h-1 w-48 overflow-hidden rounded-full bg-white/15">
-            <div className="animate-splash-progress absolute inset-y-0 left-0 w-1/2 rounded-full bg-pintu-accent" />
-          </div>
-          <p className="text-xs text-pintu-on-primary-muted">Menyiapkan ruang kerja terintegrasi...</p>
-        </div>
-      </div>
+      )}
     </div>
   );
 };
@@ -404,6 +367,7 @@ export const OfflineIndicator: React.FC = () => {
 
 export const MenuLoadingFallback: React.FC<{ label?: string }> = ({ label = 'Memuat halaman menu...' }) => (
   <div className="space-y-4 sm:space-y-5" role="status" aria-live="polite">
+    {/* Hero Card — Only animated skeleton area */}
     <div className="rounded-2xl border border-[#E5EAF1] bg-white p-4 sm:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-2">
@@ -413,15 +377,16 @@ export const MenuLoadingFallback: React.FC<{ label?: string }> = ({ label = 'Mem
         <div className="pintu-shimmer h-9 w-36 rounded-xl" />
       </div>
     </div>
+    {/* Static placeholders below hero card */}
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {[0, 1, 2].map((idx) => (
         <div
           key={idx}
           className="rounded-2xl border border-[#E5EAF1] bg-white p-4 dark:border-[#1E3557] dark:bg-[#0C1E3A]"
         >
-          <div className="pintu-shimmer h-3.5 w-28 rounded" />
-          <div className="pintu-shimmer mt-3 h-7 w-40 rounded-md" />
-          <div className="pintu-shimmer mt-3 h-3 w-full rounded" />
+          <div className="h-3.5 w-28 rounded bg-slate-200/70 dark:bg-[#162B4B]" />
+          <div className="mt-3 h-7 w-40 rounded-md bg-slate-200/80 dark:bg-[#193052]" />
+          <div className="mt-3 h-3 w-full rounded bg-slate-100 dark:bg-[#132642]" />
         </div>
       ))}
     </div>

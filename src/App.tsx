@@ -181,7 +181,7 @@ const PintuWorkspace: React.FC = () => {
 
   return (
     <>
-      <SplashScreen visible={showSplash} />
+      <SplashScreen visible={showSplash} loading={isLoading} />
       <AppShell>
         <Suspense fallback={<MenuLoadingFallback />}>{renderView()}</Suspense>
       </AppShell>

@@ -131,6 +131,8 @@ export interface RssFeedFetchResponse {
   feedUrlUsed: string;
   sourceType: 'google-alerts' | 'google-news';
   fetchedCount: number;
+  dateFrom?: string;
+  dateTo?: string;
 }
 
 export async function fetchGoogleAlertsRss(
@@ -138,7 +140,10 @@ export async function fetchGoogleAlertsRss(
     feedId?: string;
     feedNama?: string;
     kataKunci?: string;
+    kataKunciList?: string[];
     rssUrl?: string;
+    dateFrom?: string;
+    dateTo?: string;
     limit?: number;
   },
   token?: string | null,

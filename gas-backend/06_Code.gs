@@ -3251,7 +3251,23 @@ function doPost(e) {
           for (var ri = 0; ri < rawRssGas.length && rssOrderGas.length < 20; ri++) {
             var rItem = rawRssGas[ri];
             if (!rItem || typeof rItem !== 'object') continue;
-            var rKey = String(rItem.kataKunci || '').trim().slice(0, 200);
+            var rawKwListGas = Array.isArray(rItem.kataKunciList) ? rItem.kataKunciList : [];
+            var kwSeenGas = {};
+            var kwListGas = [];
+            var kwSourceArr = rawKwListGas.length > 0 ? rawKwListGas : [String(rItem.kataKunci || '')];
+            for (var ki = 0; ki < kwSourceArr.length && kwListGas.length < 15; ki++) {
+              var kwChunkParts = String(kwSourceArr[ki] || '').split(/[\r\n,;]+/);
+              for (var kj = 0; kj < kwChunkParts.length && kwListGas.length < 15; kj++) {
+                var kwClean = String(kwChunkParts[kj] || '').trim().replace(/\s+/g, ' ').slice(0, 100);
+                var kwLow = kwClean.toLowerCase();
+                if (!kwClean || kwSeenGas[kwLow]) continue;
+                kwSeenGas[kwLow] = true;
+                kwListGas.push(kwClean);
+              }
+            }
+            var rKey = kwListGas.length > 0
+              ? kwListGas.join(', ').slice(0, 400)
+              : String(rItem.kataKunci || '').trim().slice(0, 400);
             if (!rKey) continue;
             var rNama = String(rItem.nama || rKey).trim().slice(0, 120);
             var rId = String(rItem.id || ('RSS-' + (ri + 1))).trim().slice(0, 80);
@@ -3277,6 +3293,7 @@ function doPost(e) {
               aktif: rItem.aktif !== false,
               updatedAt: rItem.updatedAt || rssNowIso
             };
+            if (kwListGas.length > 0) rClean.kataKunciList = kwListGas;
             if (rUrlSafe) rClean.rssUrl = rUrlSafe;
             if (!(rId in rssMapGas)) rssOrderGas.push(rId);
             rssMapGas[rId] = rClean;

@@ -227,7 +227,10 @@ app.post('/api/media/rss', async (req, res) => {
       feedId: body.feedId,
       feedNama: body.feedNama,
       kataKunci: body.kataKunci,
+      kataKunciList: Array.isArray(body.kataKunciList) ? body.kataKunciList : undefined,
       rssUrl: body.rssUrl,
+      dateFrom: body.dateFrom,
+      dateTo: body.dateTo,
       limit: body.limit,
     });
     return res.json({ ok: true, data: result });

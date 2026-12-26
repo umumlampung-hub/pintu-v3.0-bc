@@ -670,10 +670,105 @@ export function sanitizeGoogleAlertsRssUrl(raw?: string | null): string {
   }
 }
 
-export function buildGoogleNewsRssUrl(kataKunci: string): string {
-  const q = String(kataKunci || '').trim().slice(0, 200);
-  if (!q) return '';
-  return `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=id&gl=ID&ceid=ID:id`;
+export function parseRssKeywordsInput(raw?: string | string[] | null): string[] {
+  const sourceItems = Array.isArray(raw) ? raw : [String(raw || '')];
+  const tokens: string[] = [];
+
+  for (const item of sourceItems) {
+    const str = String(item || '').trim();
+    if (!str) continue;
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      if (ch === '"') {
+        inQuotes = !inQuotes;
+        current += ch;
+      } else if (!inQuotes && (ch === '\n' || ch === '\r' || ch === ',' || ch === ';')) {
+        const cleaned = current.trim().replace(/\s+/g, ' ').slice(0, 100);
+        if (cleaned) tokens.push(cleaned);
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    const tail = current.trim().replace(/\s+/g, ' ').slice(0, 100);
+    if (tail) tokens.push(tail);
+  }
+
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const kw of tokens) {
+    const key = kw.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(kw);
+    if (unique.length >= 15) break;
+  }
+  return unique;
+}
+
+export function getRssFeedKeywords(feed: { kataKunci?: string; kataKunciList?: string[] }): string[] {
+  if (Array.isArray(feed.kataKunciList) && feed.kataKunciList.length > 0) {
+    const parsed = parseRssKeywordsInput(feed.kataKunciList);
+    if (parsed.length > 0) return parsed;
+  }
+  return parseRssKeywordsInput(feed.kataKunci);
+}
+
+export function formatRssKeywordsForQuery(keywords: string[]): string {
+  const cleaned = parseRssKeywordsInput(keywords);
+  if (cleaned.length === 0) return '';
+  if (cleaned.length === 1) return cleaned[0].slice(0, 200);
+  const terms = cleaned.map((kw) => {
+    if (kw.includes('"') || /\s+(OR|AND)\s+/i.test(kw) || !kw.includes(' ')) {
+      return kw;
+    }
+    return `"${kw}"`;
+  });
+  return `(${terms.join(' OR ')})`.slice(0, 400);
+}
+
+export function isValidIsoDateStr(value?: string | null): value is string {
+  const s = String(value || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+export function shiftIsoDateDays(dateIso: string, deltaDays: number): string {
+  if (!isValidIsoDateStr(dateIso)) return '';
+  const d = new Date(`${dateIso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+
+export function buildGoogleNewsRssUrl(
+  kataKunciOrList: string | string[],
+  dateFrom?: string,
+  dateTo?: string,
+): string {
+  const keywords = parseRssKeywordsInput(kataKunciOrList);
+  const baseQuery =
+    keywords.length > 0
+      ? formatRssKeywordsForQuery(keywords)
+      : String(Array.isArray(kataKunciOrList) ? kataKunciOrList.join(' ') : kataKunciOrList || '')
+          .trim()
+          .slice(0, 400);
+  if (!baseQuery) return '';
+
+  const parts = [baseQuery];
+  // Pad after/before by 1 day to account for UTC vs WIB boundary; exact WIB range filtering runs server-side
+  if (isValidIsoDateStr(dateFrom)) {
+    const paddedAfter = shiftIsoDateDays(dateFrom, -1);
+    if (paddedAfter) parts.push(`after:${paddedAfter}`);
+  }
+  if (isValidIsoDateStr(dateTo)) {
+    const paddedBefore = shiftIsoDateDays(dateTo, 1);
+    if (paddedBefore) parts.push(`before:${paddedBefore}`);
+  }
+
+  return `https://news.google.com/rss/search?q=${encodeURIComponent(parts.join(' '))}&hl=id&gl=ID&ceid=ID:id`;
 }
 
 export function sanitizeGoogleAlertsRssFeeds(raw: unknown): GoogleAlertsRssFeed[] {
@@ -684,7 +779,14 @@ export function sanitizeGoogleAlertsRssFeeds(raw: unknown): GoogleAlertsRssFeed[
     const it = raw[i];
     if (!it || typeof it !== 'object') continue;
     const obj = it as Partial<GoogleAlertsRssFeed>;
-    const kataKunci = String(obj.kataKunci || '').trim().slice(0, 200);
+    const keywordList = getRssFeedKeywords({
+      kataKunci: obj.kataKunci,
+      kataKunciList: obj.kataKunciList,
+    });
+    const kataKunci =
+      keywordList.length > 0
+        ? keywordList.join(', ').slice(0, 400)
+        : String(obj.kataKunci || '').trim().slice(0, 400);
     if (!kataKunci) continue;
     const nama = String(obj.nama || kataKunci).trim().slice(0, 120);
     const id = String(obj.id || `RSS-${i + 1}`).trim().slice(0, 80);
@@ -693,6 +795,7 @@ export function sanitizeGoogleAlertsRssFeeds(raw: unknown): GoogleAlertsRssFeed[
       id,
       nama,
       kataKunci,
+      ...(keywordList.length > 0 ? { kataKunciList: keywordList } : {}),
       ...(rssUrl ? { rssUrl } : {}),
       aktif: obj.aktif !== false,
       updatedAt: String(obj.updatedAt || nowIso),
@@ -700,4 +803,3 @@ export function sanitizeGoogleAlertsRssFeeds(raw: unknown): GoogleAlertsRssFeed[
   }
   return Array.from(map.values());
 }
-

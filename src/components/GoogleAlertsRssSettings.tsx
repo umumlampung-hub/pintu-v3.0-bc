@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Rss,
   Trash2,
+  X,
 } from 'lucide-react';
 import { ModalShell } from './CommonUI';
 import { usePintu } from '../context/PintuContext';
@@ -17,6 +18,8 @@ import {
 import type { GoogleAlertsRssFeed } from '../types/pintu';
 import { formatTanggalIndo } from '../utils/formatters';
 import {
+  getRssFeedKeywords,
+  parseRssKeywordsInput,
   sanitizeGoogleAlertsRssUrl,
   sanitizeMediaHttpUrl,
 } from '../utils/mediaAnalysis';
@@ -37,7 +40,8 @@ export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = (
   const [editingFeed, setEditingFeed] = useState<GoogleAlertsRssFeed | null>(null);
   const [deletingFeed, setDeletingFeed] = useState<GoogleAlertsRssFeed | null>(null);
   const [nama, setNama] = useState('');
-  const [kataKunci, setKataKunci] = useState('');
+  const [kataKunciInput, setKataKunciInput] = useState('');
+  const [kataKunciList, setKataKunciList] = useState<string[]>([]);
   const [rssUrl, setRssUrl] = useState('');
   const [aktif, setAktif] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -46,10 +50,22 @@ export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = (
   const [previewById, setPreviewById] = useState<Record<string, RssFeedArticleItem[]>>({});
   const [errorById, setErrorById] = useState<Record<string, string>>({});
 
+  const addKeywordsFromText = (raw: string) => {
+    const parsed = parseRssKeywordsInput(raw);
+    if (parsed.length === 0) return;
+    setKataKunciList((prev) => parseRssKeywordsInput([...prev, ...parsed]));
+    setKataKunciInput('');
+  };
+
+  const removeKeyword = (kwToRemove: string) => {
+    setKataKunciList((prev) => prev.filter((k) => k !== kwToRemove));
+  };
+
   const resetForm = () => {
     setEditingFeed(null);
     setNama('');
-    setKataKunci('');
+    setKataKunciInput('');
+    setKataKunciList([]);
     setRssUrl('');
     setAktif(true);
   };
@@ -57,19 +73,23 @@ export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = (
   const handleEdit = (item: GoogleAlertsRssFeed) => {
     setEditingFeed(item);
     setNama(item.nama);
-    setKataKunci(item.kataKunci);
+    setKataKunciInput('');
+    setKataKunciList(getRssFeedKeywords(item));
     setRssUrl(item.rssUrl || '');
     setAktif(item.aktif);
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanKataKunci = kataKunci.trim();
-    const cleanNama = nama.trim() || cleanKataKunci;
+    const mergedKeywords = parseRssKeywordsInput([
+      ...kataKunciList,
+      ...(kataKunciInput.trim() ? [kataKunciInput] : []),
+    ]);
+    const cleanNama = nama.trim() || mergedKeywords[0] || '';
     const rawUrl = rssUrl.trim();
 
-    if (!cleanKataKunci) {
-      notify('error', 'Kata kunci pantauan berita wajib diisi.');
+    if (mergedKeywords.length === 0) {
+      notify('error', 'Tambahkan minimal 1 kata kunci pantauan berita.');
       return;
     }
 
@@ -86,7 +106,7 @@ export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = (
     }
 
     if (!editingFeed && feeds.length >= 20) {
-      notify('error', 'Maksimal 20 feed Google Alerts RSS yang dapat dikonfigurasi.');
+      notify('error', 'Maksimal 20 label feed Google Alerts RSS yang dapat dikonfigurasi.');
       return;
     }
 
@@ -95,7 +115,8 @@ export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = (
       const entry: GoogleAlertsRssFeed = {
         id: editingFeed ? editingFeed.id : `RSS-${Date.now()}`,
         nama: cleanNama.slice(0, 120),
-        kataKunci: cleanKataKunci.slice(0, 200),
+        kataKunci: mergedKeywords.join(', ').slice(0, 400),
+        kataKunciList: mergedKeywords,
         ...(validatedRssUrl ? { rssUrl: validatedRssUrl } : {}),
         aktif,
         updatedAt: new Date().toISOString(),
@@ -107,8 +128,8 @@ export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = (
       notify(
         'success',
         editingFeed
-          ? 'Konfigurasi feed Google Alerts RSS diperbarui.'
-          : 'Feed Google Alerts RSS berhasil ditambahkan.',
+          ? `Label "${entry.nama}" diperbarui (${mergedKeywords.length} kata kunci).`
+          : `Label "${entry.nama}" ditambahkan (${mergedKeywords.length} kata kunci).`,
       );
       resetForm();
     } catch (err) {
@@ -153,11 +174,13 @@ export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = (
     setTestingId(item.id);
     setErrorById((prev) => ({ ...prev, [item.id]: '' }));
     try {
+      const kws = getRssFeedKeywords(item);
       const res = await fetchGoogleAlertsRss(
         {
           feedId: item.id,
           feedNama: item.nama,
           kataKunci: item.kataKunci,
+          kataKunciList: kws,
           rssUrl: item.rssUrl,
           limit: 3,
         },
@@ -165,7 +188,7 @@ export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = (
       );
       setPreviewById((prev) => ({ ...prev, [item.id]: res.items }));
       if (res.items.length === 0) {
-        notify('info', `Belum ditemukan berita terbaru untuk "${item.kataKunci}".`);
+        notify('info', `Belum ditemukan berita terbaru untuk "${item.nama}".`);
       } else {
         notify('success', `Berhasil menarik ${res.items.length} contoh berita dari feed.`);
       }
@@ -242,21 +265,70 @@ export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = (
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Kata Kunci <span className="text-rose-600">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={kataKunci}
-                  onChange={(e) => setKataKunci(e.target.value)}
-                  placeholder='Contoh: "DJPb Lampung" OR "APBN Lampung"'
-                  maxLength={200}
-                  className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-slate-100"
-                />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Daftar Kata Kunci <span className="text-rose-600">*</span>
+                  </label>
+                  <span className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                    {kataKunciList.length}/15 kata kunci
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={kataKunciInput}
+                    onChange={(e) => setKataKunciInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ',') {
+                        e.preventDefault();
+                        addKeywordsFromText(kataKunciInput);
+                      }
+                    }}
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData.getData('text');
+                      if (pasted && /[\r\n,;]/.test(pasted)) {
+                        e.preventDefault();
+                        addKeywordsFromText(`${kataKunciInput}\n${pasted}`);
+                      }
+                    }}
+                    placeholder="Ketik kata kunci, mis. APBN Lampung"
+                    maxLength={200}
+                    className="min-h-[42px] min-w-0 flex-1 rounded-lg border border-[#E5EAF1] bg-white px-3 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-slate-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => addKeywordsFromText(kataKunciInput)}
+                    disabled={!kataKunciInput.trim() || kataKunciList.length >= 15}
+                    className="inline-flex min-h-[42px] shrink-0 items-center justify-center rounded-lg border border-[#E5EAF1] bg-white px-3 text-xs font-semibold text-pintu-ink transition hover:bg-slate-50 disabled:opacity-50 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-pintu-accent-dark dark:hover:bg-[#13294B]"
+                  >
+                    + Tambah
+                  </button>
+                </div>
+
+                {kataKunciList.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 rounded-lg border border-[#E5EAF1] bg-white p-2.5 dark:border-[#243B61] dark:bg-[#0C1E3A]">
+                    {kataKunciList.map((kw) => (
+                      <span
+                        key={kw}
+                        className="inline-flex max-w-full items-center gap-1 rounded-md border border-[#DCE4EF] bg-[#F3F5F9] px-2 py-1 text-[11px] font-medium text-slate-800 dark:border-[#2A436D] dark:bg-[#152A4A] dark:text-slate-100"
+                      >
+                        <span className="truncate">{kw}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeKeyword(kw)}
+                          aria-label={`Hapus kata kunci ${kw}`}
+                          className="shrink-0 rounded text-slate-400 transition hover:text-rose-600 dark:hover:text-rose-400"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                  Mendukung operator tanda kutip atau <strong>OR</strong> untuk mempersempit hasil berita.
+                  Tekan <strong>Enter</strong>, <strong>koma</strong>, atau tempel beberapa baris sekaligus untuk merekam banyak kata kunci dalam 1 label.
                 </p>
               </div>
 
@@ -296,7 +368,7 @@ export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = (
                 ) : (
                   <Plus className="h-3.5 w-3.5" />
                 )}
-                {editingFeed ? 'Simpan Perubahan' : 'Tambahkan Kata Kunci'}
+                {editingFeed ? 'Simpan Perubahan Label' : 'Simpan Label & Kata Kunci'}
               </button>
             </form>
 
@@ -344,9 +416,21 @@ export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = (
                                 {item.aktif ? 'Aktif' : 'Nonaktif'}
                               </span>
                             </div>
-                            <p className="break-words text-xs text-slate-700 dark:text-slate-300">
-                              Kata kunci: <span className="font-medium">{item.kataKunci}</span>
-                            </p>
+                            <div className="space-y-1.5">
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {getRssFeedKeywords(item).length} kata kunci tergabung:
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {getRssFeedKeywords(item).map((kw) => (
+                                  <span
+                                    key={kw}
+                                    className="inline-flex items-center rounded-md border border-[#E5EAF1] bg-[#F8FAFC] px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-slate-200"
+                                  >
+                                    {kw}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
                             {item.rssUrl && (
                               <p className="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                 {item.rssUrl}

@@ -15,10 +15,12 @@ import {
   type RssFeedArticleItem,
 } from '../services/pintuApi';
 import type { GoogleAlertsRssFeed, MediaBeritaRecord } from '../types/pintu';
-import { formatTanggalIndo } from '../utils/formatters';
+import { formatTanggalIndo, getTodayWib } from '../utils/formatters';
 import {
   analyzeMediaSentiment,
+  getRssFeedKeywords,
   sanitizeMediaHttpUrl,
+  shiftIsoDateDays,
 } from '../utils/mediaAnalysis';
 
 interface GoogleAlertsImportModalProps {
@@ -56,7 +58,10 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
   onNotify,
 }) => {
   const activeFeeds = useMemo(() => feeds.filter((f) => f.aktif), [feeds]);
+  const todayWib = useMemo(() => getTodayWib(), []);
   const [selectedFeedId, setSelectedFeedId] = useState<string>('ALL');
+  const [dateFrom, setDateFrom] = useState<string>(() => shiftIsoDateDays(getTodayWib(), -6));
+  const [dateTo, setDateTo] = useState<string>(() => getTodayWib());
   const [fetching, setFetching] = useState(false);
   const [importing, setImporting] = useState(false);
   const [articles, setArticles] = useState<RssFeedArticleItem[]>([]);
@@ -64,6 +69,27 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
   const [runNlpOnImport, setRunNlpOnImport] = useState(false);
   const [hasFetched, setHasFetched] = useState(false);
   const [fetchError, setFetchError] = useState('');
+
+  const applyPresetRange = (preset: '7d' | '30d' | 'month' | 'all') => {
+    setFetchError('');
+    if (preset === 'all') {
+      setDateFrom('');
+      setDateTo('');
+      return;
+    }
+    if (preset === '7d') {
+      setDateFrom(shiftIsoDateDays(todayWib, -6));
+      setDateTo(todayWib);
+      return;
+    }
+    if (preset === '30d') {
+      setDateFrom(shiftIsoDateDays(todayWib, -29));
+      setDateTo(todayWib);
+      return;
+    }
+    setDateFrom(`${todayWib.slice(0, 7)}-01`);
+    setDateTo(todayWib);
+  };
 
   useEffect(() => {
     if (selectedFeedId !== 'ALL' && !activeFeeds.some((f) => f.id === selectedFeedId)) {
@@ -102,6 +128,12 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
       onNotify('error', 'Belum ada feed Google Alerts RSS aktif yang dipilih.');
       return;
     }
+    if (dateFrom && dateTo && dateFrom > dateTo) {
+      const msg = 'Tanggal mulai tidak boleh melebihi tanggal selesai.';
+      setFetchError(msg);
+      onNotify('error', msg);
+      return;
+    }
 
     setFetching(true);
     setHasFetched(true);
@@ -114,13 +146,17 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
 
       for (const feed of targets) {
         try {
+          const keywords = getRssFeedKeywords(feed);
           const res = await fetchGoogleAlertsRss(
             {
               feedId: feed.id,
               feedNama: feed.nama,
               kataKunci: feed.kataKunci,
+              kataKunciList: keywords,
               rssUrl: feed.rssUrl,
-              limit: targets.length > 1 ? 6 : 12,
+              ...(dateFrom ? { dateFrom } : {}),
+              ...(dateTo ? { dateTo } : {}),
+              limit: targets.length > 1 ? 10 : 20,
             },
             token,
           );
@@ -303,50 +339,101 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
           </div>
         ) : (
           <>
-            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
-              <div className="min-w-0 flex-1 space-y-1">
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Pilih Kata Kunci / Feed
-                </label>
-                <select
-                  value={selectedFeedId}
-                  onChange={(e) => setSelectedFeedId(e.target.value)}
-                  className="min-h-[42px] w-full rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs text-slate-900 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
-                >
-                  <option value="ALL">Semua feed aktif ({activeFeeds.length})</option>
-                  {activeFeeds.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.nama} — {f.kataKunci}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {canManageKeywords && (
+            <div className="space-y-3 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#243B61] dark:bg-[#091830]">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Pilih Label / Feed Kata Kunci
+                  </label>
+                  <select
+                    value={selectedFeedId}
+                    onChange={(e) => setSelectedFeedId(e.target.value)}
+                    className="min-h-[42px] w-full rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs text-slate-900 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
+                  >
+                    <option value="ALL">Semua label aktif ({activeFeeds.length})</option>
+                    {activeFeeds.map((f) => {
+                      const kwCount = getRssFeedKeywords(f).length;
+                      return (
+                        <option key={f.id} value={f.id}>
+                          {f.nama} ({kwCount} kata kunci)
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {canManageKeywords && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenManageKeywords();
+                      }}
+                      className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-200 dark:hover:bg-[#13294B]"
+                    >
+                      Kelola Kata Kunci
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenManageKeywords();
-                    }}
-                    className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-200 dark:hover:bg-[#13294B]"
+                    onClick={handleFetch}
+                    disabled={fetching || importing}
+                    className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-60 sm:min-h-[38px]"
                   >
-                    Kelola Kata Kunci
+                    {fetching ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    )}
+                    {fetching ? 'Menarik...' : 'Muat Berita'}
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleFetch}
-                  disabled={fetching || importing}
-                  className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-60 sm:min-h-[38px]"
-                >
-                  {fetching ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  )}
-                  {fetching ? 'Menarik...' : 'Muat Berita'}
-                </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 border-t border-[#E5EAF1] pt-3 sm:grid-cols-12 sm:items-end dark:border-[#243B61]">
+                <div className="space-y-1 sm:col-span-4">
+                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Dari Tanggal
+                  </label>
+                  <input
+                    type="date"
+                    value={dateFrom}
+                    max={dateTo || undefined}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                    className="min-h-[40px] w-full rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs text-slate-900 sm:min-h-[36px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
+                  />
+                </div>
+                <div className="space-y-1 sm:col-span-4">
+                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    Sampai Tanggal
+                  </label>
+                  <input
+                    type="date"
+                    value={dateTo}
+                    min={dateFrom || undefined}
+                    onChange={(e) => setDateTo(e.target.value)}
+                    className="min-h-[40px] w-full rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs text-slate-900 sm:min-h-[36px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-100"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5 sm:col-span-4 sm:justify-end">
+                  {(
+                    [
+                      { key: '7d' as const, label: '7 Hari' },
+                      { key: '30d' as const, label: '30 Hari' },
+                      { key: 'month' as const, label: 'Bulan Ini' },
+                      { key: 'all' as const, label: 'Semua' },
+                    ]
+                  ).map((p) => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      onClick={() => applyPresetRange(p.key)}
+                      className="inline-flex min-h-[34px] items-center rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-[11px] font-medium text-slate-700 transition hover:bg-slate-100 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-200 dark:hover:bg-[#13294B]"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -447,7 +534,10 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
 
             {hasFetched && !fetching && !fetchError && articles.length === 0 && (
               <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-5 text-center text-xs text-slate-500 dark:border-[#243B61] dark:bg-[#091830] dark:text-slate-400">
-                Belum ditemukan berita terbaru pada feed yang dipilih.
+                Belum ditemukan berita pada feed yang dipilih
+                {dateFrom || dateTo
+                  ? ` untuk periode ${dateFrom ? formatTanggalIndo(dateFrom) : 'awal'} s.d. ${dateTo ? formatTanggalIndo(dateTo) : 'sekarang'}.`
+                  : '.'}
               </div>
             )}
 

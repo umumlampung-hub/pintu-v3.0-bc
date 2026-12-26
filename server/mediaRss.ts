@@ -1,5 +1,7 @@
 import {
   buildGoogleNewsRssUrl,
+  getRssFeedKeywords,
+  isValidIsoDateStr,
   sanitizeGoogleAlertsRssUrl,
   sanitizeMediaHttpUrl,
 } from '../src/utils/mediaAnalysis.ts';
@@ -8,7 +10,10 @@ export interface RssFeedQuery {
   feedId?: string;
   feedNama?: string;
   kataKunci?: string;
+  kataKunciList?: string[];
   rssUrl?: string;
+  dateFrom?: string;
+  dateTo?: string;
   limit?: number;
 }
 
@@ -30,6 +35,8 @@ export interface RssFetchResult {
   feedUrlUsed: string;
   sourceType: 'google-alerts' | 'google-news';
   fetchedCount: number;
+  dateFrom?: string;
+  dateTo?: string;
 }
 
 const MAX_XML_BYTES = 2 * 1024 * 1024;
@@ -286,10 +293,32 @@ async function fetchAllowlistedRssXml(initialUrl: string): Promise<string> {
 }
 
 export async function fetchGoogleAlertsRssFeed(query: RssFeedQuery): Promise<RssFetchResult> {
-  const kataKunci = String(query.kataKunci || '').trim().slice(0, 200);
+  const keywords = getRssFeedKeywords({
+    kataKunci: query.kataKunci,
+    kataKunciList: query.kataKunciList,
+  });
+  const kataKunci =
+    keywords.length > 0
+      ? keywords.join(', ').slice(0, 400)
+      : String(query.kataKunci || '').trim().slice(0, 400);
   const feedId = String(query.feedId || 'RSS-MANUAL').trim().slice(0, 80);
   const feedNama = String(query.feedNama || kataKunci || 'Google Alerts').trim().slice(0, 120);
-  const limit = Math.max(1, Math.min(20, Number(query.limit) || 12));
+  const limit = Math.max(1, Math.min(30, Number(query.limit) || 12));
+
+  const rawDateFrom = String(query.dateFrom || '').trim();
+  const rawDateTo = String(query.dateTo || '').trim();
+  const dateFrom = isValidIsoDateStr(rawDateFrom) ? rawDateFrom : '';
+  const dateTo = isValidIsoDateStr(rawDateTo) ? rawDateTo : '';
+
+  if (rawDateFrom && !dateFrom) {
+    throw new Error('Format tanggal mulai tidak valid. Gunakan format YYYY-MM-DD.');
+  }
+  if (rawDateTo && !dateTo) {
+    throw new Error('Format tanggal selesai tidak valid. Gunakan format YYYY-MM-DD.');
+  }
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    throw new Error('Tanggal mulai tidak boleh melebihi tanggal selesai.');
+  }
 
   const providedUrl = String(query.rssUrl || '').trim();
   let feedUrlUsed = '';
@@ -305,30 +334,53 @@ export async function fetchGoogleAlertsRssFeed(query: RssFeedQuery): Promise<Rss
     feedUrlUsed = safeUrl;
     sourceType = safeUrl.includes('/alerts/feeds/') ? 'google-alerts' : 'google-news';
   } else {
-    if (!kataKunci) {
-      throw new Error('Isi kata kunci atau URL RSS Google Alerts terlebih dahulu.');
+    if (keywords.length === 0 && !kataKunci) {
+      throw new Error('Isi minimal satu kata kunci atau URL RSS Google Alerts terlebih dahulu.');
     }
-    feedUrlUsed = buildGoogleNewsRssUrl(kataKunci);
+    feedUrlUsed = buildGoogleNewsRssUrl(keywords.length > 0 ? keywords : kataKunci, dateFrom, dateTo);
     sourceType = 'google-news';
   }
 
   const xml = await fetchAllowlistedRssXml(feedUrlUsed);
   if (!/<(item|entry)(?:\s|>)/i.test(xml)) {
-    return { items: [], feedUrlUsed, sourceType, fetchedCount: 0 };
+    return {
+      items: [],
+      feedUrlUsed,
+      sourceType,
+      fetchedCount: 0,
+      ...(dateFrom ? { dateFrom } : {}),
+      ...(dateTo ? { dateTo } : {}),
+    };
   }
 
-  const items = parseRssOrAtomXml(xml, {
+  // Parse a wider raw pool when a date window is active so matching articles aren't truncated early
+  const parseLimit = dateFrom || dateTo ? Math.min(80, Math.max(limit * 4, 40)) : limit;
+  const parsedItems = parseRssOrAtomXml(xml, {
     feedId,
     feedNama,
     kataKunci: kataKunci || feedNama,
     sourceType,
-    limit,
+    limit: parseLimit,
   });
+
+  const filteredItems =
+    dateFrom || dateTo
+      ? parsedItems.filter(
+          (item) =>
+            (!dateFrom || item.tanggal >= dateFrom) &&
+            (!dateTo || item.tanggal <= dateTo),
+        )
+      : parsedItems;
+
+  filteredItems.sort((a, b) => b.tanggal.localeCompare(a.tanggal));
+  const items = filteredItems.slice(0, limit);
 
   return {
     items,
     feedUrlUsed,
     sourceType,
     fetchedCount: items.length,
+    ...(dateFrom ? { dateFrom } : {}),
+    ...(dateTo ? { dateTo } : {}),
   };
 }

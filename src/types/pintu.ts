@@ -817,6 +817,7 @@ export interface GoogleAlertsRssFeed {
   id: string;
   nama: string;
   kataKunci: string;
+  kataKunciList?: string[];
   rssUrl?: string;
   aktif: boolean;
   updatedAt: string;

@@ -8,7 +8,10 @@ interface VercelReq extends IncomingMessage {
     feedId?: string;
     feedNama?: string;
     kataKunci?: string;
+    kataKunciList?: string[];
     rssUrl?: string;
+    dateFrom?: string;
+    dateTo?: string;
     limit?: number;
     token?: string;
   };
@@ -97,7 +100,10 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       feedId: body.feedId,
       feedNama: body.feedNama,
       kataKunci: body.kataKunci,
+      kataKunciList: Array.isArray(body.kataKunciList) ? body.kataKunciList : undefined,
       rssUrl: body.rssUrl,
+      dateFrom: body.dateFrom,
+      dateTo: body.dateTo,
       limit: body.limit,
     });
     return res.status(200).json({ ok: true, data: result });

@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { isValidGasWebAppUrl, PintuEngine } from '../../server/engine.ts';
+import { PintuEngine } from '../../server/engine.ts';
+import { resolveAuthenticatedActor } from '../../server/gasAuth.ts';
 import { analyzeMediaWithNlp } from '../../server/mediaNlp.ts';
 import type { UserAccount } from '../../src/types/pintu.ts';
 
@@ -40,39 +41,28 @@ function parseCookies(cookieHeader?: string): Record<string, string> {
   return result;
 }
 
-function resolveRequestToken(req: VercelReq, bodyToken?: string): string | undefined {
+function resolveRequestToken(req: VercelReq, bodyToken?: string): { token?: string; viaCookie: boolean } {
   const authHeader = String(req.headers.authorization || '');
   if (authHeader.toLowerCase().startsWith('bearer ')) {
     const bearer = authHeader.slice(7).trim();
-    if (bearer) return bearer;
+    if (bearer) return { token: bearer, viaCookie: false };
   }
-  if (bodyToken && typeof bodyToken === 'string') return bodyToken;
+  if (bodyToken && typeof bodyToken === 'string') return { token: bodyToken, viaCookie: false };
   const cookies = parseCookies(req.headers.cookie);
-  return cookies[SESSION_COOKIE_NAME];
+  return { token: cookies[SESSION_COOKIE_NAME], viaCookie: Boolean(cookies[SESSION_COOKIE_NAME]) };
 }
 
-async function resolveActor(token?: string): Promise<UserAccount | null> {
-  if (!token) return null;
-  const local = engine.verifyToken(token);
-  if (local) return local;
-  const cfg = engine.getConfig();
-  const rawGasUrl = cfg.gasWebAppUrl || process.env.GAS_WEB_APP_URL || '';
-  if (cfg.modeKoneksi === 'gas' && isValidGasWebAppUrl(rawGasUrl)) {
-    try {
-      const resp = await fetch(rawGasUrl.trim(), {
-        method: 'POST',
-        redirect: 'follow',
-        signal: AbortSignal.timeout(8000),
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'bootstrapCore', payload: {}, token }),
-      });
-      const parsed = (await resp.json()) as { ok?: boolean; data?: { sessionUser?: UserAccount | null } };
-      if (parsed?.ok && parsed.data?.sessionUser) return parsed.data.sessionUser;
-    } catch {
-      return null;
-    }
+function verifySameOriginOrClientHeader(req: VercelReq): boolean {
+  const clientHeader = String(req.headers['x-pintu-client'] || '');
+  if (clientHeader === 'web') return true;
+  const origin = String(req.headers.origin || '');
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+  if (!origin || !host) return false;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
   }
-  return null;
 }
 
 function hasTurtRole(user: UserAccount | null): boolean {
@@ -87,10 +77,20 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   }
   try {
     const body = req.body || {};
-    const token = resolveRequestToken(req, body.token);
-    const actor = await resolveActor(token);
+    const { token, viaCookie } = resolveRequestToken(req, body.token);
+    if (viaCookie && !verifySameOriginOrClientHeader(req)) {
+      return res.status(403).json({ ok: false, error: 'Permintaan lintas origin tidak diizinkan.' });
+    }
+    const { actor, errorStatus, errorMessage } = await resolveAuthenticatedActor(
+      engine,
+      token,
+      'Sesi login diperlukan untuk menjalankan analisis NLP.',
+    );
     if (!actor) {
-      return res.status(401).json({ ok: false, error: 'Sesi login diperlukan untuk menjalankan analisis NLP.' });
+      return res.status(errorStatus || 401).json({
+        ok: false,
+        error: errorMessage || 'Sesi login diperlukan untuk menjalankan analisis NLP.',
+      });
     }
     if (!hasTurtRole(actor)) {
       return res.status(403).json({ ok: false, error: 'Analisis Media hanya dapat digunakan oleh Pelaksana TURT.' });

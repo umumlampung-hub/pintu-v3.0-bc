@@ -3,9 +3,9 @@ import express, { type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isValidGasWebAppUrl, PintuEngine } from './server/engine.ts';
+import { resolveAuthenticatedActor } from './server/gasAuth.ts';
 import { analyzeMediaWithNlp } from './server/mediaNlp.ts';
 import { fetchGoogleAlertsRssFeed } from './server/mediaRss.ts';
-import type { UserAccount } from './src/types/pintu.ts';
 import {
   constantTimeEqualSecret,
   dispatchWebPushBundle,
@@ -160,36 +160,15 @@ app.post('/api/media/analyze', async (req, res) => {
       return res.status(403).json({ ok: false, error: 'Permintaan lintas origin tidak diizinkan.' });
     }
 
-    let actor: UserAccount | null = token ? engine.verifyToken(token) : null;
-    if (!actor && token) {
-      const cfg = engine.getConfig();
-      const rawGasUrl = cfg.gasWebAppUrl || process.env.GAS_WEB_APP_URL || '';
-      if (cfg.modeKoneksi === 'gas' && isValidGasWebAppUrl(rawGasUrl)) {
-        try {
-          const gasRes = await fetch(rawGasUrl.trim(), {
-            method: 'POST',
-            redirect: 'follow',
-            signal: AbortSignal.timeout(8000),
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: 'bootstrapCore', payload: {}, token }),
-          });
-          const gasJson = (await gasRes.json()) as {
-            ok?: boolean;
-            data?: { sessionUser?: UserAccount | null };
-          };
-          if (gasJson?.ok && gasJson.data?.sessionUser) {
-            actor = gasJson.data.sessionUser;
-          }
-        } catch {
-          actor = null;
-        }
-      }
-    }
-
+    const { actor, errorStatus, errorMessage } = await resolveAuthenticatedActor(
+      engine,
+      token,
+      'Sesi login diperlukan untuk menjalankan analisis NLP berita.',
+    );
     if (!actor) {
-      return res.status(401).json({
+      return res.status(errorStatus || 401).json({
         ok: false,
-        error: 'Sesi login diperlukan untuk menjalankan analisis NLP berita.',
+        error: errorMessage || 'Sesi login diperlukan untuk menjalankan analisis NLP berita.',
       });
     }
     if (!Array.isArray(actor.roles) || !actor.roles.includes('Pelaksana TURT')) {
@@ -223,36 +202,15 @@ app.post('/api/media/rss', async (req, res) => {
       return res.status(403).json({ ok: false, error: 'Permintaan lintas origin tidak diizinkan.' });
     }
 
-    let actor: UserAccount | null = token ? engine.verifyToken(token) : null;
-    if (!actor && token) {
-      const cfg = engine.getConfig();
-      const rawGasUrl = cfg.gasWebAppUrl || process.env.GAS_WEB_APP_URL || '';
-      if (cfg.modeKoneksi === 'gas' && isValidGasWebAppUrl(rawGasUrl)) {
-        try {
-          const gasRes = await fetch(rawGasUrl.trim(), {
-            method: 'POST',
-            redirect: 'follow',
-            signal: AbortSignal.timeout(8000),
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: 'bootstrapCore', payload: {}, token }),
-          });
-          const gasJson = (await gasRes.json()) as {
-            ok?: boolean;
-            data?: { sessionUser?: UserAccount | null };
-          };
-          if (gasJson?.ok && gasJson.data?.sessionUser) {
-            actor = gasJson.data.sessionUser;
-          }
-        } catch {
-          actor = null;
-        }
-      }
-    }
-
+    const { actor, errorStatus, errorMessage } = await resolveAuthenticatedActor(
+      engine,
+      token,
+      'Sesi login diperlukan untuk menarik feed Google Alerts RSS.',
+    );
     if (!actor) {
-      return res.status(401).json({
+      return res.status(errorStatus || 401).json({
         ok: false,
-        error: 'Sesi login diperlukan untuk menarik feed Google Alerts RSS.',
+        error: errorMessage || 'Sesi login diperlukan untuk menarik feed Google Alerts RSS.',
       });
     }
     const allowed =

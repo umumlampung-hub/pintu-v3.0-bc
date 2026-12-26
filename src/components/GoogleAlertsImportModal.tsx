@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckSquare,
   Download,
@@ -29,6 +29,7 @@ interface GoogleAlertsImportModalProps {
   token: string | null;
   createdBy: string;
   canManageKeywords: boolean;
+  canRunNlp?: boolean;
   onOpenManageKeywords: () => void;
   onImport: (newRecords: MediaBeritaRecord[]) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
@@ -49,6 +50,7 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
   token,
   createdBy,
   canManageKeywords,
+  canRunNlp = true,
   onOpenManageKeywords,
   onImport,
   onNotify,
@@ -61,6 +63,13 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
   const [runNlpOnImport, setRunNlpOnImport] = useState(false);
   const [hasFetched, setHasFetched] = useState(false);
+  const [fetchError, setFetchError] = useState('');
+
+  useEffect(() => {
+    if (selectedFeedId !== 'ALL' && !activeFeeds.some((f) => f.id === selectedFeedId)) {
+      setSelectedFeedId('ALL');
+    }
+  }, [activeFeeds, selectedFeedId]);
 
   const existingLinkSet = useMemo(() => {
     const s = new Set<string>();
@@ -96,10 +105,12 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
 
     setFetching(true);
     setHasFetched(true);
+    setFetchError('');
     try {
       const merged: RssFeedArticleItem[] = [];
       const seenKeys = new Set<string>();
       const failedLabels: string[] = [];
+      const failedReasons: string[] = [];
 
       for (const feed of targets) {
         try {
@@ -119,8 +130,12 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
             if (dk) seenKeys.add(dk);
             merged.push(it);
           }
-        } catch {
+        } catch (err) {
           failedLabels.push(feed.nama);
+          const reason = err instanceof Error ? err.message.trim() : '';
+          if (reason && !failedReasons.includes(reason)) {
+            failedReasons.push(reason);
+          }
         }
       }
 
@@ -136,12 +151,15 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
       setSelectedIds(initialSelected);
 
       if (failedLabels.length > 0 && merged.length === 0) {
-        onNotify('error', `Gagal menarik feed: ${failedLabels.join(', ')}.`);
+        const detail = failedReasons.length > 0 ? ` (${failedReasons[0]})` : '';
+        const msg = `Gagal menarik feed: ${failedLabels.join(', ')}${detail}`;
+        setFetchError(msg);
+        onNotify('error', msg);
       } else if (failedLabels.length > 0) {
-        onNotify(
-          'info',
-          `Berhasil memuat ${merged.length} berita. Sebagian feed gagal: ${failedLabels.join(', ')}.`,
-        );
+        const detail = failedReasons.length > 0 ? ` Alasan: ${failedReasons[0]}` : '';
+        const msg = `Berhasil memuat ${merged.length} berita. Sebagian feed gagal: ${failedLabels.join(', ')}.${detail}`;
+        setFetchError(msg);
+        onNotify('info', msg);
       } else if (merged.length === 0) {
         onNotify('info', 'Belum ada berita terbaru dari feed yang dipilih.');
       } else {
@@ -189,7 +207,7 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
         let skorKeyakinan: number | undefined;
         let catatanAnalisis = `Diimpor dari ${it.sourceType === 'google-alerts' ? 'Google Alerts RSS' : 'Google News RSS'} (${it.feedNama}).`;
 
-        if (runNlpOnImport && i < 5) {
+        if (canRunNlp && runNlpOnImport && i < 5) {
           try {
             const nlp = await analyzeMediaBeritaNlp(
               {
@@ -407,19 +425,27 @@ export const GoogleAlertsImportModal: React.FC<GoogleAlertsImportModalProps> = (
                   })}
                 </div>
 
-                <label className="flex min-h-[38px] cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={runNlpOnImport}
-                    onChange={(e) => setRunNlpOnImport(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-pintu-primary focus:ring-pintu-primary"
-                  />
-                  Jalankan analisis NLP otomatis saat impor (maks. 5 berita pertama; sisanya pakai analisis lokal dan bisa dianalisis ulang per baris)
-                </label>
+                {canRunNlp && (
+                  <label className="flex min-h-[38px] cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={runNlpOnImport}
+                      onChange={(e) => setRunNlpOnImport(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-pintu-primary focus:ring-pintu-primary"
+                    />
+                    Jalankan analisis NLP otomatis saat impor (maks. 5 berita pertama; sisanya pakai analisis lokal dan bisa dianalisis ulang per baris)
+                  </label>
+                )}
               </div>
             )}
 
-            {hasFetched && !fetching && articles.length === 0 && (
+            {fetchError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-relaxed text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
+                {fetchError}
+              </div>
+            )}
+
+            {hasFetched && !fetching && !fetchError && articles.length === 0 && (
               <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-5 text-center text-xs text-slate-500 dark:border-[#243B61] dark:bg-[#091830] dark:text-slate-400">
                 Belum ditemukan berita terbaru pada feed yang dipilih.
               </div>

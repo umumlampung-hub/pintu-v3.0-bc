@@ -245,7 +245,7 @@ async function fetchAllowlistedRssXml(initialUrl: string): Promise<string> {
     const resp = await fetch(currentUrl, {
       method: 'GET',
       redirect: 'manual',
-      signal: AbortSignal.timeout(7000),
+      signal: AbortSignal.timeout(10000),
       headers: {
         Accept: 'application/atom+xml, application/rss+xml, application/xml, text/xml;q=0.9',
         'User-Agent': 'PINTU-MediaMonitor/1.0 (+Kanwil-DJPb-Lampung)',
@@ -253,7 +253,10 @@ async function fetchAllowlistedRssXml(initialUrl: string): Promise<string> {
     });
 
     if (resp.status >= 300 && resp.status < 400) {
-      const loc = resp.headers.get('location') || '';
+      const loc = (resp.headers.get('location') || '').trim();
+      if (!loc) {
+        throw new Error('Pengalihan URL RSS tidak menyertakan alamat tujuan yang valid.');
+      }
       const resolved = new URL(loc, currentUrl).toString();
       const safeNext = sanitizeGoogleAlertsRssUrl(resolved);
       if (!safeNext) {
@@ -273,7 +276,7 @@ async function fetchAllowlistedRssXml(initialUrl: string): Promise<string> {
     }
 
     const text = await resp.text();
-    if (text.length > MAX_XML_BYTES) {
+    if (Buffer.byteLength(text, 'utf8') > MAX_XML_BYTES) {
       throw new Error('Ukuran respons feed RSS melebihi batas maksimal 2 MB.');
     }
     return text;

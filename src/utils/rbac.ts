@@ -70,6 +70,7 @@ const ROLE_MENU_ACCESS: Record<UserRole, MenuId[]> = {
     'belanja-revisi',
     'belanja-realisasi',
     'rumah-dinas',
+    'analisis-media',
     'laporan',
     'pengaturan',
   ],

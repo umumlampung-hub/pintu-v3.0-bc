@@ -5299,7 +5299,7 @@ export class PintuEngine {
         const isOnlyRssFeedsUpdate = updateKeys.length === 1 && updateKeys[0] === 'googleAlertsRssFeeds';
         const configEditor = this.requireRoles(
           actor,
-          isOnlyRssFeedsUpdate
+          isOnlyRssFeedsUpdate || isOnlyMediaBeritaUpdate
             ? ['Admin', 'Pelaksana TURT']
             : isOnlyMediaUpdate
               ? ['Pelaksana TURT']

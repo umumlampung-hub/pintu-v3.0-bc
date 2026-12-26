@@ -131,6 +131,7 @@ export const AnalisisMediaView: React.FC = () => {
   const { snapshot, currentUser, token, performAction, notify, setActiveMenu } = usePintu();
   const canManage = canManageMedia(currentUser);
   const isAdmin = hasRole(currentUser, 'Admin');
+  const canAccessRss = canManage || isAdmin;
   const todayWib = getTodayWib();
   const pegawaiList = useMemo(() => snapshot.dataPegawai || [], [snapshot.dataPegawai]);
   const beritaRecords = useMemo(
@@ -617,10 +618,10 @@ export const AnalisisMediaView: React.FC = () => {
     }
   };
 
-  if (!canManage) {
+  if (!canAccessRss) {
     return (
       <div className="rounded-2xl border border-[#E5EAF1] bg-white p-6 text-sm text-slate-600 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-300">
-        Menu <strong>Analisis Media</strong> hanya dapat diakses oleh role <strong>Pelaksana TURT</strong>.
+        Menu <strong>Analisis Media</strong> hanya dapat diakses oleh role <strong>Pelaksana TURT</strong> atau <strong>Admin</strong>.
       </div>
     );
   }
@@ -655,14 +656,16 @@ export const AnalisisMediaView: React.FC = () => {
             <Rss className="h-4 w-4" />
             Tarik RSS
           </button>
-          <button
-            type="button"
-            onClick={() => openCreateKonten(todayWib)}
-            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#152A4A] dark:text-slate-100 dark:hover:bg-[#1B355C]"
-          >
-            <CalendarDays className="h-4 w-4" />
-            Tambah Konten
-          </button>
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => openCreateKonten(todayWib)}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#152A4A] dark:text-slate-100 dark:hover:bg-[#1B355C]"
+            >
+              <CalendarDays className="h-4 w-4" />
+              Tambah Konten
+            </button>
+          )}
         </div>
       </div>
 
@@ -670,14 +673,24 @@ export const AnalisisMediaView: React.FC = () => {
       <div
         role="tablist"
         aria-label="Bagian Analisis Media"
-        className="grid grid-cols-3 gap-1 rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] p-1 sm:inline-grid sm:w-auto sm:min-w-[380px] dark:border-[#243B61] dark:bg-[#0A162B]"
+        className={`grid gap-1 rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] p-1 sm:inline-grid sm:w-auto dark:border-[#243B61] dark:bg-[#0A162B] ${
+          canManage ? 'grid-cols-3 sm:min-w-[380px]' : 'grid-cols-2 sm:min-w-[260px]'
+        }`}
       >
         {(
           [
             { key: 'ringkasan' as const, label: 'Ringkasan', icon: LayoutDashboard },
             { key: 'kliping' as const, label: 'Kliping', icon: Newspaper },
-            { key: 'kalender' as const, label: pendingUsulanRecords.length > 0 ? `Konten (${pendingUsulanRecords.length})` : 'Konten', icon: CalendarDays },
-          ] as const
+            ...(canManage
+              ? [
+                  {
+                    key: 'kalender' as const,
+                    label: pendingUsulanRecords.length > 0 ? `Konten (${pendingUsulanRecords.length})` : 'Konten',
+                    icon: CalendarDays,
+                  },
+                ]
+              : []),
+          ]
         ).map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.key;
@@ -842,20 +855,22 @@ export const AnalisisMediaView: React.FC = () => {
                     </div>
 
                     <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={reanalyzingId === b.id}
-                        onClick={() => handleReanalyzeItemNlp(b)}
-                        aria-label="Analisis ulang NLP"
-                        title="Analisis ulang sentimen dengan NLP otomatis"
-                        className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E5EAF1] bg-white text-pintu-ink transition hover:bg-slate-50 disabled:opacity-60 sm:min-h-[34px] sm:min-w-[34px] dark:border-[#243B61] dark:bg-[#152A4A] dark:text-pintu-accent-dark dark:hover:bg-[#1B355C]"
-                      >
-                        {reanalyzingId === b.id ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Sparkles className="h-3.5 w-3.5" />
-                        )}
-                      </button>
+                      {canManage && (
+                        <button
+                          type="button"
+                          disabled={reanalyzingId === b.id}
+                          onClick={() => handleReanalyzeItemNlp(b)}
+                          aria-label="Analisis ulang NLP"
+                          title="Analisis ulang sentimen dengan NLP otomatis"
+                          className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E5EAF1] bg-white text-pintu-ink transition hover:bg-slate-50 disabled:opacity-60 sm:min-h-[34px] sm:min-w-[34px] dark:border-[#243B61] dark:bg-[#152A4A] dark:text-pintu-accent-dark dark:hover:bg-[#1B355C]"
+                        >
+                          {reanalyzingId === b.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      )}
                       {safeUrl && (
                         <a
                           href={safeUrl}
@@ -867,14 +882,16 @@ export const AnalisisMediaView: React.FC = () => {
                           Baca
                         </a>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => openCreateKonten(todayWib, b)}
-                        className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] px-2.5 text-xs font-medium text-pintu-ink transition hover:bg-slate-100 sm:min-h-[34px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-pintu-accent-dark dark:hover:bg-[#173056]"
-                      >
-                        <CalendarDays className="h-3.5 w-3.5" />
-                        Jadikan Konten
-                      </button>
+                      {canManage && (
+                        <button
+                          type="button"
+                          onClick={() => openCreateKonten(todayWib, b)}
+                          className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] px-2.5 text-xs font-medium text-pintu-ink transition hover:bg-slate-100 sm:min-h-[34px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-pintu-accent-dark dark:hover:bg-[#173056]"
+                        >
+                          <CalendarDays className="h-3.5 w-3.5" />
+                          Jadikan Konten
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => openEditBerita(b)}
@@ -913,7 +930,7 @@ export const AnalisisMediaView: React.FC = () => {
       )}
 
       {/* TAB 3: KALENDER KONTEN BULANAN */}
-      {activeTab === 'kalender' && (
+      {canManage && activeTab === 'kalender' && (
         <div className="space-y-4">
           {pendingUsulanRecords.length > 0 && (
             <section className="overflow-hidden rounded-2xl border border-indigo-200 bg-indigo-50/70 dark:border-indigo-900/70 dark:bg-indigo-950/30">
@@ -1813,8 +1830,9 @@ export const AnalisisMediaView: React.FC = () => {
         feeds={snapshot.config.googleAlertsRssFeeds || []}
         existingRecords={beritaRecords}
         token={token}
-        createdBy={currentUser?.nama || 'Pelaksana TURT'}
+        createdBy={currentUser?.nama || (isAdmin ? 'Admin' : 'Pelaksana TURT')}
         canManageKeywords={isAdmin || canManage}
+        canRunNlp={canManage}
         onOpenManageKeywords={() => {
           setRssSettingsModalOpen(true);
         }}

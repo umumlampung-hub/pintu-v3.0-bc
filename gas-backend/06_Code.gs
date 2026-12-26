@@ -2704,7 +2704,7 @@ function doPost(e) {
             return k === 'kinerjaLinks' || k === 'nkoRecords' || k === 'mtlDamsRecords' || k === 'mtlDkroRecords';
           });
         requireRoles(
-          isOnlyRssFeedsGas
+          (isOnlyRssFeedsGas || isOnlyMediaBeritaGas)
             ? ['Admin', 'Pelaksana TURT']
             : (isOnlyMediaGas
               ? ['Pelaksana TURT']

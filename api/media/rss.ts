@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { isValidGasWebAppUrl, PintuEngine } from '../../server/engine.ts';
+import { PintuEngine } from '../../server/engine.ts';
+import { resolveAuthenticatedActor } from '../../server/gasAuth.ts';
 import { fetchGoogleAlertsRssFeed } from '../../server/mediaRss.ts';
-import type { UserAccount } from '../../src/types/pintu.ts';
 
 interface VercelReq extends IncomingMessage {
   body?: {
@@ -65,30 +65,6 @@ function verifySameOriginOrClientHeader(req: VercelReq): boolean {
   }
 }
 
-async function resolveActor(token?: string): Promise<UserAccount | null> {
-  if (!token) return null;
-  const local = engine.verifyToken(token);
-  if (local) return local;
-  const cfg = engine.getConfig();
-  const rawGasUrl = cfg.gasWebAppUrl || process.env.GAS_WEB_APP_URL || '';
-  if (cfg.modeKoneksi === 'gas' && isValidGasWebAppUrl(rawGasUrl)) {
-    try {
-      const resp = await fetch(rawGasUrl.trim(), {
-        method: 'POST',
-        redirect: 'follow',
-        signal: AbortSignal.timeout(8000),
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'bootstrapCore', payload: {}, token }),
-      });
-      const parsed = (await resp.json()) as { ok?: boolean; data?: { sessionUser?: UserAccount | null } };
-      if (parsed?.ok && parsed.data?.sessionUser) return parsed.data.sessionUser;
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
-
 export default async function handler(req: VercelReq, res: VercelRes) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -100,9 +76,16 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     if (viaCookie && !verifySameOriginOrClientHeader(req)) {
       return res.status(403).json({ ok: false, error: 'Permintaan lintas origin tidak diizinkan.' });
     }
-    const actor = await resolveActor(token);
+    const { actor, errorStatus, errorMessage } = await resolveAuthenticatedActor(
+      engine,
+      token,
+      'Sesi login diperlukan untuk menarik feed Google Alerts RSS.',
+    );
     if (!actor) {
-      return res.status(401).json({ ok: false, error: 'Sesi login diperlukan untuk menarik feed Google Alerts RSS.' });
+      return res.status(errorStatus || 401).json({
+        ok: false,
+        error: errorMessage || 'Sesi login diperlukan untuk menarik feed Google Alerts RSS.',
+      });
     }
     const allowed =
       Array.isArray(actor.roles) &&

@@ -211,8 +211,19 @@ export const ModalShell: React.FC<{
   title: string;
   subtitle?: string;
   maxWidthClass?: string;
+  stickyHeaderExtra?: React.ReactNode;
+  footer?: React.ReactNode;
   children: React.ReactNode;
-}> = ({ open, onClose, title, subtitle, maxWidthClass = 'max-w-2xl', children }) => {
+}> = ({
+  open,
+  onClose,
+  title,
+  subtitle,
+  maxWidthClass = 'max-w-2xl',
+  stickyHeaderExtra,
+  footer,
+  children,
+}) => {
   useEffect(() => {
     if (!open) return;
     return lockBodyScroll();
@@ -222,30 +233,53 @@ export const ModalShell: React.FC<{
 
   const modalNode = (
     <div
-      className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-slate-950/55 px-3 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4"
+      className="animate-modal-backdrop fixed inset-0 z-50 flex items-end justify-center overflow-hidden bg-slate-950/55 pt-[max(0.75rem,env(safe-area-inset-top))] sm:items-center sm:px-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))]"
       role="dialog"
       aria-modal="true"
     >
       <div
-        className={`animate-modal-blur-in flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-2rem)] w-full ${maxWidthClass} flex-col overflow-hidden rounded-2xl border border-[#E5EAF1] bg-white shadow-xl dark:border-[#1E3557] dark:bg-[#0C1E3A]`}
+        className={`animate-sheet-blur-in sm:animate-modal-blur-in flex max-h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] w-full ${maxWidthClass} flex-col overflow-hidden rounded-t-3xl border border-[#E5EAF1] bg-white shadow-2xl sm:max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-2rem)] sm:rounded-2xl sm:shadow-xl dark:border-[#1E3557] dark:bg-[#0C1E3A]`}
       >
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[#E5EAF1] px-5 py-3.5 sm:px-6 sm:py-4 dark:border-[#1E3557]">
-          <div className="min-w-0">
-            <h2 className="font-display text-base font-semibold text-slate-900 sm:text-lg dark:text-white">{title}</h2>
-            {subtitle && <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup formulir"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E5EAF1] text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:border-[#1E3557] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
+        {/* Mobile sheet handle indicator */}
+        <div className="flex shrink-0 justify-center pt-2 pb-0.5 sm:hidden" aria-hidden="true">
+          <span className="h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-600" />
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5">
+
+        <div className="shrink-0 border-b border-[#E5EAF1] px-5 pt-2.5 pb-3.5 sm:px-6 sm:py-4 dark:border-[#1E3557]">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="font-display text-base font-semibold text-slate-900 sm:text-lg dark:text-white">
+                {title}
+              </h2>
+              {subtitle && (
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup formulir"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E5EAF1] text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:border-[#1E3557] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          {stickyHeaderExtra && <div className="mt-3">{stickyHeaderExtra}</div>}
+        </div>
+
+        <div
+          className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5 ${
+            footer ? '' : 'pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5'
+          }`}
+        >
           {children}
         </div>
+
+        {footer && (
+          <div className="shrink-0 border-t border-[#E5EAF1] bg-[#F8FAFC]/95 px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-3.5 dark:border-[#1E3557] dark:bg-[#091830]/95">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

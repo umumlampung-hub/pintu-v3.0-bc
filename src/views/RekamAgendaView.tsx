@@ -1,10 +1,34 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, CalendarPlus, Car, CheckCircle2, Edit3, Laptop, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  CalendarPlus,
+  Car,
+  CheckCircle2,
+  Edit3,
+  Laptop,
+  X,
+} from 'lucide-react';
 import { FormAssetAvailabilityStrip, FormRoomAvailabilityPanel } from '../components/AvailabilityWidget';
 import { ModalShell } from '../components/CommonUI';
+import {
+  FORM_INPUT_CLASS,
+  FORM_LABEL_CLASS,
+  FORM_SELECT_CLASS,
+  FORM_TEXTAREA_CLASS,
+  FormStepper,
+  SegmentedChoice,
+} from '../components/FormStepper';
 import { usePintu } from '../context/PintuContext';
 import type { AgendaPrioritas } from '../types/pintu';
-import { getTodayWib } from '../utils/formatters';
+import { formatTanggalIndo, getTodayWib } from '../utils/formatters';
+
+const AGENDA_STEPS = [
+  { id: 'info', label: 'Info & Jadwal', shortLabel: 'Jadwal' },
+  { id: 'lokasi', label: 'Lokasi & Tautan', shortLabel: 'Lokasi' },
+  { id: 'fasilitas', label: 'Fasilitas & Catatan', shortLabel: 'Fasilitas' },
+];
 
 interface LoanDraft {
   jenisAset: 'Kendaraan' | 'Peralatan';
@@ -45,6 +69,8 @@ export const RekamAgendaView: React.FC = () => {
   const [butuhMobil, setButuhMobil] = useState(editingAgenda?.butuhMobil || false);
   const [butuhPeralatan, setButuhPeralatan] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [currentStep, setCurrentStep] = useState(0);
+  const [maxUnlockedStep, setMaxUnlockedStep] = useState(editingAgenda ? 2 : 0);
 
   // Pop-up Pengajuan Peminjaman Kendaraan / Peralatan saat checkbox dicentang
   const [loanModalOpen, setLoanModalOpen] = useState(false);
@@ -95,6 +121,59 @@ export const RekamAgendaView: React.FC = () => {
     }
     return null;
   }, [snapshot.agenda, editingAgenda, tanggalMulai, tanggalSelesai, isMultiDay, jamMulai, jamSelesai, pimpinanId, ruanganId, isVirtual]);
+
+  const scheduleConflict = useMemo(() => {
+    if (toMins(jamSelesai) <= toMins(jamMulai)) {
+      return 'Jam selesai harus lebih besar dari jam mulai.';
+    }
+    const endDate = isMultiDay ? tanggalSelesai : tanggalMulai;
+    const start = new Date(`${tanggalMulai}T00:00:00Z`);
+    const end = new Date(`${endDate}T00:00:00Z`);
+    if (end < start) return 'Tanggal selesai tidak boleh sebelum tanggal mulai.';
+    const diffDays = Math.round((end.getTime() - start.getTime()) / (86400 * 1000)) + 1;
+    if (diffDays > 31) return 'Mode multi-hari maksimal 31 hari berturut-turut.';
+    for (const ag of snapshot.agenda) {
+      if (editingAgenda && ag.agendaId === editingAgenda.agendaId) continue;
+      if (ag.status === 'Dibatalkan' || ag.status === 'Ditunda') continue;
+      if (ag.tanggal < tanggalMulai || ag.tanggal > endDate) continue;
+      const overlaps = toMins(jamMulai) < toMins(ag.jamSelesai) && toMins(ag.jamMulai) < toMins(jamSelesai);
+      if (overlaps && ag.pimpinanId === pimpinanId) {
+        return `Bentrok jadwal pimpinan pada ${ag.tanggal} (${ag.jamMulai}–${ag.jamSelesai}): "${ag.judul}"`;
+      }
+    }
+    return null;
+  }, [snapshot.agenda, editingAgenda, tanggalMulai, tanggalSelesai, isMultiDay, jamMulai, jamSelesai, pimpinanId]);
+
+  const selectedPimpinanName =
+    snapshot.unitKerja.find((u) => u.unitId === pimpinanId)?.namaPimpinan || 'Pimpinan Kanwil';
+
+  const handleNextStep = () => {
+    if (currentStep === 0) {
+      if (!judul.trim()) {
+        notify('error', 'Judul / Nama Kegiatan wajib diisi terlebih dahulu.');
+        return;
+      }
+      if (scheduleConflict) {
+        notify('error', scheduleConflict);
+        return;
+      }
+      setCurrentStep(1);
+      setMaxUnlockedStep((prev) => Math.max(prev, 1));
+      return;
+    }
+    if (currentStep === 1) {
+      if (!effectiveLokasi.trim()) {
+        notify('error', 'Pilih ruangan atau isi lokasi kegiatan terlebih dahulu.');
+        return;
+      }
+      if (liveConflict) {
+        notify('error', liveConflict);
+        return;
+      }
+      setCurrentStep(2);
+      setMaxUnlockedStep((prev) => Math.max(prev, 2));
+    }
+  };
 
   const loanAssetOptions = useMemo(() => {
     if (loanJenisAset === 'Kendaraan') {
@@ -246,365 +325,484 @@ export const RekamAgendaView: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto max-w-3xl rounded-2xl border border-[#E5EAF1] bg-white p-6 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-      <div className="flex items-start justify-between gap-4 border-b border-[#E5EAF1] pb-4 dark:border-[#1E3557]">
-        <div>
-          <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-            {editingAgenda ? 'Ubah Agenda Pimpinan' : 'Rekam Agenda Pimpinan (< 10 Detik)'}
+    <div className="mx-auto max-w-3xl rounded-2xl border border-[#E5EAF1] bg-white p-4 sm:p-6 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="font-display text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
+            {editingAgenda ? 'Ubah Agenda Pimpinan' : 'Rekam Agenda Pimpinan'}
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Validasi anti-bentrok otomatis pimpinan, ruangan fisik, multi-hari s.d. 31 hari, dan alokasi mobil dinas
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Validasi anti-bentrok otomatis pimpinan, ruangan, multi-hari s.d. 31 hari &amp; mobil dinas
           </p>
         </div>
         <button
           type="button"
           onClick={handleClose}
           aria-label="Tutup form rekam agenda"
-          className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5EAF1] text-slate-500 hover:bg-slate-100 dark:border-[#1E3557] dark:text-slate-300 dark:hover:bg-slate-800"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E5EAF1] text-slate-500 hover:bg-slate-100 dark:border-[#1E3557] dark:text-slate-300 dark:hover:bg-slate-800"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-        {liveConflict ? (
-          <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{liveConflict}</span>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>Slot pimpinan & ruangan bebas bentrok dan siap disimpan.</span>
-          </div>
-        )}
-
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-            Judul / Nama Kegiatan
-          </label>
-          <input
-            type="text"
-            required
-            value={judul}
-            onChange={(e) => setJudul(e.target.value)}
-            placeholder="Contoh: Rapat Koordinasi Evaluasi Penyaluran DAK Fisik"
-            className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3.5 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-          />
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Pejabat Pimpinan
-            </label>
-            <select
-              value={pimpinanId}
-              onChange={(e) => setPimpinanId(e.target.value)}
-              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            >
-              {snapshot.unitKerja.map((u) => (
-                <option key={u.unitId} value={u.unitId}>
-                  {u.namaPimpinan} ({u.kodeUnit})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Kategori Kegiatan
-            </label>
-            <select
-              value={kategoriId}
-              onChange={(e) => setKategoriId(e.target.value)}
-              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            >
-              {snapshot.kategoriKegiatan.length === 0 && (
-                <option value="">Umum (Belum ada master kategori)</option>
-              )}
-              {snapshot.kategoriKegiatan.map((k) => (
-                <option key={k.kategoriId} value={k.kategoriId}>
-                  {k.namaKategori}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {!editingAgenda && (
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
-            <input
-              type="checkbox"
-              checked={isMultiDay}
-              onChange={(e) => {
-                setIsMultiDay(e.target.checked);
-                if (!e.target.checked) setTanggalSelesai(tanggalMulai);
-              }}
-              className="h-4 w-4 rounded border-slate-300 accent-pintu-primary"
-            />
-            Aktifkan Mode Multi-Hari (maksimal 31 hari berturut-turut)
-          </label>
-        )}
-
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <div className={isMultiDay ? '' : 'col-span-2 sm:col-span-2'}>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-              {isMultiDay ? 'Tanggal Mulai' : 'Tanggal Kegiatan'}
-            </label>
-            <input
-              type="date"
-              required
-              value={tanggalMulai}
-              onChange={(e) => {
-                setTanggalMulai(e.target.value);
-                if (!isMultiDay || tanggalSelesai < e.target.value) setTanggalSelesai(e.target.value);
-              }}
-              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-          </div>
-          {isMultiDay && (
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Tanggal Selesai
-              </label>
-              <input
-                type="date"
-                required
-                min={tanggalMulai}
-                value={tanggalSelesai}
-                onChange={(e) => setTanggalSelesai(e.target.value)}
-                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              />
-            </div>
-          )}
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Jam Mulai</label>
-            <input
-              type="time"
-              required
-              value={jamMulai}
-              onChange={(e) => setJamMulai(e.target.value)}
-              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Jam Selesai</label>
-            <input
-              type="time"
-              required
-              value={jamSelesai}
-              onChange={(e) => setJamSelesai(e.target.value)}
-              className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Ruangan / Mode Pertemuan
-            </label>
-            <select
-              value={ruanganId}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                setRuanganId(nextId);
-                const r = snapshot.ruangan.find((x) => x.ruanganId === nextId);
-                if (r) setLokasiCustom(r.namaRuangan);
-              }}
-              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            >
-              {snapshot.ruangan.length === 0 && (
-                <option value="">Lokasi Manual (Tambah master di Pengaturan)</option>
-              )}
-              {snapshot.ruangan.map((r) => (
-                <option key={r.ruanganId} value={r.ruanganId}>
-                  {r.namaRuangan} ({r.kapasitas} org)
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Detail Lokasi / Alamat Luar Kantor
-            </label>
-            <input
-              type="text"
-              required
-              value={lokasiCustom}
-              onChange={(e) => setLokasiCustom(e.target.value)}
-              placeholder="Contoh: Ruang Rapat Kepala Kanwil / Zoom / KPPN Metro"
-              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-          </div>
-        </div>
-
-        <FormRoomAvailabilityPanel
-          tanggalMulai={tanggalMulai}
-          tanggalSelesai={isMultiDay ? tanggalSelesai : tanggalMulai}
-          jamMulai={jamMulai}
-          jamSelesai={jamSelesai}
-          selectedRuanganId={ruanganId}
-          excludeAgendaId={editingAgenda?.agendaId}
-          onSelectRoom={(nextId, namaRuangan) => {
-            setRuanganId(nextId);
-            setLokasiCustom(namaRuangan);
-          }}
+      <div className="mt-4 border-b border-[#E5EAF1] pb-4 dark:border-[#1E3557]">
+        <FormStepper
+          steps={AGENDA_STEPS}
+          currentStep={currentStep}
+          onStepChange={(next) => setCurrentStep(next)}
+          allowJump={Boolean(editingAgenda)}
+          maxUnlockedStep={maxUnlockedStep}
         />
+      </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Prioritas</label>
-            <select
-              value={prioritas}
-              onChange={(e) => setPrioritas(e.target.value as AgendaPrioritas)}
-              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            >
-              <option value="Tinggi">Tinggi (Wajib Pimpinan 1)</option>
-              <option value="Sedang">Sedang (Dapat Diwakilkan)</option>
-              <option value="Rendah">Rendah (Internal)</option>
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Tautan Virtual Meeting
-            </label>
-            <input
-              type="url"
-              value={linkMeeting}
-              onChange={(e) => setLinkMeeting(e.target.value)}
-              placeholder="https://zoom.us/..."
-              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Tautan Bahan Rapat
-            </label>
-            <input
-              type="url"
-              value={linkBahan}
-              onChange={(e) => setLinkBahan(e.target.value)}
-              placeholder="https://drive.google.com/..."
-              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label
-            htmlFor="agenda-catatan-disposisi"
-            className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
-          >
-            Catatan / Disposisi Arahan Pimpinan (Opsional)
-          </label>
-          <textarea
-            id="agenda-catatan-disposisi"
-            rows={3}
-            value={catatanDisposisi}
-            onChange={(e) => setCatatanDisposisi(e.target.value)}
-            placeholder="Contoh: Mohon menyiapkan bahan paparan realisasi APBN dan dikoordinasikan bersama unit terkait sesuai arahan pimpinan..."
-            className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-pintu-primary focus:outline-none dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:focus:border-pintu-accent"
-          />
-          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            Catatan tambahan dari sekretaris atau arahan pimpinan ini hanya ditampilkan untuk pengguna internal.
-          </p>
-        </div>
-
-        {!editingAgenda && (
-          <div className="space-y-2.5 rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
-            <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-slate-800 dark:text-slate-200">
-              <input
-                type="checkbox"
-                checked={butuhMobil}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  if (checked) {
-                    setButuhMobil(true);
-                    openLoanModalWithPrefill();
-                  } else {
-                    setButuhMobil(false);
-                    setLoanDraft(null);
-                  }
-                }}
-                className="h-4 w-4 rounded border-slate-300 accent-pintu-primary"
-              />
-              <Car className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
-              <span>
-                Alokasi Mobil Dinas Terintegrasi (Otomatis cek armada tersedia & terbitkan status Disetujui)
-              </span>
-            </label>
-
-            {butuhMobil && loanDraft && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs dark:bg-[#0C1E3A]">
-                <div className="min-w-0">
-                  <p className="font-semibold text-pintu-ink dark:text-pintu-accent-dark">
-                    {loanDraft.jenisAset}: {loanDraft.namaAset}
-                  </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {loanDraft.tanggalMulai}
-                    {loanDraft.tanggalSelesai !== loanDraft.tanggalMulai ? ` s.d. ${loanDraft.tanggalSelesai}` : ''} ·{' '}
-                    {loanDraft.jamMulai}–{loanDraft.jamSelesai} · Tujuan: {loanDraft.tujuan}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={openLoanModalWithPrefill}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
-                >
-                  <Edit3 className="h-3 w-3" />
-                  Ubah Pengajuan
-                </button>
+      <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        {/* STEP 1: INFO & JADWAL */}
+        {currentStep === 0 && (
+          <div className="space-y-4">
+            {scheduleConflict ? (
+              <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{scheduleConflict}</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>Jadwal pimpinan bebas bentrok dan siap dilanjutkan.</span>
               </div>
             )}
 
-            <label className="flex cursor-pointer items-center gap-2.5 border-t border-[#E5EAF1] pt-2.5 text-xs font-medium text-slate-800 dark:border-[#1E3557] dark:text-slate-200">
+            <div>
+              <label className={FORM_LABEL_CLASS}>
+                Judul / Nama Kegiatan <span className="text-rose-500">*</span>
+              </label>
               <input
-                type="checkbox"
-                checked={butuhPeralatan}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  setButuhPeralatan(checked);
-                  if (checked) {
-                    setPeminjamanPrefill({
-                      jenisAset: 'Peralatan',
-                      tanggalMulai,
-                      tanggalSelesai: isMultiDay ? tanggalSelesai : tanggalMulai,
-                      jamMulai,
-                      jamSelesai,
-                      tujuan: effectiveLokasi || '',
-                      keperluan: judul.trim() ? `Kebutuhan Peralatan Agenda: ${judul.trim()}` : '',
-                      openForm: true,
-                    });
-                    setActiveMenu('peminjaman');
-                  }
-                }}
-                className="h-4 w-4 rounded border-slate-300 accent-pintu-primary"
+                type="text"
+                required
+                value={judul}
+                onChange={(e) => setJudul(e.target.value)}
+                placeholder="Contoh: Rapat Koordinasi Evaluasi Penyaluran DAK Fisik"
+                className={FORM_INPUT_CLASS}
               />
-              <Laptop className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
-              <span>
-                Kebutuhan Peralatan (Otomatis cek peralatan tersedia &amp; terbitkan status disetujui)
-              </span>
-            </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className={FORM_LABEL_CLASS}>
+                  Pejabat Pimpinan <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  value={pimpinanId}
+                  onChange={(e) => setPimpinanId(e.target.value)}
+                  className={FORM_SELECT_CLASS}
+                >
+                  {snapshot.unitKerja.map((u) => (
+                    <option key={u.unitId} value={u.unitId}>
+                      {u.namaPimpinan} ({u.kodeUnit})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={FORM_LABEL_CLASS}>Kategori Kegiatan</label>
+                <select
+                  value={kategoriId}
+                  onChange={(e) => setKategoriId(e.target.value)}
+                  className={FORM_SELECT_CLASS}
+                >
+                  {snapshot.kategoriKegiatan.length === 0 && (
+                    <option value="">Umum (Belum ada master kategori)</option>
+                  )}
+                  {snapshot.kategoriKegiatan.map((k) => (
+                    <option key={k.kategoriId} value={k.kategoriId}>
+                      {k.namaKategori}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {!editingAgenda && (
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={isMultiDay}
+                  onChange={(e) => {
+                    setIsMultiDay(e.target.checked);
+                    if (!e.target.checked) setTanggalSelesai(tanggalMulai);
+                  }}
+                  className="h-4 w-4 rounded border-slate-300 accent-pintu-primary"
+                />
+                Aktifkan Mode Multi-Hari (maksimal 31 hari berturut-turut)
+              </label>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+              <div className={isMultiDay ? '' : 'col-span-2 sm:col-span-2'}>
+                <label className={FORM_LABEL_CLASS}>
+                  {isMultiDay ? 'Tanggal Mulai' : 'Tanggal Kegiatan'}{' '}
+                  <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={tanggalMulai}
+                  onChange={(e) => {
+                    setTanggalMulai(e.target.value);
+                    if (!isMultiDay || tanggalSelesai < e.target.value) {
+                      setTanggalSelesai(e.target.value);
+                    }
+                  }}
+                  className={`font-mono-tabular ${FORM_INPUT_CLASS}`}
+                />
+              </div>
+              {isMultiDay && (
+                <div>
+                  <label className={FORM_LABEL_CLASS}>
+                    Tanggal Selesai <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    min={tanggalMulai}
+                    value={tanggalSelesai}
+                    onChange={(e) => setTanggalSelesai(e.target.value)}
+                    className={`font-mono-tabular ${FORM_INPUT_CLASS}`}
+                  />
+                </div>
+              )}
+              <div>
+                <label className={FORM_LABEL_CLASS}>
+                  Jam Mulai <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="time"
+                  required
+                  value={jamMulai}
+                  onChange={(e) => setJamMulai(e.target.value)}
+                  className={`font-mono-tabular ${FORM_INPUT_CLASS}`}
+                />
+              </div>
+              <div>
+                <label className={FORM_LABEL_CLASS}>
+                  Jam Selesai <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="time"
+                  required
+                  value={jamSelesai}
+                  onChange={(e) => setJamSelesai(e.target.value)}
+                  className={`font-mono-tabular ${FORM_INPUT_CLASS}`}
+                />
+              </div>
+            </div>
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2.5 border-t border-[#E5EAF1] pt-4 dark:border-[#1E3557]">
-          <button
-            type="button"
-            onClick={handleClose}
-            className="rounded-lg border border-[#E5EAF1] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            Batal
-          </button>
-          <button
-            type="submit"
-            disabled={submitting || Boolean(liveConflict)}
-            className="inline-flex items-center gap-2 rounded-lg bg-pintu-primary px-5 py-2 text-sm font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50"
-          >
-            <CalendarPlus className="h-4 w-4 text-pintu-accent" />
-            {submitting ? 'Menyimpan...' : editingAgenda ? 'Simpan Perubahan' : 'Simpan Agenda'}
-          </button>
+        {/* STEP 2: LOKASI & TAUTAN */}
+        {currentStep === 1 && (
+          <div className="space-y-4">
+            {liveConflict ? (
+              <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{liveConflict}</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>Slot pimpinan &amp; ruangan bebas bentrok.</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className={FORM_LABEL_CLASS}>Ruangan / Mode Pertemuan</label>
+                <select
+                  value={ruanganId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setRuanganId(nextId);
+                    const r = snapshot.ruangan.find((x) => x.ruanganId === nextId);
+                    if (r) setLokasiCustom(r.namaRuangan);
+                  }}
+                  className={FORM_SELECT_CLASS}
+                >
+                  {snapshot.ruangan.length === 0 && (
+                    <option value="">Lokasi Manual (Tambah master di Pengaturan)</option>
+                  )}
+                  {snapshot.ruangan.map((r) => (
+                    <option key={r.ruanganId} value={r.ruanganId}>
+                      {r.namaRuangan} ({r.kapasitas} org)
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={FORM_LABEL_CLASS}>
+                  Detail Lokasi / Alamat Luar Kantor <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={lokasiCustom}
+                  onChange={(e) => setLokasiCustom(e.target.value)}
+                  placeholder="Contoh: Ruang Rapat Kepala Kanwil / Zoom / KPPN Metro"
+                  className={FORM_INPUT_CLASS}
+                />
+              </div>
+            </div>
+
+            <FormRoomAvailabilityPanel
+              tanggalMulai={tanggalMulai}
+              tanggalSelesai={isMultiDay ? tanggalSelesai : tanggalMulai}
+              jamMulai={jamMulai}
+              jamSelesai={jamSelesai}
+              selectedRuanganId={ruanganId}
+              excludeAgendaId={editingAgenda?.agendaId}
+              onSelectRoom={(nextId, namaRuangan) => {
+                setRuanganId(nextId);
+                setLokasiCustom(namaRuangan);
+              }}
+            />
+
+            <div>
+              <span className={FORM_LABEL_CLASS}>Prioritas Kegiatan</span>
+              <SegmentedChoice<AgendaPrioritas>
+                ariaLabel="Prioritas Kegiatan"
+                value={prioritas}
+                onChange={setPrioritas}
+                options={[
+                  {
+                    value: 'Tinggi',
+                    label: 'Tinggi',
+                    hint: 'Wajib Pimpinan 1',
+                    dotClass: 'bg-rose-500',
+                    activeClass:
+                      'border-rose-600 bg-rose-600 text-white shadow-xs dark:border-rose-500 dark:bg-rose-500',
+                  },
+                  {
+                    value: 'Sedang',
+                    label: 'Sedang',
+                    hint: 'Dapat Diwakilkan',
+                    dotClass: 'bg-amber-500',
+                  },
+                  {
+                    value: 'Rendah',
+                    label: 'Rendah',
+                    hint: 'Internal',
+                    dotClass: 'bg-slate-400',
+                  },
+                ]}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className={FORM_LABEL_CLASS}>Tautan Virtual Meeting (Opsional)</label>
+                <input
+                  type="url"
+                  value={linkMeeting}
+                  onChange={(e) => setLinkMeeting(e.target.value)}
+                  placeholder="https://zoom.us/..."
+                  className={FORM_INPUT_CLASS}
+                />
+              </div>
+              <div>
+                <label className={FORM_LABEL_CLASS}>Tautan Bahan Rapat (Opsional)</label>
+                <input
+                  type="url"
+                  value={linkBahan}
+                  onChange={(e) => setLinkBahan(e.target.value)}
+                  placeholder="https://drive.google.com/..."
+                  className={FORM_INPUT_CLASS}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 3: FASILITAS & CATATAN */}
+        {currentStep === 2 && (
+          <div className="space-y-4">
+            {/* Compact summary review before saving */}
+            <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 text-xs dark:border-[#243B61] dark:bg-[#0A162B]">
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Ringkasan Agenda
+              </p>
+              <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-white">
+                {judul || '(Tanpa judul)'}
+              </p>
+              <p className="mt-1 text-slate-600 dark:text-slate-300">
+                {selectedPimpinanName} ·{' '}
+                <span className="font-mono-tabular">
+                  {formatTanggalIndo(tanggalMulai)}
+                  {isMultiDay && tanggalSelesai !== tanggalMulai
+                    ? ` – ${formatTanggalIndo(tanggalSelesai)}`
+                    : ''}{' '}
+                  ({jamMulai}–{jamSelesai})
+                </span>
+              </p>
+              <p className="mt-0.5 text-slate-600 dark:text-slate-300">
+                Lokasi: <strong className="text-slate-800 dark:text-slate-100">{effectiveLokasi || '-'}</strong> · Prioritas {prioritas}
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="agenda-catatan-disposisi" className={FORM_LABEL_CLASS}>
+                Catatan / Disposisi Arahan Pimpinan (Opsional)
+              </label>
+              <textarea
+                id="agenda-catatan-disposisi"
+                rows={3}
+                value={catatanDisposisi}
+                onChange={(e) => setCatatanDisposisi(e.target.value)}
+                placeholder="Contoh: Mohon menyiapkan bahan paparan realisasi APBN dan dikoordinasikan bersama unit terkait..."
+                className={FORM_TEXTAREA_CLASS}
+              />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                Catatan tambahan ini hanya ditampilkan untuk pengguna internal.
+              </p>
+            </div>
+
+            {!editingAgenda && (
+              <div className="space-y-2.5 rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
+                <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={butuhMobil}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      if (checked) {
+                        setButuhMobil(true);
+                        openLoanModalWithPrefill();
+                      } else {
+                        setButuhMobil(false);
+                        setLoanDraft(null);
+                      }
+                    }}
+                    className="h-4 w-4 rounded border-slate-300 accent-pintu-primary"
+                  />
+                  <Car className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                  <span>
+                    Alokasi Mobil Dinas Terintegrasi (otomatis cek armada tersedia &amp; disetujui)
+                  </span>
+                </label>
+
+                {butuhMobil && loanDraft && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs dark:bg-[#0C1E3A]">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                        {loanDraft.jenisAset}: {loanDraft.namaAset}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {loanDraft.tanggalMulai}
+                        {loanDraft.tanggalSelesai !== loanDraft.tanggalMulai
+                          ? ` s.d. ${loanDraft.tanggalSelesai}`
+                          : ''}{' '}
+                        · {loanDraft.jamMulai}–{loanDraft.jamSelesai} · Tujuan: {loanDraft.tujuan}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={openLoanModalWithPrefill}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      <Edit3 className="h-3 w-3" />
+                      Ubah Pengajuan
+                    </button>
+                  </div>
+                )}
+
+                <label className="flex cursor-pointer items-center gap-2.5 border-t border-[#E5EAF1] pt-2.5 text-xs font-medium text-slate-800 dark:border-[#1E3557] dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={butuhPeralatan}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setButuhPeralatan(checked);
+                      if (checked) {
+                        setPeminjamanPrefill({
+                          jenisAset: 'Peralatan',
+                          tanggalMulai,
+                          tanggalSelesai: isMultiDay ? tanggalSelesai : tanggalMulai,
+                          jamMulai,
+                          jamSelesai,
+                          tujuan: effectiveLokasi || '',
+                          keperluan: judul.trim() ? `Kebutuhan Peralatan Agenda: ${judul.trim()}` : '',
+                          openForm: true,
+                        });
+                        setActiveMenu('peminjaman');
+                      }
+                    }}
+                    className="h-4 w-4 rounded border-slate-300 accent-pintu-primary"
+                  />
+                  <Laptop className="h-4 w-4 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                  <span>
+                    Kebutuhan Peralatan (cek peralatan tersedia &amp; alihkan ke formulir peminjaman)
+                  </span>
+                </label>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Sticky action bar so Batal / Kembali / Lanjut / Simpan are always visible */}
+        <div className="sticky bottom-[calc(4.1rem+env(safe-area-inset-bottom))] z-10 -mx-4 flex flex-wrap items-center justify-between gap-2 rounded-b-2xl border-t border-[#E5EAF1] bg-white/95 px-4 py-3 backdrop-blur-sm sm:-mx-6 sm:px-6 lg:bottom-0 dark:border-[#1E3557] dark:bg-[#0C1E3A]/95">
+          <div className="flex items-center gap-2">
+            {currentStep > 0 ? (
+              <button
+                type="button"
+                onClick={() => setCurrentStep((prev) => Math.max(0, prev - 1))}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-200 dark:hover:bg-[#132645]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Kembali
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleClose}
+                className="min-h-[42px] rounded-xl border border-[#E5EAF1] bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-200 dark:hover:bg-[#132645]"
+              >
+                Batal
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {editingAgenda && currentStep < 2 && (
+              <button
+                type="submit"
+                disabled={submitting || Boolean(liveConflict)}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-pintu-primary/30 bg-pintu-primary/8 px-3.5 text-xs font-semibold text-pintu-ink transition hover:bg-pintu-primary/15 disabled:opacity-50 sm:min-h-[38px] dark:border-pintu-accent/40 dark:bg-pintu-accent/15 dark:text-pintu-accent-dark"
+              >
+                {submitting ? 'Menyimpan...' : 'Simpan'}
+              </button>
+            )}
+
+            {currentStep < 2 ? (
+              <button
+                type="button"
+                onClick={handleNextStep}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-pintu-primary px-5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-[38px]"
+              >
+                <span>{currentStep === 0 ? 'Lanjut Lokasi' : 'Lanjut Fasilitas'}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={submitting || Boolean(liveConflict)}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-pintu-primary px-5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-[38px]"
+              >
+                <CalendarPlus className="h-4 w-4 text-pintu-accent" />
+                {submitting
+                  ? 'Menyimpan...'
+                  : editingAgenda
+                    ? 'Simpan Perubahan'
+                    : 'Simpan Agenda'}
+              </button>
+            )}
+          </div>
         </div>
       </form>
 

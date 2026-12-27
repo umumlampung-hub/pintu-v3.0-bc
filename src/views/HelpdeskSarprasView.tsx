@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   BarChart3,
   BellRing,
   Camera,
@@ -20,6 +22,14 @@ import {
   X,
 } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
+import {
+  FORM_INPUT_CLASS,
+  FORM_LABEL_CLASS,
+  FORM_SELECT_CLASS,
+  FORM_TEXTAREA_CLASS,
+  FormStepper,
+  SegmentedChoice,
+} from '../components/FormStepper';
 import { usePintu } from '../context/PintuContext';
 import { useWebPush } from '../hooks/useWebPush';
 import { callPintuApi } from '../services/pintuApi';
@@ -109,6 +119,8 @@ export const HelpdeskSarprasView: React.FC = () => {
 
   // Create Ticket Modal State
   const [formOpen, setFormOpen] = useState(false);
+  const [ticketStep, setTicketStep] = useState(0);
+  const [ticketMaxStep, setTicketMaxStep] = useState(0);
   const [kategori, setKategori] = useState<HelpdeskKategori>('AC & Pendingin');
   const [prioritas, setPrioritas] = useState<HelpdeskPrioritas>('Normal');
   const [rumdinId, setRumdinId] = useState('');
@@ -395,6 +407,17 @@ export const HelpdeskSarprasView: React.FC = () => {
     setNoWaPelapor(currentUser?.noWa || '');
     setFotoNama('');
     setFotoDataUrl('');
+    setTicketStep(0);
+    setTicketMaxStep(0);
+  };
+
+  const handleNextTicketStep = () => {
+    if (!lokasi.trim()) {
+      notify('error', 'Lokasi spesifik kerusakan wajib diisi terlebih dahulu.');
+      return;
+    }
+    setTicketStep(1);
+    setTicketMaxStep(1);
   };
 
   const handleSubmitTicket = async (e: React.FormEvent) => {
@@ -1152,7 +1175,7 @@ export const HelpdeskSarprasView: React.FC = () => {
         )}
       </div>
 
-      {/* Modal Form Lapor Kerusakan */}
+      {/* Modal Form Lapor Kerusakan (2-Langkah Bottom Sheet) */}
       <ModalShell
         open={formOpen}
         onClose={() => {
@@ -1160,198 +1183,270 @@ export const HelpdeskSarprasView: React.FC = () => {
           resetCreateForm();
         }}
         title="Lapor Kerusakan Sarana & Prasarana"
-        subtitle="Laporan diteruskan langsung ke Pelaksana TURT / Bagian Umum"
-      >
-        <form onSubmit={handleSubmitTicket} className="space-y-4 text-xs">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
-                Kategori Kerusakan <span className="text-rose-500">*</span>
-              </label>
-              <select
-                value={kategori}
-                onChange={(e) => {
-                  const next = e.target.value as HelpdeskKategori;
-                  setKategori(next);
-                  if (next !== 'Rumah Dinas') setRumdinId('');
+        subtitle={
+          ticketStep === 0
+            ? 'Tentukan jenis, tingkat urgensi, dan lokasi kerusakan.'
+            : 'Lengkapi detail kondisi, foto opsional, dan kontak WhatsApp.'
+        }
+        stickyHeaderExtra={
+          <FormStepper
+            steps={[
+              { id: 'lokasi', label: 'Kategori, Urgensi & Lokasi', shortLabel: 'Lokasi & Urgensi' },
+              { id: 'detail', label: 'Detail & Kontak', shortLabel: 'Detail & Foto' },
+            ]}
+            currentStep={ticketStep}
+            onStepChange={(next) => setTicketStep(next)}
+            maxUnlockedStep={ticketMaxStep}
+          />
+        }
+        footer={
+          <div className="flex items-center justify-between gap-2">
+            {ticketStep > 0 ? (
+              <button
+                type="button"
+                onClick={() => setTicketStep(0)}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#DCE3EE] bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-200 dark:hover:bg-[#132645]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Kembali
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setFormOpen(false);
+                  resetCreateForm();
                 }}
-                className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="min-h-[42px] rounded-xl border border-[#DCE3EE] bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-200 dark:hover:bg-[#132645]"
               >
-                {HELPDESK_CATEGORIES.map((k) => (
-                  <option key={k} value={k}>
-                    {k}
-                  </option>
-                ))}
-              </select>
-            </div>
+                Batal
+              </button>
+            )}
 
-            <div>
-              <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
-                Tingkat Urgensi <span className="text-rose-500">*</span>
-              </label>
-              <select
-                value={prioritas}
-                onChange={(e) => setPrioritas(e.target.value as HelpdeskPrioritas)}
-                className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+            {ticketStep === 0 ? (
+              <button
+                type="button"
+                onClick={handleNextTicketStep}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-pintu-primary px-5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-[38px]"
               >
-                <option value="Normal">Normal (Perawatan Rutin)</option>
-                <option value="Mendesak">Mendesak (Mengganggu Operasional)</option>
-                <option value="Darurat">Darurat (Korsleting / Kebocoran Berat / Bahaya)</option>
-              </select>
-            </div>
+                <span>Lanjut Detail</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                form="form-helpdesk-sarpras"
+                disabled={submitting}
+                className="min-h-[42px] rounded-xl bg-pintu-primary px-5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-[38px]"
+              >
+                {submitting ? 'Mengirim...' : 'Kirim Laporan'}
+              </button>
+            )}
           </div>
+        }
+      >
+        <form id="form-helpdesk-sarpras" onSubmit={handleSubmitTicket} className="space-y-4">
+          {ticketStep === 0 && (
+            <div className="space-y-4">
+              <div>
+                <label className={FORM_LABEL_CLASS}>
+                  Kategori Kerusakan <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  value={kategori}
+                  onChange={(e) => {
+                    const next = e.target.value as HelpdeskKategori;
+                    setKategori(next);
+                    if (next !== 'Rumah Dinas') setRumdinId('');
+                  }}
+                  className={FORM_SELECT_CLASS}
+                >
+                  {HELPDESK_CATEGORIES.map((k) => (
+                    <option key={k} value={k}>
+                      {k}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          {kategori === 'Rumah Dinas' && snapshot.rumahDinas.length > 0 && (
-            <div>
-              <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
-                Pilih Unit Rumah Dinas (Opsional)
-              </label>
-              <select
-                value={rumdinId}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  setRumdinId(id);
-                  const found = snapshot.rumahDinas.find((r) => r.rumdinId === id);
-                  if (found) {
-                    setLokasi(`${found.namaRumah} (${found.alamat})`);
-                  }
-                }}
-                className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              >
-                <option value="">-- Pilih unit rumah dinas atau isi lokasi manual di bawah --</option>
-                {snapshot.rumahDinas.map((r) => (
-                  <option key={r.rumdinId} value={r.rumdinId}>
-                    {r.kodeRumah} · {r.namaRumah} ({r.alamat})
-                  </option>
-                ))}
-              </select>
+              <div>
+                <span className={FORM_LABEL_CLASS}>
+                  Tingkat Urgensi <span className="text-rose-500">*</span>
+                </span>
+                <SegmentedChoice<HelpdeskPrioritas>
+                  ariaLabel="Tingkat Urgensi"
+                  value={prioritas}
+                  onChange={setPrioritas}
+                  options={[
+                    {
+                      value: 'Normal',
+                      label: 'Normal',
+                      hint: 'Perawatan rutin',
+                      dotClass: 'bg-emerald-500',
+                    },
+                    {
+                      value: 'Mendesak',
+                      label: 'Mendesak',
+                      hint: 'Ganggu operasional',
+                      dotClass: 'bg-amber-500',
+                      activeClass:
+                        'border-amber-500 bg-amber-500 text-white shadow-xs dark:border-amber-400 dark:bg-amber-400 dark:text-slate-950',
+                    },
+                    {
+                      value: 'Darurat',
+                      label: 'Darurat',
+                      hint: 'Risiko bahaya',
+                      dotClass: 'bg-rose-500',
+                      activeClass:
+                        'border-rose-600 bg-rose-600 text-white shadow-xs dark:border-rose-500 dark:bg-rose-500',
+                    },
+                  ]}
+                />
+              </div>
+
+              {kategori === 'Rumah Dinas' && snapshot.rumahDinas.length > 0 && (
+                <div>
+                  <label className={FORM_LABEL_CLASS}>Pilih Unit Rumah Dinas (Opsional)</label>
+                  <select
+                    value={rumdinId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setRumdinId(id);
+                      const found = snapshot.rumahDinas.find((r) => r.rumdinId === id);
+                      if (found) {
+                        setLokasi(`${found.namaRumah} (${found.alamat})`);
+                      }
+                    }}
+                    className={FORM_SELECT_CLASS}
+                  >
+                    <option value="">-- Pilih unit atau isi lokasi manual di bawah --</option>
+                    {snapshot.rumahDinas.map((r) => (
+                      <option key={r.rumdinId} value={r.rumdinId}>
+                        {r.kodeRumah} · {r.namaRumah} ({r.alamat})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className={FORM_LABEL_CLASS}>
+                  Lokasi Spesifik <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  list="helpdesk-room-suggestions"
+                  value={lokasi}
+                  onChange={(e) => setLokasi(e.target.value)}
+                  placeholder="Contoh: Ruang Bidang PPA I Lt. 2 / Aula / Rumdin 03"
+                  className={FORM_INPUT_CLASS}
+                />
+                <datalist id="helpdesk-room-suggestions">
+                  {snapshot.ruangan.map((r) => (
+                    <option key={r.ruanganId} value={`${r.namaRuangan} (${r.lokasi})`} />
+                  ))}
+                </datalist>
+              </div>
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
-                Lokasi Spesifik <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                list="helpdesk-room-suggestions"
-                value={lokasi}
-                onChange={(e) => setLokasi(e.target.value)}
-                placeholder="Contoh: Ruang Bidang PPA I Lt. 2 / Aula / Rumdin 03"
-                className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              />
-              <datalist id="helpdesk-room-suggestions">
-                {snapshot.ruangan.map((r) => (
-                  <option key={r.ruanganId} value={`${r.namaRuangan} (${r.lokasi})`} />
-                ))}
-              </datalist>
-            </div>
+          {ticketStep === 1 && (
+            <div className="space-y-4">
+              {/* Compact preview of Step 1 */}
+              <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 py-2.5 text-xs dark:border-[#243B61] dark:bg-[#0A162B]">
+                <p className="font-semibold text-slate-900 dark:text-white">
+                  {kategori} · Urgensi {prioritas}
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Lokasi: {lokasi || '-'}
+                </p>
+              </div>
 
-            <div>
-              <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
-                No. WhatsApp Pelapor (untuk koordinasi)
-              </label>
-              <input
-                type="text"
-                value={noWaPelapor}
-                onChange={(e) => setNoWaPelapor(e.target.value)}
-                placeholder="08xx / 628xx"
-                className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
-              Judul Singkat Kerusakan <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              value={judul}
-              onChange={(e) => setJudul(e.target.value)}
-              placeholder="Contoh: AC Ruang Rapat tidak dingin dan meneteskan air"
-              className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 text-xs text-slate-900 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
-              Deskripsi Detail &amp; Kondisi <span className="text-rose-500">*</span>
-            </label>
-            <textarea
-              required
-              rows={3}
-              value={deskripsi}
-              onChange={(e) => setDeskripsi(e.target.value)}
-              placeholder="Jelaskan kondisi kerusakan, sejak kapan terjadi, dan dampaknya..."
-              className="w-full rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-200">
-              Lampiran Foto Kerusakan (Opsional, maks. 2 MB)
-            </label>
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 sm:min-h-0 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-slate-800">
-                <Camera className="h-3.5 w-3.5 shrink-0" />
-                <span>{fotoNama ? 'Ganti Foto' : 'Pilih Foto'}</span>
+              <div>
+                <label className={FORM_LABEL_CLASS}>
+                  Judul Singkat Kerusakan <span className="text-rose-500">*</span>
+                </label>
                 <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  className="hidden"
-                  onChange={(e) => handlePhotoSelect(e.target.files?.[0])}
+                  type="text"
+                  required
+                  value={judul}
+                  onChange={(e) => setJudul(e.target.value)}
+                  placeholder="Contoh: AC Ruang Rapat tidak dingin dan meneteskan air"
+                  className={FORM_INPUT_CLASS}
                 />
-              </label>
-              {fotoNama && (
-                <div className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
-                  <span className="max-w-[200px] truncate">{fotoNama}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFotoNama('');
-                      setFotoDataUrl('');
-                    }}
-                    className="text-rose-600 hover:underline dark:text-rose-400"
-                  >
-                    Hapus
-                  </button>
-                </div>
-              )}
-            </div>
-            {fotoDataUrl && (
-              <img
-                src={fotoDataUrl}
-                alt="Pratinjau foto kerusakan"
-                loading="lazy"
-                decoding="async"
-                className="mt-2.5 max-h-44 rounded-lg border border-[#E5EAF1] object-contain dark:border-[#1E3557]"
-              />
-            )}
-          </div>
+              </div>
 
-          <div className="flex justify-end gap-2 border-t border-[#E5EAF1] pt-4 dark:border-[#1E3557]">
-            <button
-              type="button"
-              onClick={() => {
-                setFormOpen(false);
-                resetCreateForm();
-              }}
-              className="min-h-[38px] rounded-lg border border-[#E5EAF1] px-4 py-2 font-medium text-slate-700 hover:bg-slate-50 sm:min-h-0 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="min-h-[38px] rounded-lg bg-pintu-primary px-4 py-2 font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-0"
-            >
-              {submitting ? 'Mengirim...' : 'Kirim Laporan'}
-            </button>
-          </div>
+              <div>
+                <label className={FORM_LABEL_CLASS}>
+                  Deskripsi Detail &amp; Kondisi <span className="text-rose-500">*</span>
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={deskripsi}
+                  onChange={(e) => setDeskripsi(e.target.value)}
+                  placeholder="Jelaskan kondisi kerusakan, sejak kapan terjadi, dan dampaknya..."
+                  className={FORM_TEXTAREA_CLASS}
+                />
+              </div>
+
+              <div>
+                <label className={FORM_LABEL_CLASS}>
+                  No. WhatsApp Pelapor (Opsional, untuk koordinasi)
+                </label>
+                <input
+                  type="tel"
+                  value={noWaPelapor}
+                  onChange={(e) => setNoWaPelapor(e.target.value)}
+                  placeholder="08xx / 628xx"
+                  className={`font-mono-tabular ${FORM_INPUT_CLASS}`}
+                />
+              </div>
+
+              <div>
+                <label className={FORM_LABEL_CLASS}>
+                  Lampiran Foto Kerusakan (Opsional, maks. 2 MB)
+                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-xl border border-[#DCE3EE] bg-[#F8FAFC] px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-200 dark:hover:bg-[#132645]">
+                    <Camera className="h-4 w-4 shrink-0" />
+                    <span>{fotoNama ? 'Ganti Foto' : 'Pilih Foto'}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={(e) => handlePhotoSelect(e.target.files?.[0])}
+                    />
+                  </label>
+                  {fotoNama && (
+                    <div className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                      <span className="max-w-[200px] truncate">{fotoNama}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFotoNama('');
+                          setFotoDataUrl('');
+                        }}
+                        className="font-semibold text-rose-600 hover:underline dark:text-rose-400"
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {fotoDataUrl && (
+                  <img
+                    src={fotoDataUrl}
+                    alt="Pratinjau foto kerusakan"
+                    loading="lazy"
+                    decoding="async"
+                    className="mt-2.5 max-h-44 rounded-xl border border-[#E5EAF1] object-contain dark:border-[#243B61]"
+                  />
+                )}
+              </div>
+            </div>
+          )}
         </form>
       </ModalShell>
 

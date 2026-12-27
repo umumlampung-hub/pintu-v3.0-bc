@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
+  ArrowRight,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
@@ -19,6 +21,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import { ModalShell, PaginationControls } from '../components/CommonUI';
+import {
+  FORM_INPUT_CLASS,
+  FORM_LABEL_CLASS,
+  FORM_SELECT_CLASS,
+  FORM_TEXTAREA_CLASS,
+  FormStepper,
+  SegmentedChoice,
+} from '../components/FormStepper';
 import { GoogleAlertsImportModal } from '../components/GoogleAlertsImportModal';
 import { GoogleAlertsRssSettings } from '../components/GoogleAlertsRssSettings';
 import { MediaExecutiveDashboard } from '../components/MediaExecutiveDashboard';
@@ -152,6 +162,8 @@ export const AnalisisMediaView: React.FC = () => {
   const [beritaPage, setBeritaPage] = useState(1);
 
   const [beritaModalOpen, setBeritaModalOpen] = useState(false);
+  const [beritaStep, setBeritaStep] = useState(0);
+  const [beritaMaxStep, setBeritaMaxStep] = useState(0);
   const [editingBerita, setEditingBerita] = useState<MediaBeritaRecord | null>(null);
   const [deletingBerita, setDeletingBerita] = useState<MediaBeritaRecord | null>(null);
   const [bJudul, setBJudul] = useState('');
@@ -319,6 +331,8 @@ export const AnalisisMediaView: React.FC = () => {
     setBRisikoOverride('');
     setBCatatan('');
     setNlpResult(null);
+    setBeritaStep(0);
+    setBeritaMaxStep(0);
     setBeritaModalOpen(true);
   };
 
@@ -334,7 +348,23 @@ export const AnalisisMediaView: React.FC = () => {
     setBRisikoOverride(item.tingkatRisiko);
     setBCatatan(item.catatanAnalisis || '');
     setNlpResult(null);
+    setBeritaStep(0);
+    setBeritaMaxStep(1);
     setBeritaModalOpen(true);
+  };
+
+  const handleNextBeritaStep = () => {
+    if (!bJudul.trim() || !bSumber.trim() || !bTanggal) {
+      notify('error', 'Judul berita, sumber media, dan tanggal terbit wajib diisi.');
+      return;
+    }
+    const rawLink = bLink.trim();
+    if (rawLink && !sanitizeMediaHttpUrl(rawLink)) {
+      notify('error', 'Link berita harus diawali https:// atau http://.');
+      return;
+    }
+    setBeritaStep(1);
+    setBeritaMaxStep(1);
   };
 
   const handleSaveBerita = async (e: React.FormEvent) => {
@@ -1302,229 +1332,299 @@ export const AnalisisMediaView: React.FC = () => {
         </div>
       )}
 
-      {/* MODAL REKAM / UBAH BERITA HYBRID */}
+      {/* MODAL REKAM / UBAH BERITA HYBRID (2-Langkah Bottom Sheet) */}
       <ModalShell
         open={beritaModalOpen}
         onClose={() => setBeritaModalOpen(false)}
         title={editingBerita ? 'Ubah Kliping Berita' : 'Rekam & Analisis Berita Media'}
-        subtitle="Masukkan judul, sumber, tautan, dan cuplikan berita untuk rekomendasi sentimen otomatis yang bisa dikoreksi."
+        subtitle={
+          beritaStep === 0
+            ? 'Masukkan identitas dan ringkasan berita terlebih dahulu.'
+            : 'Tinjau analisis sentimen otomatis, topik, dan tingkat risiko.'
+        }
         maxWidthClass="max-w-2xl"
-      >
-        <form onSubmit={handleSaveBerita} className="space-y-4">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-200">
-              Judul Berita <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              value={bJudul}
-              onChange={(e) => setBJudul(e.target.value)}
-              placeholder="Contoh: Realisasi APBN Lampung Tumbuh Positif pada Triwulan IV"
-              className="min-h-[42px] w-full rounded-xl border border-[#E5EAF1] bg-white px-3 text-sm text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-200">
-                Sumber / Nama Media <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                value={bSumber}
-                onChange={(e) => setBSumber(e.target.value)}
-                placeholder="Contoh: Tribun Lampung, Radar Lampung, Antara"
-                className="min-h-[42px] w-full rounded-xl border border-[#E5EAF1] bg-white px-3 text-sm text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-200">
-                Tanggal Terbit <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="date"
-                required
-                value={bTanggal}
-                onChange={(e) => setBTanggal(e.target.value)}
-                className="min-h-[42px] w-full rounded-xl border border-[#E5EAF1] bg-white px-3 text-sm text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-200">
-              Link Berita
-            </label>
-            <input
-              type="url"
-              value={bLink}
-              onChange={(e) => setBLink(e.target.value)}
-              placeholder="https://..."
-              className="min-h-[42px] w-full rounded-xl border border-[#E5EAF1] bg-white px-3 text-sm text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-200">
-              Cuplikan / Ringkasan Isi Berita
-            </label>
-            <textarea
-              rows={3}
-              value={bCuplikan}
-              onChange={(e) => setBCuplikan(e.target.value)}
-              placeholder="Tempel paragraf inti atau ringkasan berita agar pemetaan sentimen lebih akurat..."
-              className="w-full rounded-xl border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white"
-            />
-          </div>
-
-          {/* Panel Pemrosesan NLP Otomatis + Koreksi Manual */}
-          <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#243B61] dark:bg-[#0A162B]">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
-                  <Sparkles className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
-                  Analisis Sentimen NLP
-                </span>
-                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  {isManualOverride
-                    ? `Dikoreksi manual (otomatis: ${autoSentiment})`
-                    : nlpResult
-                      ? `${nlpResult.metodeAnalisis === 'NLP' ? 'NLP Otomatis' : 'Kata Kunci Lokal'} · Keyakinan ${nlpResult.confidence}%`
-                      : `Pratinjau lokal: ${liveAnalysis.sentiment}`}
-                </p>
-              </div>
+        stickyHeaderExtra={
+          <FormStepper
+            steps={[
+              { id: 'sumber', label: 'Sumber & Isi Berita', shortLabel: 'Sumber & Isi' },
+              { id: 'analisis', label: 'Sentimen & Risiko', shortLabel: 'Analisis' },
+            ]}
+            currentStep={beritaStep}
+            onStepChange={(next) => setBeritaStep(next)}
+            allowJump={Boolean(editingBerita)}
+            maxUnlockedStep={beritaMaxStep}
+          />
+        }
+        footer={
+          <div className="flex items-center justify-between gap-2">
+            {beritaStep > 0 ? (
               <button
                 type="button"
-                disabled={nlpLoading || !canRunNlp}
-                onClick={handleRunModalNlp}
-                className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-pintu-primary px-3 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-55 sm:min-h-[34px] dark:bg-pintu-accent dark:text-pintu-on-accent"
+                onClick={() => setBeritaStep(0)}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#DCE3EE] bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-200 dark:hover:bg-[#132645]"
               >
-                {nlpLoading ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Menganalisis...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Analisis NLP Otomatis
-                  </>
-                )}
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Kembali
               </button>
-            </div>
-            <p className="mt-2 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-              {nlpResult ? nlpResult.reason : liveAnalysis.reason}
-            </p>
-            {nlpResult?.suggestedAction && (
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-[11px] dark:border-[#243B61] dark:bg-[#0F1F38]">
-                <span className="min-w-0 flex-1 text-slate-600 dark:text-slate-300">
-                  <strong className="font-semibold text-slate-800 dark:text-slate-100">Saran:</strong>{' '}
-                  {nlpResult.suggestedAction}
-                </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setBeritaModalOpen(false)}
+                className="min-h-[42px] rounded-xl border border-[#DCE3EE] bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#0A162B] dark:text-slate-200 dark:hover:bg-[#132645]"
+              >
+                Batal
+              </button>
+            )}
+
+            <div className="flex items-center gap-2">
+              {editingBerita && beritaStep === 0 && (
+                <button
+                  type="submit"
+                  form="form-berita-media"
+                  disabled={savingBerita}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-pintu-primary/30 bg-pintu-primary/8 px-3.5 text-xs font-semibold text-pintu-ink transition hover:bg-pintu-primary/15 disabled:opacity-60 sm:min-h-[38px] dark:border-pintu-accent/40 dark:bg-pintu-accent/15 dark:text-pintu-accent-dark"
+                >
+                  {savingBerita ? 'Menyimpan...' : 'Simpan'}
+                </button>
+              )}
+
+              {beritaStep === 0 ? (
                 <button
                   type="button"
-                  onClick={() => setBCatatan(nlpResult.suggestedAction)}
-                  className="shrink-0 font-semibold text-pintu-ink hover:underline dark:text-pintu-accent-dark"
+                  onClick={handleNextBeritaStep}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-pintu-primary px-5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-[38px]"
                 >
-                  Pakai Saran
+                  <span>Lanjut Analisis</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
                 </button>
+              ) : (
+                <button
+                  type="submit"
+                  form="form-berita-media"
+                  disabled={savingBerita}
+                  className="min-h-[42px] rounded-xl bg-pintu-primary px-5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-60 sm:min-h-[38px]"
+                >
+                  {savingBerita
+                    ? 'Menyimpan...'
+                    : editingBerita
+                      ? 'Simpan Perubahan'
+                      : 'Simpan Berita'}
+                </button>
+              )}
+            </div>
+          </div>
+        }
+      >
+        <form id="form-berita-media" onSubmit={handleSaveBerita} className="space-y-4">
+          {beritaStep === 0 && (
+            <div className="space-y-4">
+              <div>
+                <label className={FORM_LABEL_CLASS}>
+                  Judul Berita <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={bJudul}
+                  onChange={(e) => setBJudul(e.target.value)}
+                  placeholder="Contoh: Realisasi APBN Lampung Tumbuh Positif pada Triwulan IV"
+                  className={FORM_INPUT_CLASS}
+                />
               </div>
-            )}
-            {nlpResult?.fallbackReason && (
-              <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300">
-                {nlpResult.fallbackReason}
-              </p>
-            )}
 
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              {MEDIA_SENTIMENTS.map((s) => {
-                const active = effectiveSentimen === s;
-                return (
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div>
+                  <label className={FORM_LABEL_CLASS}>
+                    Sumber / Nama Media <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={bSumber}
+                    onChange={(e) => setBSumber(e.target.value)}
+                    placeholder="Contoh: Tribun Lampung, Radar Lampung"
+                    className={FORM_INPUT_CLASS}
+                  />
+                </div>
+
+                <div>
+                  <label className={FORM_LABEL_CLASS}>
+                    Tanggal Terbit <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={bTanggal}
+                    onChange={(e) => setBTanggal(e.target.value)}
+                    className={`font-mono-tabular ${FORM_INPUT_CLASS}`}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className={FORM_LABEL_CLASS}>Link Berita (Opsional)</label>
+                <input
+                  type="url"
+                  value={bLink}
+                  onChange={(e) => setBLink(e.target.value)}
+                  placeholder="https://..."
+                  className={FORM_INPUT_CLASS}
+                />
+              </div>
+
+              <div>
+                <label className={FORM_LABEL_CLASS}>
+                  Cuplikan / Ringkasan Isi Berita (Opsional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={bCuplikan}
+                  onChange={(e) => setBCuplikan(e.target.value)}
+                  placeholder="Tempel paragraf inti atau ringkasan berita agar pemetaan sentimen lebih akurat..."
+                  className={FORM_TEXTAREA_CLASS}
+                />
+              </div>
+            </div>
+          )}
+
+          {beritaStep === 1 && (
+            <div className="space-y-4">
+              {/* Compact preview of Step 1 */}
+              <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 py-2.5 text-xs dark:border-[#243B61] dark:bg-[#0A162B]">
+                <p className="line-clamp-2 font-semibold text-slate-900 dark:text-white">
+                  {bJudul || '(Tanpa judul)'}
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  {bSumber || '-'} · <span className="font-mono-tabular">{bTanggal}</span>
+                </p>
+              </div>
+
+              {/* Panel Pemrosesan NLP Otomatis + Koreksi Manual */}
+              <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#243B61] dark:bg-[#0A162B]">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                      <Sparkles className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
+                      Analisis Sentimen NLP
+                    </span>
+                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      {isManualOverride
+                        ? `Dikoreksi manual (otomatis: ${autoSentiment})`
+                        : nlpResult
+                          ? `${nlpResult.metodeAnalisis === 'NLP' ? 'NLP Otomatis' : 'Kata Kunci Lokal'} · Keyakinan ${nlpResult.confidence}%`
+                          : `Pratinjau lokal: ${liveAnalysis.sentiment}`}
+                    </p>
+                  </div>
                   <button
-                    key={s}
                     type="button"
-                    onClick={() => setBSentimenOverride(s)}
-                    className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition ${
-                      active
-                        ? 'border-pintu-primary bg-pintu-primary text-pintu-on-primary dark:border-pintu-accent dark:bg-pintu-accent dark:text-pintu-on-accent'
-                        : 'border-[#E5EAF1] bg-white text-slate-700 hover:bg-slate-50 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-slate-200'
-                    }`}
+                    disabled={nlpLoading || !canRunNlp}
+                    onClick={handleRunModalNlp}
+                    className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-pintu-primary px-3 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-55 sm:min-h-[34px] dark:bg-pintu-accent dark:text-pintu-on-accent"
                   >
-                    <span className={`h-2 w-2 rounded-full ${active ? 'bg-white/90' : SENTIMENT_DOT_CLASS[s]}`} />
-                    {s}
+                    {nlpLoading ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Menganalisis...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Analisis NLP Otomatis
+                      </>
+                    )}
                   </button>
-                );
-              })}
-            </div>
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  {nlpResult ? nlpResult.reason : liveAnalysis.reason}
+                </p>
+                {nlpResult?.suggestedAction && (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-[11px] dark:border-[#243B61] dark:bg-[#0F1F38]">
+                    <span className="min-w-0 flex-1 text-slate-600 dark:text-slate-300">
+                      <strong className="font-semibold text-slate-800 dark:text-slate-100">
+                        Saran:
+                      </strong>{' '}
+                      {nlpResult.suggestedAction}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setBCatatan(nlpResult.suggestedAction)}
+                      className="shrink-0 font-semibold text-pintu-ink hover:underline dark:text-pintu-accent-dark"
+                    >
+                      Pakai Saran
+                    </button>
+                  </div>
+                )}
+                {nlpResult?.fallbackReason && (
+                  <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                    {nlpResult.fallbackReason}
+                  </p>
+                )}
 
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                  Topik Berita
-                </label>
-                <select
-                  value={effectiveTopik}
-                  onChange={(e) => setBTopikOverride(e.target.value as MediaTopic)}
-                  className="min-h-[38px] w-full rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs text-slate-900 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-white"
-                >
-                  {MEDIA_TOPICS.map((tp) => (
-                    <option key={tp} value={tp}>
-                      {tp}
-                    </option>
-                  ))}
-                </select>
+                <div className="mt-3">
+                  <span className={FORM_LABEL_CLASS}>Sentimen Akhir</span>
+                  <SegmentedChoice<MediaSentiment>
+                    ariaLabel="Sentimen Akhir"
+                    value={effectiveSentimen}
+                    onChange={(val) => setBSentimenOverride(val)}
+                    options={MEDIA_SENTIMENTS.map((s) => ({
+                      value: s,
+                      label: s,
+                      dotClass: SENTIMENT_DOT_CLASS[s],
+                    }))}
+                  />
+                </div>
               </div>
+
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div>
+                  <label className={FORM_LABEL_CLASS}>Topik Berita</label>
+                  <select
+                    value={effectiveTopik}
+                    onChange={(e) => setBTopikOverride(e.target.value as MediaTopic)}
+                    className={FORM_SELECT_CLASS}
+                  >
+                    {MEDIA_TOPICS.map((tp) => (
+                      <option key={tp} value={tp}>
+                        {tp}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <span className={FORM_LABEL_CLASS}>Tingkat Risiko</span>
+                  <SegmentedChoice<MediaRiskLevel>
+                    ariaLabel="Tingkat Risiko"
+                    value={effectiveRisiko}
+                    onChange={(val) => setBRisikoOverride(val)}
+                    options={MEDIA_RISK_LEVELS.map((rk) => ({
+                      value: rk,
+                      label: rk,
+                      activeClass:
+                        rk === 'Tinggi'
+                          ? 'border-rose-600 bg-rose-600 text-white shadow-xs dark:border-rose-500 dark:bg-rose-500'
+                          : rk === 'Sedang'
+                            ? 'border-amber-500 bg-amber-500 text-white shadow-xs dark:border-amber-400 dark:bg-amber-400 dark:text-slate-950'
+                            : 'border-emerald-600 bg-emerald-600 text-white shadow-xs dark:border-emerald-500 dark:bg-emerald-500',
+                    }))}
+                  />
+                </div>
+              </div>
+
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                  Tingkat Risiko
+                <label className={FORM_LABEL_CLASS}>
+                  Catatan Analisis / Tindak Lanjut Humas (Opsional)
                 </label>
-                <select
-                  value={effectiveRisiko}
-                  onChange={(e) => setBRisikoOverride(e.target.value as MediaRiskLevel)}
-                  className="min-h-[38px] w-full rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs text-slate-900 dark:border-[#243B61] dark:bg-[#0F1F38] dark:text-white"
-                >
-                  {MEDIA_RISK_LEVELS.map((rk) => (
-                    <option key={rk} value={rk}>
-                      {rk}
-                    </option>
-                  ))}
-                </select>
+                <textarea
+                  rows={2}
+                  value={bCatatan}
+                  onChange={(e) => setBCatatan(e.target.value)}
+                  placeholder="Ringkasan respons atau alasan koreksi sentimen..."
+                  className={FORM_TEXTAREA_CLASS}
+                />
               </div>
             </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-200">
-              Catatan Analisis / Tindak Lanjut Humas
-            </label>
-            <textarea
-              rows={2}
-              value={bCatatan}
-              onChange={(e) => setBCatatan(e.target.value)}
-              placeholder="Opsional: ringkasan respons atau alasan koreksi sentimen..."
-              className="w-full rounded-xl border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#243B61] dark:bg-[#0A162B] dark:text-white"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#243B61]">
-            <button
-              type="button"
-              onClick={() => setBeritaModalOpen(false)}
-              className="min-h-[40px] rounded-xl border border-[#E5EAF1] px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#243B61] dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={savingBerita}
-              className="min-h-[40px] rounded-xl bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-60"
-            >
-              {savingBerita ? 'Menyimpan...' : editingBerita ? 'Simpan Perubahan' : 'Simpan Berita'}
-            </button>
-          </div>
+          )}
         </form>
       </ModalShell>
 

@@ -262,10 +262,10 @@ export function describePushScopeForRoles(roles: UserRole[]): string {
     return 'Menerima pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan unit Anda dimulai, pengumuman kantor, serta pembaruan status peminjaman, ATK, Rumah Dinas, lembur, dan Helpdesk Sarpras Anda.';
   }
   if (r === 'Sekretaris Pimpinan Tingkat 1') {
-    return 'Menerima pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan Tingkat 1 dimulai, serta pengumuman & himbauan penting kantor.';
+    return 'Menerima notifikasi langsung saat ada agenda baru, perubahan status agenda, pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan Tingkat 1 dimulai, perubahan status usulan Anda, serta pengumuman & himbauan penting kantor.';
   }
   if (r === 'Sekretaris Pimpinan Tingkat 2') {
-    return 'Menerima pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan unit Anda dimulai, serta pengumuman & himbauan penting kantor.';
+    return 'Menerima pengingat otomatis H-1 (16:00 WIB) dan 45 menit sebelum Agenda Pimpinan unit Anda dimulai, perubahan status usulan Anda, serta pengumuman & himbauan penting kantor.';
   }
-  return 'Menerima notifikasi pengumuman & himbauan kantor, status persetujuan peminjaman armada/peralatan, ATK, Rumah Dinas, konfirmasi lembur, serta pembaruan tindak lanjut Helpdesk Sarpras Anda.';
+  return 'Menerima notifikasi langsung saat ada agenda baru & perubahan status agenda, pengumuman & himbauan kantor, serta pembaruan status usulan Anda (peminjaman armada/peralatan, ATK, Rumah Dinas, lembur, Usulan Konten, dan Helpdesk Sarpras).';
 }

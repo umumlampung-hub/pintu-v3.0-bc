@@ -281,6 +281,12 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       const localActor = engine.verifyToken(token);
       if (localActor) {
         const result = engine.dispatch('updateConfig', payload, token);
+        const localPushBundle = engine.consumePendingPushBundle();
+        if (localPushBundle) {
+          await dispatchWebPushBundle(localPushBundle, async (expired) => {
+            engine.deactivatePushEndpoints(expired);
+          });
+        }
         return res.status(200).json({ ok: true, data: result });
       }
       if (cfg.modeKoneksi === 'gas' && activeGasUrl && token) {
@@ -297,8 +303,17 @@ export default async function handler(req: VercelReq, res: VercelRes) {
               apiSecret: process.env.GAS_API_SECRET || '',
             }),
           });
-          const parsed = JSON.parse(await gasRes.text()) as { ok: boolean; error?: string };
+          const parsed = JSON.parse(await gasRes.text()) as {
+            ok: boolean;
+            error?: string;
+            _pushDispatch?: PushDispatchBundle;
+          };
           if (parsed.ok) {
+            if (parsed._pushDispatch) {
+              const pushBundle = parsed._pushDispatch;
+              delete parsed._pushDispatch;
+              await dispatchWebPushBundle(pushBundle, deactivateGasEndpoints);
+            }
             const synced = engine.applyVerifiedConfig(payload);
             return res.status(200).json({ ok: true, data: synced });
           }
@@ -346,6 +361,12 @@ export default async function handler(req: VercelReq, res: VercelRes) {
         }
       }
       const result = engine.dispatch('updateConfig', payload, token);
+      const localPushBundle = engine.consumePendingPushBundle();
+      if (localPushBundle) {
+        await dispatchWebPushBundle(localPushBundle, async (expired) => {
+          engine.deactivatePushEndpoints(expired);
+        });
+      }
       return res.status(200).json({ ok: true, data: result });
     }
 

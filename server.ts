@@ -408,6 +408,12 @@ app.post('/api/gas', async (req, res) => {
       const localActor = engine.verifyToken(token);
       if (localActor) {
         const result = engine.dispatch('updateConfig', payload as Record<string, unknown>, token);
+        const localPushBundle = engine.consumePendingPushBundle();
+        if (localPushBundle) {
+          await dispatchWebPushBundle(localPushBundle, async (expired) => {
+            engine.deactivatePushEndpoints(expired);
+          });
+        }
         return res.json({ ok: true, data: result });
       }
       if (cfg.modeKoneksi === 'gas' && activeGasUrl && token) {
@@ -425,8 +431,18 @@ app.post('/api/gas', async (req, res) => {
             }),
           });
           const text = await gasRes.text();
-          const parsed = JSON.parse(text) as { ok: boolean; data?: Record<string, unknown>; error?: string };
+          const parsed = JSON.parse(text) as {
+            ok: boolean;
+            data?: Record<string, unknown>;
+            error?: string;
+            _pushDispatch?: PushDispatchBundle;
+          };
           if (parsed.ok) {
+            if (parsed._pushDispatch) {
+              const pushBundle = parsed._pushDispatch;
+              delete parsed._pushDispatch;
+              await dispatchWebPushBundle(pushBundle, deactivateGasEndpoints);
+            }
             const synced = engine.applyVerifiedConfig(payload as Record<string, unknown>);
             return res.json({ ok: true, data: synced });
           }
@@ -474,6 +490,12 @@ app.post('/api/gas', async (req, res) => {
         }
       }
       const result = engine.dispatch('updateConfig', payload as Record<string, unknown>, token);
+      const localPushBundle = engine.consumePendingPushBundle();
+      if (localPushBundle) {
+        await dispatchWebPushBundle(localPushBundle, async (expired) => {
+          engine.deactivatePushEndpoints(expired);
+        });
+      }
       return res.json({ ok: true, data: result });
     }
 

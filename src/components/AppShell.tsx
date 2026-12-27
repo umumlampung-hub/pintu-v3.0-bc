@@ -886,7 +886,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           </button>
                         </div>
                       )}
-                      {isPushApiSupported() && !isPushSubscribed && pushPermission === 'default' && (
+                      {isPushApiSupported() && !isPushSubscribed && pushPermission !== 'denied' && (
                         <div className="border-t border-[#E5EAF1] bg-[#F8FAFC] px-4 py-2 dark:border-[#1E3557] dark:bg-[#091830]">
                           <button
                             type="button"

@@ -2101,7 +2101,7 @@ export class PintuEngine {
         }
 
         this.addNotification(
-          ['Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Pelaksana TURT'],
+          ['Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Pelaksana TURT', 'Pegawai'],
           'Agenda Baru Direkam',
           `${String(payload.judul)} (${dates.length} hari)`,
           'dashboard',
@@ -2153,7 +2153,17 @@ export class PintuEngine {
             throw new Error('Delegasi hanya dapat dilakukan pada agenda yang dipimpin langsung oleh Pimpinan Tingkat 1.');
           }
         }
+        const prevStatus = target.status;
         Object.assign(target, updates);
+        if ('status' in updates && target.status && target.status !== prevStatus) {
+          this.addNotification(
+            ['Sekretaris Pimpinan Tingkat 1', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Pegawai'],
+            `Status Agenda: ${target.status}`,
+            `"${target.judul}" (${target.tanggal}, ${target.jamMulai}–${target.jamSelesai} WIB) diubah dari ${prevStatus} menjadi ${target.status}.`,
+            'dashboard',
+            target.agendaId,
+          );
+        }
         if ('delegasiUnitId' in updates) {
           const nextUnitId = String(updates.delegasiUnitId || '').trim();
           if (nextUnitId) {

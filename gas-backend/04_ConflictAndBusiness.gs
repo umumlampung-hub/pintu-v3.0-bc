@@ -295,7 +295,7 @@ function saveAgendaWithValidation_(actor, payload) {
       createdItems.push(newAgenda);
     }
 
-    createNotification_(['Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Pelaksana TURT'], '', 'Agenda Baru Direkam', payload.judul + ' (' + dates.length + ' hari)', 'dashboard', createdItems[0].agendaId);
+    createNotification_(['Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Sekretaris Pimpinan Tingkat 1', 'Pelaksana TURT', 'Pegawai'], '', 'Agenda Baru Direkam', payload.judul + ' (' + dates.length + ' hari)', 'dashboard', createdItems[0].agendaId);
     recordAudit_(actor.userId, actor.nama, 'Agenda', 'CREATE', createdItems[0].agendaId, 'Rekam agenda ' + payload.judul);
     return createdItems;
   } finally {

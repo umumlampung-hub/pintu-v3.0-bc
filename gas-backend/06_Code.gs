@@ -334,21 +334,28 @@ function doPost(e) {
       case 'updateAgendaStatus':
         requireRoles(['Admin', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2']);
         var updAgScope = getSekpim2ScopedUnitId(['Admin', 'Sekretaris Pimpinan Tingkat 1', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2']);
-        if (updAgScope) {
+        var prevAgStatus = '';
+        if (updAgScope || (payload.updates && 'status' in payload.updates)) {
           var agRowsUpd = readTable_('DB_OPERATIONAL', 'Agenda');
           var agTargetUpd = null;
           for (var uai = 0; uai < agRowsUpd.length; uai++) {
             if (String(agRowsUpd[uai].agendaId) === String(payload.agendaId)) { agTargetUpd = agRowsUpd[uai]; break; }
           }
           if (!agTargetUpd) throw new Error('Agenda tidak ditemukan.');
-          if (!isAgendaInUnitGas(agTargetUpd, updAgScope)) {
+          if (updAgScope && !isAgendaInUnitGas(agTargetUpd, updAgScope)) {
             throw new Error('Akses ditolak: Anda hanya dapat memperbarui agenda bagian/bidang Anda sendiri.');
           }
+          prevAgStatus = String(agTargetUpd.status || '');
         }
         if (payload.updates && ('delegasiUnitId' in payload.updates || 'delegasiNama' in payload.updates)) {
           requireRoles(['Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 1', 'Admin']);
         }
         var updatedAgd = updateRecordById_('DB_OPERATIONAL', 'Agenda', 'agendaId', payload.agendaId, payload.updates);
+        if (payload.updates && 'status' in payload.updates && updatedAgd && updatedAgd.status && String(updatedAgd.status) !== prevAgStatus) {
+          var stAgTitle = 'Status Agenda: ' + updatedAgd.status;
+          var stAgMsg = '"' + (updatedAgd.judul || payload.agendaId) + '" (' + (updatedAgd.tanggal || '') + ', ' + (updatedAgd.jamMulai || '') + '–' + (updatedAgd.jamSelesai || '') + ' WIB) diubah dari ' + (prevAgStatus || '-') + ' menjadi ' + updatedAgd.status + '.';
+          createNotification_(['Sekretaris Pimpinan Tingkat 1', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2', 'Pegawai'], '', stAgTitle, stAgMsg, 'dashboard', updatedAgd.agendaId);
+        }
         if (payload.updates && payload.updates.delegasiUnitId) {
           var delUnitId = String(payload.updates.delegasiUnitId).trim();
           var allUnits = readTable_('DB_CORE', 'UnitKerja');

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Move, RotateCcw, RotateCw, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface AvatarCropModalProps {
@@ -279,9 +280,9 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
 
   const isDisabled = busy || processing;
 
-  return (
+  const modalNode = (
     <div
-      className="animate-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/70 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6"
+      className="animate-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto overscroll-contain bg-slate-950/70 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label="Potong dan Sesuaikan Foto Profil"
@@ -440,4 +441,7 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return modalNode;
+  return createPortal(modalNode, document.body);
 };

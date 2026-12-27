@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus } from '../hooks/usePWAInstall';
 
@@ -186,6 +187,24 @@ export const SplashScreen: React.FC<{ visible: boolean; loading?: boolean }> = (
   );
 };
 
+let openModalCount = 0;
+let previousBodyOverflow = '';
+
+function lockBodyScroll(): () => void {
+  if (typeof document === 'undefined') return () => {};
+  if (openModalCount === 0) {
+    previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+  openModalCount += 1;
+  return () => {
+    openModalCount = Math.max(0, openModalCount - 1);
+    if (openModalCount === 0) {
+      document.body.style.overflow = previousBodyOverflow;
+    }
+  };
+}
+
 export const ModalShell: React.FC<{
   open: boolean;
   onClose: () => void;
@@ -194,19 +213,25 @@ export const ModalShell: React.FC<{
   maxWidthClass?: string;
   children: React.ReactNode;
 }> = ({ open, onClose, title, subtitle, maxWidthClass = 'max-w-2xl', children }) => {
+  useEffect(() => {
+    if (!open) return;
+    return lockBodyScroll();
+  }, [open]);
+
   if (!open) return null;
-  return (
+
+  const modalNode = (
     <div
-      className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
+      className="animate-modal-backdrop fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-slate-950/55 px-3 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4"
       role="dialog"
       aria-modal="true"
     >
       <div
         className={`animate-modal-blur-in flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-2rem)] w-full ${maxWidthClass} flex-col overflow-hidden rounded-2xl border border-[#E5EAF1] bg-white shadow-xl dark:border-[#1E3557] dark:bg-[#0C1E3A]`}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-[#E5EAF1] px-6 py-4 dark:border-[#1E3557]">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[#E5EAF1] px-5 py-3.5 sm:px-6 sm:py-4 dark:border-[#1E3557]">
           <div className="min-w-0">
-            <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">{title}</h2>
+            <h2 className="font-display text-base font-semibold text-slate-900 sm:text-lg dark:text-white">{title}</h2>
             {subtitle && <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>}
           </div>
           <button
@@ -218,10 +243,15 @@ export const ModalShell: React.FC<{
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="overflow-y-auto px-6 py-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5">
+          {children}
+        </div>
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return modalNode;
+  return createPortal(modalNode, document.body);
 };
 
 export const PaginationControls: React.FC<{

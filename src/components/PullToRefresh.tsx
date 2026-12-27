@@ -108,6 +108,7 @@ export const PullToRefresh: React.FC<PullToRefreshProps> = ({
   const pullDistanceRef = useRef(0);
   const armedHapticSentRef = useRef(false);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTransformTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     disabledRef.current = disabled;
@@ -135,10 +136,32 @@ export const PullToRefresh: React.FC<PullToRefreshProps> = ({
     const progress = Math.min(1, Math.max(0, distance / TRIGGER_THRESHOLD_PX));
 
     if (contentRef.current) {
-      contentRef.current.style.transition = animate
-        ? 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)'
-        : 'none';
-      contentRef.current.style.transform = distance > 0 ? `translate3d(0, ${distance}px, 0)` : 'translate3d(0, 0, 0)';
+      if (clearTransformTimerRef.current) {
+        clearTimeout(clearTransformTimerRef.current);
+        clearTransformTimerRef.current = null;
+      }
+      if (distance > 0) {
+        contentRef.current.style.willChange = 'transform';
+        contentRef.current.style.transition = animate
+          ? 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)'
+          : 'none';
+        contentRef.current.style.transform = `translate3d(0, ${distance}px, 0)`;
+      } else if (animate && contentRef.current.style.transform) {
+        contentRef.current.style.transition = 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
+        contentRef.current.style.transform = 'translate3d(0, 0, 0)';
+        clearTransformTimerRef.current = setTimeout(() => {
+          clearTransformTimerRef.current = null;
+          if (contentRef.current && pullDistanceRef.current === 0) {
+            contentRef.current.style.transform = '';
+            contentRef.current.style.transition = '';
+            contentRef.current.style.willChange = '';
+          }
+        }, 280);
+      } else {
+        contentRef.current.style.transform = '';
+        contentRef.current.style.transition = '';
+        contentRef.current.style.willChange = '';
+      }
     }
 
     if (indicatorRef.current) {
@@ -325,6 +348,7 @@ export const PullToRefresh: React.FC<PullToRefreshProps> = ({
       document.removeEventListener('touchend', finishTouch);
       document.removeEventListener('touchcancel', finishTouch);
       if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+      if (clearTransformTimerRef.current) clearTimeout(clearTransformTimerRef.current);
     };
   }, [applyVisualOffset, runRefreshCycle, setPhaseSync]);
 
@@ -419,7 +443,7 @@ export const PullToRefresh: React.FC<PullToRefreshProps> = ({
       </div>
 
       {/* Main Content Shift Wrapper */}
-      <div ref={contentRef} className="flex flex-1 flex-col will-change-transform motion-reduce:transform-none">
+      <div ref={contentRef} className="flex flex-1 flex-col motion-reduce:transform-none">
         {children}
       </div>
     </div>

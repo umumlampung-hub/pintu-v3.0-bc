@@ -114,6 +114,12 @@ const PintuWorkspace: React.FC = () => {
     if (!isLoading) setShowSplash(false);
   }, [isLoading, showSplash]);
 
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [activeMenu]);
+
   const renderView = () => {
     if (!canAccessMenu(currentUser, activeMenu)) {
       return <DashboardView />;

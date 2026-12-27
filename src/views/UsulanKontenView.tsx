@@ -15,7 +15,7 @@ import { usePintu } from '../context/PintuContext';
 import type { KontenChannel, KontenRencanaRecord, KontenStatus } from '../types/pintu';
 import { formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
 import { KONTEN_CHANNELS, KONTEN_STATUSES, sanitizeMediaHttpUrl } from '../utils/mediaAnalysis';
-import { canProposeKonten } from '../utils/rbac';
+import { canProposeKonten, isAgendaInUserUnit } from '../utils/rbac';
 
 const STATUS_DOT_CLASS: Record<KontenStatus, string> = {
   Usulan: 'bg-indigo-500 dark:bg-indigo-400',
@@ -51,10 +51,15 @@ export const UsulanKontenView: React.FC = () => {
   const agendaList = useMemo(() => {
     const items = snapshot.agenda || [];
     return [...items]
-      .filter((a) => a.agendaId && a.judul)
+      .filter(
+        (a) =>
+          a.agendaId &&
+          a.judul &&
+          isAgendaInUserUnit(a, currentUser, snapshot.unitKerja || []),
+      )
       .sort((a, b) => b.tanggal.localeCompare(a.tanggal))
       .slice(0, 60);
-  }, [snapshot.agenda]);
+  }, [snapshot.agenda, snapshot.unitKerja, currentUser]);
 
   const agendaById = useMemo(() => {
     const map = new Map<string, { judul: string; tanggal: string }>();

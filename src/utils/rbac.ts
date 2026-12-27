@@ -336,3 +336,53 @@ export function canManageMedia(user: UserAccount | null): boolean {
 export function canProposeKonten(user: UserAccount | null): boolean {
   return hasRole(user, 'Sekretaris Pimpinan Tingkat 2');
 }
+
+export function isSekpim2AgendaScopedToUnit(user: UserAccount | null): boolean {
+  if (!user) return false;
+  const roles = getEffectiveRoles(user);
+  if (roles.includes('Admin') || roles.includes('Sekretaris Pimpinan Tingkat 1')) {
+    return false;
+  }
+  return roles.includes('Sekretaris Pimpinan Tingkat 2');
+}
+
+export function isSekpim2RencanaScopedToUnit(user: UserAccount | null): boolean {
+  if (!user) return false;
+  const roles = getEffectiveRoles(user);
+  if (roles.includes('Admin') || roles.includes('Pelaksana Keuangan')) {
+    return false;
+  }
+  return roles.includes('Sekretaris Pimpinan Tingkat 2');
+}
+
+export function isAgendaInUserUnit(
+  agenda: { unitId?: string; pimpinanId?: string; namaPimpinan?: string } | null | undefined,
+  user: UserAccount | null,
+  unitKerja: Array<{ unitId: string; namaPimpinan?: string; tingkatPimpinan?: number }>,
+): boolean {
+  if (!agenda || !user) return false;
+  const userUnitId = String(user.unitId || '').trim();
+  if (!userUnitId) return false;
+  const ownUnit = unitKerja.find((u) => u.unitId === userUnitId);
+  if (!ownUnit) return false;
+  const agendaUnitId = String(agenda.unitId || '').trim();
+  const agendaPimpinanId = String(agenda.pimpinanId || '').trim();
+  const agendaNamaPimpinan = String(agenda.namaPimpinan || '').trim().toLowerCase();
+  const ownNamaPimpinan = String(ownUnit.namaPimpinan || '').trim().toLowerCase();
+
+  if (agendaUnitId !== userUnitId) return false;
+  if (!agendaPimpinanId) return true;
+  if (agendaPimpinanId === userUnitId) return true;
+  return Boolean(ownNamaPimpinan && agendaNamaPimpinan === ownNamaPimpinan);
+}
+
+export function isRencanaInUserUnit(
+  rencana: { unitId?: string } | null | undefined,
+  user: UserAccount | null,
+): boolean {
+  if (!rencana || !user) return false;
+  const userUnitId = String(user.unitId || '').trim();
+  if (!userUnitId) return false;
+  return String(rencana.unitId || '').trim() === userUnitId;
+}
+

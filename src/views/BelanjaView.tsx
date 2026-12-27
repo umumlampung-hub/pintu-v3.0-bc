@@ -53,7 +53,7 @@ import type {
   RencanaExcelParseResult,
   RencanaExcelTemplateFormat,
 } from '../utils/pokParser';
-import { canAccessMenu, hasRole } from '../utils/rbac';
+import { canAccessMenu, hasRole, isRencanaInUserUnit, isSekpim2RencanaScopedToUnit } from '../utils/rbac';
 
 export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 'realisasi' }> = ({ mode }) => {
   const { snapshot, currentUser, performAction, notify, setActiveMenu } = usePintu();
@@ -215,6 +215,11 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   const canManageKeuangan = hasRole(currentUser, 'Admin', 'Pelaksana Keuangan');
   const canEditRencanaUnit = hasRole(currentUser, 'Pelaksana Keuangan');
   const canManageRencana = canManageKeuangan || hasRole(currentUser, 'Sekretaris Pimpinan Tingkat 2');
+  const isRencanaScopedToUnit = isSekpim2RencanaScopedToUnit(currentUser);
+  const scopedRencanaUnitId = isRencanaScopedToUnit ? String(currentUser?.unitId || '').trim() : '';
+  const canModifyRencanaRow = (row: RencanaBelanja) =>
+    canManageKeuangan ||
+    (canManageRencana && (!isRencanaScopedToUnit || isRencanaInUserUnit(row, currentUser)));
   const canManageCurrentMode =
     mode === 'rencana' ? canManageRencana : mode === 'revisi' || mode === 'realisasi' ? canManageKeuangan : false;
   const canViewRingkasanTab = canAccessMenu(currentUser, 'belanja-ringkasan');
@@ -222,6 +227,11 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   const canViewRevisiTab = canAccessMenu(currentUser, 'belanja-revisi');
   const canViewRealisasiTab = canAccessMenu(currentUser, 'belanja-realisasi');
   const unit2List = snapshot.unitKerja.filter((u) => u.tingkatPimpinan === 2);
+  const allowedRencanaUnits = useMemo(() => {
+    if (!isRencanaScopedToUnit) return unit2List;
+    const own = snapshot.unitKerja.filter((u) => u.unitId === scopedRencanaUnitId);
+    return own.length > 0 ? own : unit2List.filter((u) => u.unitId === scopedRencanaUnitId);
+  }, [isRencanaScopedToUnit, scopedRencanaUnitId, snapshot.unitKerja, unit2List]);
   const revisiList = useMemo(() => snapshot.revisiBelanja || [], [snapshot.revisiBelanja]);
   const paguBelanjaList = useMemo(() => snapshot.paguBelanja || [], [snapshot.paguBelanja]);
   const paguDokumenList = useMemo(() => snapshot.paguDokumen || [], [snapshot.paguDokumen]);
@@ -348,6 +358,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     const buildList = (filterByYear: boolean): PokUraianRefOption[] => {
       const map = new Map<string, PokUraianRefOption>();
       const addItem = (item: Omit<PokUraianRefOption, 'key' | 'unitKode'>) => {
+        if (isRencanaScopedToUnit && (!scopedRencanaUnitId || item.unitId !== scopedRencanaUnitId)) return;
         const uraianTrimmed = item.uraian.trim();
         if (!uraianTrimmed) return;
         const unitObj = snapshot.unitKerja.find((u) => u.unitId === item.unitId);
@@ -437,7 +448,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
 
     const yearScoped = buildList(true);
     return yearScoped.length > 0 ? yearScoped : buildList(false);
-  }, [activeBudgetSliceForForm, paguDokumenList, snapshot.unitKerja, tahun, unitId]);
+  }, [activeBudgetSliceForForm, paguDokumenList, snapshot.unitKerja, tahun, unitId, isRencanaScopedToUnit, scopedRencanaUnitId]);
 
   const monthlyPaguInfo = useMemo(
     () =>
@@ -697,7 +708,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     const match = pokReferenceOptions.find((opt) => opt.key === refKey);
     if (!match) return;
     if (match.tahun) setTahun(match.tahun);
-    setUnitId(match.unitId);
+    setUnitId(isRencanaScopedToUnit && scopedRencanaUnitId ? scopedRencanaUnitId : match.unitId);
     setJenisBelanja(match.jenisBelanja);
     setAkunBelanja(match.akunBelanja);
     setUraian(match.uraian);
@@ -717,7 +728,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     if (exactMatch) {
       setSelectedPokRefKey(exactMatch.key);
       if (exactMatch.tahun) setTahun(exactMatch.tahun);
-      setUnitId(exactMatch.unitId);
+      setUnitId(isRencanaScopedToUnit && scopedRencanaUnitId ? scopedRencanaUnitId : exactMatch.unitId);
       setJenisBelanja(exactMatch.jenisBelanja);
       if (exactMatch.akunBelanja) {
         setAkunBelanja(exactMatch.akunBelanja);
@@ -741,7 +752,13 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       setTahun(activeBudgetYear);
       setBulanRencana(defaultMonth);
       setTriwulan(Math.ceil(defaultMonth / 3) as 1 | 2 | 3 | 4);
-      setUnitId(unitFilter !== 'ALL' ? unitFilter : 'UNIT-UMUM');
+      setUnitId(
+        isRencanaScopedToUnit
+          ? scopedRencanaUnitId
+          : unitFilter !== 'ALL'
+            ? unitFilter
+            : 'UNIT-UMUM',
+      );
       setJenisBelanja('52');
       setAkunBelanja('');
       setUraian('');
@@ -1013,6 +1030,10 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   };
 
   const handleOpenEditRencana = (item: RencanaBelanja) => {
+    if (isRencanaScopedToUnit && !isRencanaInUserUnit(item, currentUser)) {
+      notify('error', 'Anda hanya dapat mengubah rencana belanja unit kerja Anda sendiri.');
+      return;
+    }
     const itemBulan =
       item.bulan && item.bulan >= 1 && item.bulan <= 12
         ? item.bulan
@@ -1022,7 +1043,11 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
     setTahun(item.tahun || activeBudgetYear);
     setBulanRencana(itemBulan);
     setTriwulan((item.triwulan || Math.ceil(itemBulan / 3)) as 1 | 2 | 3 | 4);
-    setUnitId(item.unitId || unit2List[0]?.unitId || 'UNIT-UMUM');
+    setUnitId(
+      isRencanaScopedToUnit && scopedRencanaUnitId
+        ? scopedRencanaUnitId
+        : item.unitId || unit2List[0]?.unitId || 'UNIT-UMUM',
+    );
     setJenisBelanja(resolveJenisBelanjaKode(item.akunBelanja, item.jenisBelanja));
     setAkunBelanja(item.akunBelanja || '');
     setUraian(item.uraian || '');
@@ -1035,6 +1060,12 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   const handleSaveRencana = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
+    if (isRencanaScopedToUnit && !scopedRencanaUnitId) {
+      notify('error', 'Akun Sekretaris Pimpinan Tingkat 2 belum memiliki unit kerja yang valid.');
+      setSubmitting(false);
+      return;
+    }
+    const effectiveRencanaUnitId = isRencanaScopedToUnit ? scopedRencanaUnitId : unitId;
     try {
       const computedTw = Math.ceil(bulanRencana / 3) as 1 | 2 | 3 | 4;
       if (editingRencanaId) {
@@ -1043,7 +1074,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
           tahun,
           triwulan: computedTw,
           bulan: bulanRencana,
-          unitId,
+          unitId: effectiveRencanaUnitId,
           jenisBelanja,
           akunBelanja,
           uraian,
@@ -1056,7 +1087,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
           tahun,
           triwulan: computedTw,
           bulan: bulanRencana,
-          unitId,
+          unitId: effectiveRencanaUnitId,
           jenisBelanja,
           akunBelanja,
           uraian,
@@ -1837,14 +1868,16 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   ]);
 
   const handleOpenRencanaXlsModal = () => {
-    const fallbackUnit =
-      unitFilter !== 'ALL'
+    const fallbackUnit = isRencanaScopedToUnit
+      ? scopedRencanaUnitId
+      : unitFilter !== 'ALL'
         ? unitFilter
         : currentUser?.unitId && unit2List.some((u) => u.unitId === currentUser.unitId)
           ? currentUser.unitId
           : unit2List[0]?.unitId || 'UNIT-UMUM';
-    const initialTemplateScope =
-      unitFilter !== 'ALL'
+    const initialTemplateScope = isRencanaScopedToUnit
+      ? scopedRencanaUnitId
+      : unitFilter !== 'ALL'
         ? unitFilter
         : currentUser?.unitId &&
             !canManageKeuangan &&
@@ -1979,9 +2012,22 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
         result = runParseForYear(result.detectedTahun);
       }
 
+      const scopedRows =
+        isRencanaScopedToUnit && scopedRencanaUnitId
+          ? result.rows.map((row) =>
+              row.unitId !== scopedRencanaUnitId
+                ? {
+                    ...row,
+                    valid: false,
+                    selected: false,
+                    statusNote: 'Di luar unit kerja Anda (hanya boleh unit sendiri).',
+                  }
+                : row,
+            )
+          : result.rows;
       setRencanaXlsSheetName(result.sheetName);
       setRencanaXlsParseResult(result);
-      setRencanaXlsRows(result.rows);
+      setRencanaXlsRows(scopedRows);
       setRencanaXlsParseError('');
       setRencanaXlsFilterBulan('ALL');
     } catch (err) {
@@ -2021,6 +2067,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   };
 
   const handleChangeRencanaXlsRowUnit = (rowNumber: number, nextUnitId: string) => {
+    if (isRencanaScopedToUnit && nextUnitId !== scopedRencanaUnitId) return;
     const unitObj = unit2List.find((u) => u.unitId === nextUnitId);
     const nextLabel = unitObj?.kodeUnit || unitObj?.namaUnit || nextUnitId;
     setRencanaXlsRows((prev) =>
@@ -2031,6 +2078,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
   };
 
   const handleApplyDefaultUnitToAllRencanaXlsRows = () => {
+    if (isRencanaScopedToUnit) return;
     const unitObj = unit2List.find((u) => u.unitId === rencanaXlsDefaultUnitId);
     const nextLabel = unitObj?.kodeUnit || unitObj?.namaUnit || rencanaXlsDefaultUnitId;
     setRencanaXlsRows((prev) =>
@@ -2092,21 +2140,31 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
       notify('error', 'Anda tidak memiliki hak akses untuk mengimpor rencana belanja.');
       return;
     }
-    const selectedRows = rencanaXlsRows.filter((r) => r.valid && r.selected && r.targetRealisasi > 0);
+    if (isRencanaScopedToUnit && !scopedRencanaUnitId) {
+      notify('error', 'Akun Sekretaris Pimpinan Tingkat 2 belum memiliki unit kerja yang valid.');
+      return;
+    }
+    const selectedRows = rencanaXlsRows.filter(
+      (r) =>
+        r.valid &&
+        r.selected &&
+        r.targetRealisasi > 0 &&
+        (!isRencanaScopedToUnit || r.unitId === scopedRencanaUnitId),
+    );
     if (selectedRows.length === 0) {
-      notify('error', 'Pilih minimal 1 baris rencana belanja (> Rp 0) sebelum menyimpan.');
+      notify('error', 'Pilih minimal 1 baris rencana belanja (> Rp 0) pada unit kerja Anda sebelum menyimpan.');
       return;
     }
     setRencanaXlsSubmitting(true);
     try {
       const res = (await performAction('importRencanaExcel', {
         tahun: rencanaXlsTahun,
-        defaultUnitId: rencanaXlsDefaultUnitId,
+        defaultUnitId: isRencanaScopedToUnit ? scopedRencanaUnitId : rencanaXlsDefaultUnitId,
         duplicateStrategy: rencanaXlsDuplicateStrategy,
         items: selectedRows.map((r) => ({
           tahun: r.tahun || rencanaXlsTahun,
           bulan: r.bulan,
-          unitId: r.unitId,
+          unitId: isRencanaScopedToUnit ? scopedRencanaUnitId : r.unitId,
           jenisBelanja: r.jenisBelanja,
           akunBelanja: r.akunBelanja,
           uraian: r.uraian,
@@ -2794,7 +2852,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                               Edit Unit
                             </button>
                           )}
-                          {canManageRencana && (
+                          {canModifyRencanaRow(r) && (
                             <>
                               <button
                                 type="button"
@@ -2902,7 +2960,7 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                                     Edit Unit
                                   </button>
                                 )}
-                                {canManageRencana && (
+                                {canModifyRencanaRow(r) && (
                                   <>
                                     <button
                                       type="button"
@@ -4064,16 +4122,24 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Unit Kerja</label>
                 <select
-                  value={unitId}
+                  value={isRencanaScopedToUnit ? scopedRencanaUnitId : unitId}
                   onChange={(e) => setUnitId(e.target.value)}
-                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-2 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  disabled={isRencanaScopedToUnit}
+                  className={`w-full rounded-lg border border-[#E5EAF1] bg-white px-2 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white ${
+                    isRencanaScopedToUnit ? 'cursor-not-allowed opacity-80' : ''
+                  }`}
                 >
-                  {unit2List.map((u) => (
+                  {allowedRencanaUnits.map((u) => (
                     <option key={u.unitId} value={u.unitId}>
                       {u.kodeUnit}
                     </option>
                   ))}
                 </select>
+                {isRencanaScopedToUnit && (
+                  <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                    Terkunci ke unit Anda
+                  </p>
+                )}
               </div>
             </div>
 
@@ -5679,12 +5745,15 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                   Cakupan Unit Kerja Template
                 </label>
                 <select
-                  value={rencanaXlsTemplateUnitFilter}
+                  value={isRencanaScopedToUnit ? scopedRencanaUnitId : rencanaXlsTemplateUnitFilter}
                   onChange={(e) => setRencanaXlsTemplateUnitFilter(e.target.value)}
-                  className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                  disabled={isRencanaScopedToUnit}
+                  className={`min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white ${
+                    isRencanaScopedToUnit ? 'cursor-not-allowed opacity-80' : ''
+                  }`}
                 >
-                  <option value="ALL">Semua Unit Kerja Tingkat 2</option>
-                  {unit2List.map((u) => (
+                  {!isRencanaScopedToUnit && <option value="ALL">Semua Unit Kerja Tingkat 2</option>}
+                  {allowedRencanaUnits.map((u) => (
                     <option key={u.unitId} value={u.unitId}>
                       {u.kodeUnit} — {u.namaUnit}
                     </option>
@@ -5764,15 +5833,18 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                   Unit Kerja Default (jika kolom Unit di Excel kosong)
                 </label>
                 <select
-                  value={rencanaXlsDefaultUnitId}
+                  value={isRencanaScopedToUnit ? scopedRencanaUnitId : rencanaXlsDefaultUnitId}
                   onChange={(e) => {
                     const u = e.target.value;
                     setRencanaXlsDefaultUnitId(u);
                     if (rencanaXlsFileBuffer) void reparseRencanaExcelFile({ defaultUnitId: u });
                   }}
-                  className="min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  disabled={isRencanaScopedToUnit}
+                  className={`min-h-[44px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 sm:min-h-[36px] sm:px-2.5 sm:py-1.5 sm:text-xs dark:border-[#1E3557] dark:bg-[#091830] dark:text-white ${
+                    isRencanaScopedToUnit ? 'cursor-not-allowed opacity-80' : ''
+                  }`}
                 >
-                  {unit2List.map((u) => (
+                  {allowedRencanaUnits.map((u) => (
                     <option key={u.unitId} value={u.unitId}>
                       {u.kodeUnit} — {u.namaUnit}
                     </option>
@@ -5929,13 +6001,15 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleApplyDefaultUnitToAllRencanaXlsRows}
-                    className="inline-flex min-h-[36px] items-center rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    Terapkan Unit Default ke Semua
-                  </button>
+                  {!isRencanaScopedToUnit && (
+                    <button
+                      type="button"
+                      onClick={handleApplyDefaultUnitToAllRencanaXlsRows}
+                      className="inline-flex min-h-[36px] items-center rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      Terapkan Unit Default ke Semua
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() =>
@@ -6018,7 +6092,10 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                             aria-label={`Unit kerja ${row.akunBelanja} ${bulanLabel}`}
                             value={row.unitId}
                             onChange={(e) => handleChangeRencanaXlsRowUnit(row.rowNumber, e.target.value)}
-                            className="min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                            disabled={isRencanaScopedToUnit}
+                            className={`min-h-[40px] w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white ${
+                              isRencanaScopedToUnit ? 'cursor-not-allowed opacity-80' : ''
+                            }`}
                           >
                             {unit2List.map((u) => (
                               <option key={u.unitId} value={u.unitId}>
@@ -6096,7 +6173,10 @@ export const BelanjaView: React.FC<{ mode: 'ringkasan' | 'rencana' | 'revisi' | 
                                 aria-label={`Unit kerja ${row.akunBelanja} ${bulanLabel}`}
                                 value={row.unitId}
                                 onChange={(e) => handleChangeRencanaXlsRowUnit(row.rowNumber, e.target.value)}
-                                className="w-40 rounded-lg border border-[#E5EAF1] bg-white px-2 py-1 text-[11px] text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                                disabled={isRencanaScopedToUnit}
+                                className={`w-40 rounded-lg border border-[#E5EAF1] bg-white px-2 py-1 text-[11px] text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white ${
+                                  isRencanaScopedToUnit ? 'cursor-not-allowed opacity-80' : ''
+                                }`}
                               >
                                 {unit2List.map((u) => (
                                   <option key={u.unitId} value={u.unitId}>

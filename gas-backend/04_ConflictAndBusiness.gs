@@ -66,6 +66,54 @@ function saveAgendaWithValidation_(actor, payload) {
     var existingAgendas = readTable_('DB_OPERATIONAL', 'Agenda');
     var existingLoans = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
     var vehicles = readTable_('DB_CORE', 'Kendaraan');
+    var actorRolesAg = actor && Array.isArray(actor.roles) ? actor.roles : [];
+    var isScopedSekpim2Ag =
+      actorRolesAg.indexOf('Sekretaris Pimpinan Tingkat 2') !== -1 &&
+      actorRolesAg.indexOf('Admin') === -1 &&
+      actorRolesAg.indexOf('Sekretaris Pimpinan Tingkat 1') === -1;
+    if (isScopedSekpim2Ag) {
+      var ownAgUnitId = String(actor.unitId || '').trim();
+      var allUnitsAg = readTable_('DB_CORE', 'UnitKerja');
+      var ownAgUnitObj = null;
+      for (var oui = 0; oui < allUnitsAg.length; oui++) {
+        if (String(allUnitsAg[oui].unitId) === ownAgUnitId) {
+          ownAgUnitObj = allUnitsAg[oui];
+          break;
+        }
+      }
+      if (!ownAgUnitId || !ownAgUnitObj) {
+        throw new Error('Akses ditolak: unit kerja pada akun Sekretaris Pimpinan Tingkat 2 belum valid.');
+      }
+      if (payload.agendaId) {
+        var existingAgTarget = null;
+        for (var eai = 0; eai < existingAgendas.length; eai++) {
+          if (String(existingAgendas[eai].agendaId) === String(payload.agendaId)) {
+            existingAgTarget = existingAgendas[eai];
+            break;
+          }
+        }
+        if (!existingAgTarget) throw new Error('Agenda tidak ditemukan.');
+        if (String(existingAgTarget.unitId || '').trim() !== ownAgUnitId) {
+          throw new Error('Akses ditolak: Anda hanya dapat mengubah agenda bagian/bidang Anda sendiri.');
+        }
+        var tgtPimId = String(existingAgTarget.pimpinanId || '').trim();
+        var ownNamaPim = String(ownAgUnitObj.namaPimpinan || '').trim().toLowerCase();
+        var tgtNamaPim = String(existingAgTarget.namaPimpinan || '').trim().toLowerCase();
+        if (tgtPimId && tgtPimId !== ownAgUnitId && !(ownNamaPim && tgtNamaPim === ownNamaPim)) {
+          throw new Error('Akses ditolak: Anda hanya dapat mengubah agenda bagian/bidang Anda sendiri.');
+        }
+      }
+      var reqPimId = String(payload.pimpinanId || '').trim();
+      var reqUnitId = String(payload.unitId || reqPimId || '').trim();
+      if ((reqPimId && reqPimId !== ownAgUnitId) || (reqUnitId && reqUnitId !== ownAgUnitId)) {
+        throw new Error('Akses ditolak: Sekretaris Pimpinan Tingkat 2 hanya dapat merekam agenda bagian/bidangnya sendiri.');
+      }
+      payload = Object.assign({}, payload, {
+        pimpinanId: ownAgUnitId,
+        unitId: ownAgUnitId,
+        namaPimpinan: ownAgUnitObj.namaPimpinan || payload.namaPimpinan
+      });
+    }
 
     var isVirt = Boolean(payload.isVirtual) || isVirtualLocation_(payload.lokasi);
 

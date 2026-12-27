@@ -204,6 +204,29 @@ function doPost(e) {
       var ok = roles.some(function (r) { return allowed.indexOf(r) !== -1; });
       if (!ok) throw new Error('Akses ditolak. Peran Anda tidak memiliki izin untuk aksi ini.');
     }
+    function getSekpim2ScopedUnitId(bypassRoles) {
+      var canBypass = roles.some(function (r) { return bypassRoles.indexOf(r) !== -1; });
+      if (canBypass) return null;
+      if (roles.indexOf('Sekretaris Pimpinan Tingkat 2') === -1) return null;
+      var uid = String(actor.unitId || '').trim();
+      if (!uid) throw new Error('Akses ditolak: akun Sekretaris Pimpinan Tingkat 2 belum memiliki unit kerja.');
+      var uRows = readTable_('DB_CORE', 'UnitKerja');
+      var found = null;
+      for (var su = 0; su < uRows.length; su++) {
+        if (String(uRows[su].unitId) === uid) { found = uRows[su]; break; }
+      }
+      if (!found) throw new Error('Akses ditolak: unit kerja pada akun Anda tidak ditemukan.');
+      return { unitId: uid, unit: found };
+    }
+    function isAgendaInUnitGas(ag, scope) {
+      if (!ag || !scope) return false;
+      if (String(ag.unitId || '').trim() !== scope.unitId) return false;
+      var agPim = String(ag.pimpinanId || '').trim();
+      if (!agPim || agPim === scope.unitId) return true;
+      var ownNm = String(scope.unit.namaPimpinan || '').trim().toLowerCase();
+      var agNm = String(ag.namaPimpinan || '').trim().toLowerCase();
+      return Boolean(ownNm && agNm === ownNm);
+    }
 
     switch (action) {
       case 'getUserRoles':
@@ -292,6 +315,10 @@ function doPost(e) {
           if (String(agdSrcList[ai].agendaId) === String(payload.agendaId)) { agdSrc = agdSrcList[ai]; break; }
         }
         if (!agdSrc) throw new Error('Agenda sumber tidak ditemukan.');
+        var dupScope = getSekpim2ScopedUnitId(['Admin', 'Sekretaris Pimpinan Tingkat 1']);
+        if (dupScope && !isAgendaInUnitGas(agdSrc, dupScope)) {
+          throw new Error('Akses ditolak: Anda hanya dapat menduplikasi agenda bagian/bidang Anda sendiri.');
+        }
         var dtNext = new Date(agdSrc.tanggal + 'T00:00:00Z');
         dtNext.setUTCDate(dtNext.getUTCDate() + 1);
         var nextDateStr = dtNext.toISOString().slice(0, 10);
@@ -306,6 +333,18 @@ function doPost(e) {
 
       case 'updateAgendaStatus':
         requireRoles(['Admin', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2']);
+        var updAgScope = getSekpim2ScopedUnitId(['Admin', 'Sekretaris Pimpinan Tingkat 1', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2']);
+        if (updAgScope) {
+          var agRowsUpd = readTable_('DB_OPERATIONAL', 'Agenda');
+          var agTargetUpd = null;
+          for (var uai = 0; uai < agRowsUpd.length; uai++) {
+            if (String(agRowsUpd[uai].agendaId) === String(payload.agendaId)) { agTargetUpd = agRowsUpd[uai]; break; }
+          }
+          if (!agTargetUpd) throw new Error('Agenda tidak ditemukan.');
+          if (!isAgendaInUnitGas(agTargetUpd, updAgScope)) {
+            throw new Error('Akses ditolak: Anda hanya dapat memperbarui agenda bagian/bidang Anda sendiri.');
+          }
+        }
         if (payload.updates && ('delegasiUnitId' in payload.updates || 'delegasiNama' in payload.updates)) {
           requireRoles(['Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 1', 'Admin']);
         }
@@ -339,6 +378,18 @@ function doPost(e) {
 
       case 'deleteAgenda':
         requireRoles(['Admin', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2']);
+        var delAgScope = getSekpim2ScopedUnitId(['Admin', 'Sekretaris Pimpinan Tingkat 1']);
+        if (delAgScope) {
+          var agRowsDel = readTable_('DB_OPERATIONAL', 'Agenda');
+          var agTargetDel = null;
+          for (var dai = 0; dai < agRowsDel.length; dai++) {
+            if (String(agRowsDel[dai].agendaId) === String(payload.agendaId)) { agTargetDel = agRowsDel[dai]; break; }
+          }
+          if (!agTargetDel) throw new Error('Agenda tidak ditemukan.');
+          if (!isAgendaInUnitGas(agTargetDel, delAgScope)) {
+            throw new Error('Akses ditolak: Anda hanya dapat menghapus agenda bagian/bidang Anda sendiri.');
+          }
+        }
         deleteRecordById_('DB_OPERATIONAL', 'Agenda', 'agendaId', payload.agendaId);
         recordAudit_(actor.userId, actor.nama, 'Agenda', 'DELETE', payload.agendaId, 'Hapus agenda');
         return jsonResponse_(true, true);
@@ -1455,12 +1506,18 @@ function doPost(e) {
 
       case 'saveRencanaBelanja':
         requireRoles(['Admin', 'Pelaksana Keuangan', 'Sekretaris Pimpinan Tingkat 2']);
+        var rncScope = getSekpim2ScopedUnitId(['Admin', 'Pelaksana Keuangan']);
+        var rncReqUnit = String(payload.unitId || '').trim();
+        if (rncScope && rncReqUnit && rncReqUnit !== rncScope.unitId) {
+          throw new Error('Akses ditolak: Anda hanya dapat merekam rencana belanja untuk unit kerja Anda sendiri.');
+        }
         var rncAkun = String(payload.akunBelanja || '').trim();
         var rncJenis = String(payload.jenisBelanja || (/^5[123]/.test(rncAkun) ? rncAkun.slice(0, 2) : '52'));
         var rncBulan = Number(payload.bulan);
         var validRncBulan = rncBulan >= 1 && rncBulan <= 12 ? Math.round(rncBulan) : '';
         var rncTw = validRncBulan ? Math.ceil(validRncBulan / 3) : (Number(payload.triwulan) || 1);
         var rnc = Object.assign({ rencanaId: 'RNC-' + Date.now(), updatedAt: new Date().toISOString() }, payload, {
+          unitId: rncScope ? rncScope.unitId : rncReqUnit,
           jenisBelanja: rncJenis,
           akunBelanja: rncAkun,
           triwulan: rncTw >= 1 && rncTw <= 4 ? rncTw : 1,
@@ -2180,6 +2237,7 @@ function doPost(e) {
 
       case 'importRencanaExcel':
         requireRoles(['Admin', 'Pelaksana Keuangan', 'Sekretaris Pimpinan Tingkat 2']);
+        var xlsScope = getSekpim2ScopedUnitId(['Admin', 'Pelaksana Keuangan']);
         var xlsTahun = Math.round(Number(payload.tahun || new Date().getFullYear()));
         if (!xlsTahun || xlsTahun < 2000) {
           return jsonResponse_(false, 'Tahun Anggaran wajib valid.');
@@ -2221,7 +2279,11 @@ function doPost(e) {
           if (!xItemTahun || xItemTahun < 2000 || xBln < 1 || xBln > 12) continue;
 
           var xTw = Math.ceil(xBln / 3);
-          var xUnit = String(xr.unitId || payload.defaultUnitId || 'UNIT-UMUM').trim() || 'UNIT-UMUM';
+          var xReqUnit = String(xr.unitId || payload.defaultUnitId || '').trim();
+          if (xlsScope && xReqUnit && xReqUnit !== xlsScope.unitId) {
+            return jsonResponse_(false, 'Akses ditolak: baris impor "' + xUraian + '" berada di luar unit kerja Anda (' + xlsScope.unitId + ').');
+          }
+          var xUnit = xlsScope ? xlsScope.unitId : (xReqUnit || 'UNIT-UMUM');
           var xJenis = String(xr.jenisBelanja || (/^5[123]/.test(xAkun) ? xAkun.slice(0, 2) : '52'));
           var xPagu = Math.max(0, Math.round(Number(xr.pagu) || xTarget));
           var xAkunKey = xlsExtractAkun(xAkun);
@@ -3495,7 +3557,18 @@ function doPost(e) {
         };
         if (pBahan) pSaved.tautanBahan = pBahan;
         if (payload.catatan) pSaved.catatan = String(payload.catatan).trim().slice(0, 1500);
-        if (payload.linkedAgendaId) pSaved.linkedAgendaId = String(payload.linkedAgendaId).trim().slice(0, 80);
+        if (payload.linkedAgendaId) {
+          var pLinkedId = String(payload.linkedAgendaId).trim().slice(0, 80);
+          var pPropScope = getSekpim2ScopedUnitId([]);
+          if (pPropScope && pLinkedId) {
+            var pAgRows = readTable_('DB_OPERATIONAL', 'Agenda');
+            var pLinkedAg = pAgRows.filter(function (ag) { return String(ag.agendaId) === pLinkedId; })[0];
+            if (pLinkedAg && !isAgendaInUnitGas(pLinkedAg, pPropScope)) {
+              return jsonResponse_(false, 'Akses ditolak: tautan agenda pada usulan konten harus berasal dari bagian/bidang Anda sendiri.');
+            }
+          }
+          pSaved.linkedAgendaId = pLinkedId;
+        }
         var pNext = pExisting
           ? pList.map(function (it) { return String(it.id) === pId ? pSaved : it; })
           : pList.concat([pSaved]);

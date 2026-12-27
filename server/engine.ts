@@ -1143,6 +1143,33 @@ export class PintuEngine {
     return actor;
   }
 
+  private getSekpim2ScopedUnitId(actor: UserAccount, bypassRoles: UserRole[]): string | null {
+    const canBypass = actor.roles.some((r) => bypassRoles.includes(r));
+    if (canBypass) return null;
+    if (!actor.roles.includes('Sekretaris Pimpinan Tingkat 2')) return null;
+    const unitId = String(actor.unitId || '').trim();
+    if (!unitId) {
+      throw new Error('Akses ditolak: akun Sekretaris Pimpinan Tingkat 2 belum memiliki unit kerja.');
+    }
+    const exists = this.state.snapshot.unitKerja.some((u) => u.unitId === unitId);
+    if (!exists) {
+      throw new Error('Akses ditolak: unit kerja pada akun Anda tidak ditemukan di master unit kerja.');
+    }
+    return unitId;
+  }
+
+  private isAgendaInUnit(agenda: AgendaItem, unitId: string): boolean {
+    const ownUnit = this.state.snapshot.unitKerja.find((u) => u.unitId === unitId);
+    if (!ownUnit) return false;
+    if (String(agenda.unitId || '').trim() !== unitId) return false;
+    const agendaPimpinanId = String(agenda.pimpinanId || '').trim();
+    if (!agendaPimpinanId) return true;
+    if (agendaPimpinanId === unitId) return true;
+    const ownNama = String(ownUnit.namaPimpinan || '').trim().toLowerCase();
+    const agNama = String(agenda.namaPimpinan || '').trim().toLowerCase();
+    return Boolean(ownNama && agNama === ownNama);
+  }
+
   public dispatch(action: string, payload: Record<string, unknown>, token?: string): unknown {
     this.pendingPushQueue = [];
     const actor = this.verifyToken(token);
@@ -1840,6 +1867,10 @@ export class PintuEngine {
           'Sekretaris Pimpinan Tingkat 1',
           'Sekretaris Pimpinan Tingkat 2',
         ]);
+        const scopedAgendaUnitId = this.getSekpim2ScopedUnitId(user, [
+          'Admin',
+          'Sekretaris Pimpinan Tingkat 1',
+        ]);
         const editingId = payload.agendaId ? String(payload.agendaId) : undefined;
         const tanggalMulai = String(payload.tanggalMulai || payload.tanggal);
         const tanggalSelesai = String(payload.tanggalSelesai || tanggalMulai);
@@ -1853,8 +1884,32 @@ export class PintuEngine {
 
         const lokasi = String(payload.lokasi || '');
         const isVirt = Boolean(payload.isVirtual) || isVirtualLocation(lokasi);
-        const pimpinanId = String(payload.pimpinanId);
+        let pimpinanId = String(payload.pimpinanId || '').trim();
+        let unitId = String(payload.unitId || pimpinanId || '').trim();
+        let namaPimpinan = String(payload.namaPimpinan || '').trim();
         const ruanganId = String(payload.ruanganId);
+
+        if (scopedAgendaUnitId) {
+          if (editingId) {
+            const existingTarget = this.state.snapshot.agenda.find((a) => a.agendaId === editingId);
+            if (!existingTarget) throw new Error('Agenda tidak ditemukan.');
+            if (!this.isAgendaInUnit(existingTarget, scopedAgendaUnitId)) {
+              throw new Error('Akses ditolak: Anda hanya dapat mengubah agenda bagian/bidang Anda sendiri.');
+            }
+          }
+          if (
+            (pimpinanId && pimpinanId !== scopedAgendaUnitId) ||
+            (unitId && unitId !== scopedAgendaUnitId)
+          ) {
+            throw new Error('Akses ditolak: Sekretaris Pimpinan Tingkat 2 hanya dapat merekam agenda bagian/bidangnya sendiri.');
+          }
+          const ownUnitObj = this.state.snapshot.unitKerja.find((u) => u.unitId === scopedAgendaUnitId);
+          pimpinanId = scopedAgendaUnitId;
+          unitId = scopedAgendaUnitId;
+          if (ownUnitObj?.namaPimpinan) {
+            namaPimpinan = ownUnitObj.namaPimpinan;
+          }
+        }
 
         for (const tgl of dates) {
           for (const existing of this.state.snapshot.agenda) {
@@ -1889,8 +1944,8 @@ export class PintuEngine {
             judul: String(payload.judul),
             kategoriId: String(payload.kategoriId),
             pimpinanId,
-            namaPimpinan: String(payload.namaPimpinan),
-            unitId: String(payload.unitId),
+            namaPimpinan: namaPimpinan || String(payload.namaPimpinan),
+            unitId,
             ruanganId,
             lokasi,
             isVirtual: isVirt,
@@ -1957,7 +2012,7 @@ export class PintuEngine {
                 pemohonId: user.userId,
                 namaPemohon: user.nama,
                 noWaPemohon: user.noWa,
-                unitId: String(payload.unitId),
+                unitId,
                 tanggalMulai: lTglMulai,
                 tanggalSelesai: lTglSelesai,
                 jamMulai: lJamMulai,
@@ -2000,7 +2055,7 @@ export class PintuEngine {
                 pemohonId: user.userId,
                 namaPemohon: user.nama,
                 noWaPemohon: user.noWa,
-                unitId: String(payload.unitId),
+                unitId,
                 tanggalMulai: tgl,
                 tanggalSelesai: tgl,
                 jamMulai,
@@ -2024,8 +2079,8 @@ export class PintuEngine {
             judul: String(payload.judul),
             kategoriId: String(payload.kategoriId),
             pimpinanId,
-            namaPimpinan: String(payload.namaPimpinan),
-            unitId: String(payload.unitId),
+            namaPimpinan: namaPimpinan || String(payload.namaPimpinan),
+            unitId,
             ruanganId,
             lokasi,
             isVirtual: isVirt,
@@ -2068,6 +2123,15 @@ export class PintuEngine {
         const updates = (payload.updates || {}) as Record<string, unknown>;
         const target = this.state.snapshot.agenda.find((a) => a.agendaId === String(payload.agendaId));
         if (!target) throw new Error('Agenda tidak ditemukan.');
+        const scopedStatusUnitId = this.getSekpim2ScopedUnitId(user, [
+          'Admin',
+          'Sekretaris Pimpinan Tingkat 1',
+          'Pimpinan Tingkat 1',
+          'Pimpinan Tingkat 2',
+        ]);
+        if (scopedStatusUnitId && !this.isAgendaInUnit(target, scopedStatusUnitId)) {
+          throw new Error('Akses ditolak: Anda hanya dapat memperbarui agenda bagian/bidang Anda sendiri.');
+        }
         if ('delegasiUnitId' in updates || 'delegasiNama' in updates) {
           this.requireRoles(actor, ['Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 1', 'Admin']);
           const tier1UnitIds = new Set(
@@ -2124,6 +2188,13 @@ export class PintuEngine {
         ]);
         const src = this.state.snapshot.agenda.find((a) => a.agendaId === String(payload.agendaId));
         if (!src) throw new Error('Agenda sumber tidak ditemukan.');
+        const scopedDupUnitId = this.getSekpim2ScopedUnitId(user, [
+          'Admin',
+          'Sekretaris Pimpinan Tingkat 1',
+        ]);
+        if (scopedDupUnitId && !this.isAgendaInUnit(src, scopedDupUnitId)) {
+          throw new Error('Akses ditolak: Anda hanya dapat menduplikasi agenda bagian/bidang Anda sendiri.');
+        }
         const dt = new Date(`${src.tanggal}T00:00:00Z`);
         dt.setUTCDate(dt.getUTCDate() + 1);
         const nextDate = dt.toISOString().slice(0, 10);
@@ -2150,6 +2221,13 @@ export class PintuEngine {
         const id = String(payload.agendaId);
         const idx = this.state.snapshot.agenda.findIndex((a) => a.agendaId === id);
         if (idx === -1) throw new Error('Agenda tidak ditemukan.');
+        const scopedDelUnitId = this.getSekpim2ScopedUnitId(user, [
+          'Admin',
+          'Sekretaris Pimpinan Tingkat 1',
+        ]);
+        if (scopedDelUnitId && !this.isAgendaInUnit(this.state.snapshot.agenda[idx], scopedDelUnitId)) {
+          throw new Error('Akses ditolak: Anda hanya dapat menghapus agenda bagian/bidang Anda sendiri.');
+        }
         const [removed] = this.state.snapshot.agenda.splice(idx, 1);
         this.addAudit(user, 'Agenda', 'DELETE', id, `Hapus agenda "${removed.judul}"`);
         this.persist();
@@ -3698,6 +3776,12 @@ export class PintuEngine {
 
       case 'saveRencanaBelanja': {
         const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan', 'Sekretaris Pimpinan Tingkat 2']);
+        const scopedRencanaUnitId = this.getSekpim2ScopedUnitId(user, ['Admin', 'Pelaksana Keuangan']);
+        const requestedUnitId = String(payload.unitId || '').trim();
+        if (scopedRencanaUnitId && requestedUnitId && requestedUnitId !== scopedRencanaUnitId) {
+          throw new Error('Akses ditolak: Anda hanya dapat merekam rencana belanja untuk unit kerja Anda sendiri.');
+        }
+        const resolvedUnitId = scopedRencanaUnitId || requestedUnitId;
         const akunStr = String(payload.akunBelanja || '').trim();
         const inferredJenis = /^5[123]/.test(akunStr) ? akunStr.slice(0, 2) : '52';
         const jenisBelanja = String(payload.jenisBelanja || inferredJenis);
@@ -3710,7 +3794,7 @@ export class PintuEngine {
           tahun: Number(payload.tahun),
           triwulan,
           ...(bulan ? { bulan } : {}),
-          unitId: String(payload.unitId),
+          unitId: resolvedUnitId,
           jenisBelanja,
           akunBelanja: akunStr,
           uraian: String(payload.uraian),
@@ -3732,6 +3816,7 @@ export class PintuEngine {
 
       case 'updateRencanaBelanja': {
         const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan', 'Sekretaris Pimpinan Tingkat 2']);
+        const scopedRencanaUnitId = this.getSekpim2ScopedUnitId(user, ['Admin', 'Pelaksana Keuangan']);
         const rencanaId = String(payload.rencanaId || '').trim();
         if (!rencanaId) {
           throw new Error('ID rencana belanja wajib diisi.');
@@ -3740,7 +3825,13 @@ export class PintuEngine {
         if (!target) {
           throw new Error('Data rencana belanja tidak ditemukan.');
         }
+        if (scopedRencanaUnitId && target.unitId !== scopedRencanaUnitId) {
+          throw new Error('Akses ditolak: Anda hanya dapat mengubah rencana belanja unit kerja Anda sendiri.');
+        }
         const nextUnitId = String(payload.unitId || target.unitId).trim();
+        if (scopedRencanaUnitId && nextUnitId !== scopedRencanaUnitId) {
+          throw new Error('Akses ditolak: rencana belanja tidak dapat dipindahkan ke unit kerja lain.');
+        }
         const validUnit = this.state.snapshot.unitKerja.find((u) => u.unitId === nextUnitId);
         if (!validUnit) {
           throw new Error('Unit kerja tujuan tidak ditemukan.');
@@ -3791,10 +3882,14 @@ export class PintuEngine {
 
       case 'deleteRencanaBelanja': {
         const user = this.requireRoles(actor, ['Admin', 'Pelaksana Keuangan', 'Sekretaris Pimpinan Tingkat 2']);
+        const scopedRencanaUnitId = this.getSekpim2ScopedUnitId(user, ['Admin', 'Pelaksana Keuangan']);
         const rencanaId = String(payload.rencanaId || '').trim();
         const idx = this.state.snapshot.rencanaBelanja.findIndex((r) => r.rencanaId === rencanaId);
         if (idx === -1) {
           throw new Error('Data rencana belanja tidak ditemukan.');
+        }
+        if (scopedRencanaUnitId && this.state.snapshot.rencanaBelanja[idx].unitId !== scopedRencanaUnitId) {
+          throw new Error('Akses ditolak: Anda hanya dapat menghapus rencana belanja unit kerja Anda sendiri.');
         }
         const [removed] = this.state.snapshot.rencanaBelanja.splice(idx, 1);
         this.addAudit(
@@ -4699,6 +4794,7 @@ export class PintuEngine {
           'Pelaksana Keuangan',
           'Sekretaris Pimpinan Tingkat 2',
         ]);
+        const scopedImportUnitId = this.getSekpim2ScopedUnitId(user, ['Admin', 'Pelaksana Keuangan']);
         const defaultTahun = Math.round(Number(payload.tahun || new Date().getFullYear()));
         if (!Number.isFinite(defaultTahun) || defaultTahun < 2000) {
           throw new Error('Tahun Anggaran wajib valid.');
@@ -4753,8 +4849,13 @@ export class PintuEngine {
           }
           const bulan = bulanRaw;
           const triwulan = Math.ceil(bulan / 3) as 1 | 2 | 3 | 4;
-          const rowUnitId =
-            String(row.unitId || payload.defaultUnitId || 'UNIT-UMUM').trim() || 'UNIT-UMUM';
+          const requestedRowUnit = String(row.unitId || payload.defaultUnitId || '').trim();
+          if (scopedImportUnitId && requestedRowUnit && requestedRowUnit !== scopedImportUnitId) {
+            throw new Error(
+              `Akses ditolak: baris impor "${uraianStr}" berada di luar unit kerja Anda (${scopedImportUnitId}).`,
+            );
+          }
+          const rowUnitId = scopedImportUnitId || requestedRowUnit || 'UNIT-UMUM';
           const inferredJenis = /^5[123]/.test(akunStr) ? akunStr.slice(0, 2) : '52';
           const jenisBelanja = String(row.jenisBelanja || inferredJenis);
           const paguVal = Math.max(0, Math.round(Number(row.pagu) || targetVal));
@@ -5943,6 +6044,13 @@ export class PintuEngine {
         }
         const catatan = String(inp.catatan || '').trim().slice(0, 1500);
         const linkedAgendaId = String(inp.linkedAgendaId || '').trim().slice(0, 80);
+        const scopedProposalUnitId = this.getSekpim2ScopedUnitId(proposer, []);
+        if (linkedAgendaId && scopedProposalUnitId) {
+          const linkedAg = this.state.snapshot.agenda.find((a) => a.agendaId === linkedAgendaId);
+          if (linkedAg && !this.isAgendaInUnit(linkedAg, scopedProposalUnitId)) {
+            throw new Error('Akses ditolak: tautan agenda pada usulan konten harus berasal dari bagian/bidang Anda sendiri.');
+          }
+        }
         const unitObj = this.state.snapshot.unitKerja.find((u) => u.unitId === proposer.unitId);
         const pengusulUnit = unitObj?.namaUnit || proposer.jabatan || 'Sekretaris Pimpinan Tingkat 2';
         const list = this.state.snapshot.config.kontenRencanaRecords || [];

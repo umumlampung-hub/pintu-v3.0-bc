@@ -24,7 +24,13 @@ import {
   resolveAgendaRecorderName,
   safeExternalUrl,
 } from '../utils/formatters';
-import { canManageAgendaFlags, hasRole, isSekelikGuest } from '../utils/rbac';
+import {
+  canManageAgendaFlags,
+  hasRole,
+  isAgendaInUserUnit,
+  isSekelikGuest,
+  isSekpim2AgendaScopedToUnit,
+} from '../utils/rbac';
 import { ModalShell, StatusLabel } from './CommonUI';
 
 export const AgendaDetailModal: React.FC = () => {
@@ -55,7 +61,10 @@ export const AgendaDetailModal: React.FC = () => {
   const agenda =
     snapshot.agenda.find((a) => a.agendaId === selectedAgendaDetail.agendaId) || selectedAgendaDetail;
   const isSekelik = isSekelikGuest(currentUser);
-  const canManage = canManageAgendaFlags(currentUser);
+  const canManage =
+    canManageAgendaFlags(currentUser) &&
+    (!isSekpim2AgendaScopedToUnit(currentUser) ||
+      isAgendaInUserUnit(agenda, currentUser, snapshot.unitKerja));
 
   const tier1UnitIds = new Set(
     snapshot.unitKerja.filter((u) => u.tingkatPimpinan === 1).map((u) => u.unitId),

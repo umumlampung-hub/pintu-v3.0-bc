@@ -23,6 +23,7 @@ import {
 import { usePintu } from '../context/PintuContext';
 import type { AgendaPrioritas } from '../types/pintu';
 import { formatTanggalIndo, getTodayWib } from '../utils/formatters';
+import { isAgendaInUserUnit, isSekpim2AgendaScopedToUnit } from '../utils/rbac';
 
 const AGENDA_STEPS = [
   { id: 'info', label: 'Info & Jadwal', shortLabel: 'Jadwal' },
@@ -49,8 +50,30 @@ function toMins(hhmm: string): number {
 }
 
 export const RekamAgendaView: React.FC = () => {
-  const { snapshot, performAction, notify, editingAgenda, setEditingAgenda, setActiveMenu, setPeminjamanPrefill } = usePintu();
+  const {
+    snapshot,
+    currentUser,
+    performAction,
+    notify,
+    editingAgenda,
+    setEditingAgenda,
+    setActiveMenu,
+    setPeminjamanPrefill,
+  } = usePintu();
   const today = getTodayWib();
+  const isAgendaScopedToUnit = isSekpim2AgendaScopedToUnit(currentUser);
+  const scopedUnitId = isAgendaScopedToUnit ? String(currentUser?.unitId || '').trim() : '';
+  const allowedUnitOptions = useMemo(() => {
+    if (!isAgendaScopedToUnit) return snapshot.unitKerja;
+    return snapshot.unitKerja.filter((u) => u.unitId === scopedUnitId);
+  }, [isAgendaScopedToUnit, scopedUnitId, snapshot.unitKerja]);
+  const isForeignEditBlocked =
+    isAgendaScopedToUnit &&
+    Boolean(editingAgenda) &&
+    !isAgendaInUserUnit(editingAgenda, currentUser, snapshot.unitKerja);
+  const defaultPimpinanId = isAgendaScopedToUnit
+    ? scopedUnitId
+    : editingAgenda?.pimpinanId || snapshot.unitKerja[0]?.unitId || 'UNIT-KANWIL';
 
   const [judul, setJudul] = useState(editingAgenda?.judul || '');
   const [isMultiDay, setIsMultiDay] = useState(false);
@@ -59,7 +82,7 @@ export const RekamAgendaView: React.FC = () => {
   const [jamMulai, setJamMulai] = useState(editingAgenda?.jamMulai || '09:00');
   const [jamSelesai, setJamSelesai] = useState(editingAgenda?.jamSelesai || '11:00');
   const [kategoriId, setKategoriId] = useState(editingAgenda?.kategoriId || snapshot.kategoriKegiatan[0]?.kategoriId || '');
-  const [pimpinanId, setPimpinanId] = useState(editingAgenda?.pimpinanId || snapshot.unitKerja[0]?.unitId || 'UNIT-KANWIL');
+  const [pimpinanId, setPimpinanId] = useState(defaultPimpinanId);
   const [ruanganId, setRuanganId] = useState(editingAgenda?.ruanganId || snapshot.ruangan[0]?.ruanganId || '');
   const [lokasiCustom, setLokasiCustom] = useState(editingAgenda?.lokasi || snapshot.ruangan[0]?.namaRuangan || '');
   const [linkMeeting, setLinkMeeting] = useState(editingAgenda?.linkMeeting || '');
@@ -282,7 +305,16 @@ export const RekamAgendaView: React.FC = () => {
       openLoanModalWithPrefill();
       return;
     }
-    const unit = snapshot.unitKerja.find((u) => u.unitId === pimpinanId);
+    if (isAgendaScopedToUnit && (!scopedUnitId || allowedUnitOptions.length === 0)) {
+      notify('error', 'Akun Sekretaris Pimpinan Tingkat 2 belum terhubung ke unit kerja yang valid.');
+      return;
+    }
+    if (isForeignEditBlocked) {
+      notify('error', 'Anda hanya dapat mengubah agenda bagian/bidang Anda sendiri.');
+      return;
+    }
+    const effectivePimpinanId = isAgendaScopedToUnit ? scopedUnitId : pimpinanId;
+    const unit = snapshot.unitKerja.find((u) => u.unitId === effectivePimpinanId);
     setSubmitting(true);
     try {
       await performAction('saveAgenda', {
@@ -294,9 +326,9 @@ export const RekamAgendaView: React.FC = () => {
         jamMulai,
         jamSelesai,
         kategoriId,
-        pimpinanId,
+        pimpinanId: effectivePimpinanId,
         namaPimpinan: unit?.namaPimpinan || 'Pimpinan Kanwil',
-        unitId: unit?.unitId || 'UNIT-KANWIL',
+        unitId: unit?.unitId || effectivePimpinanId || 'UNIT-KANWIL',
         ruanganId,
         lokasi: effectiveLokasi,
         isVirtual,
@@ -323,6 +355,26 @@ export const RekamAgendaView: React.FC = () => {
       setSubmitting(false);
     }
   };
+
+  if (isForeignEditBlocked || (isAgendaScopedToUnit && allowedUnitOptions.length === 0)) {
+    return (
+      <div className="mx-auto max-w-2xl rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200">
+        <p className="font-semibold">Akses Perekaman Agenda Dibatasi</p>
+        <p className="mt-1 text-xs leading-relaxed">
+          {isForeignEditBlocked
+            ? 'Role Sekretaris Pimpinan Tingkat 2 hanya dapat mengubah agenda milik bagian/bidangnya sendiri.'
+            : 'Akun Anda belum terhubung ke unit kerja yang valid. Hubungi Admin untuk menetapkan unit kerja.'}
+        </p>
+        <button
+          type="button"
+          onClick={handleClose}
+          className="mt-4 inline-flex min-h-[40px] items-center rounded-xl border border-amber-300 bg-white px-4 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-[#0C1E3A] dark:text-amber-200"
+        >
+          Kembali ke Beranda
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-3xl rounded-2xl border border-[#E5EAF1] bg-white p-4 sm:p-6 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
@@ -391,16 +443,22 @@ export const RekamAgendaView: React.FC = () => {
                   Pejabat Pimpinan <span className="text-rose-500">*</span>
                 </label>
                 <select
-                  value={pimpinanId}
+                  value={isAgendaScopedToUnit ? scopedUnitId : pimpinanId}
                   onChange={(e) => setPimpinanId(e.target.value)}
-                  className={FORM_SELECT_CLASS}
+                  disabled={isAgendaScopedToUnit}
+                  className={`${FORM_SELECT_CLASS} ${isAgendaScopedToUnit ? 'cursor-not-allowed opacity-80' : ''}`}
                 >
-                  {snapshot.unitKerja.map((u) => (
+                  {allowedUnitOptions.map((u) => (
                     <option key={u.unitId} value={u.unitId}>
                       {u.namaPimpinan} ({u.kodeUnit})
                     </option>
                   ))}
                 </select>
+                {isAgendaScopedToUnit && (
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    Terkunci ke bagian/bidang Anda sendiri.
+                  </p>
+                )}
               </div>
               <div>
                 <label className={FORM_LABEL_CLASS}>Kategori Kegiatan</label>

@@ -15,7 +15,14 @@ import {
   paginateList,
 } from '../utils/formatters';
 import { buildMorningBriefText, copyTextToClipboard } from '../utils/morningBrief';
-import { canViewMediaDashboard, canViewMtlDashboard, canViewNko, hasRole } from '../utils/rbac';
+import {
+  canViewMediaDashboard,
+  canViewMtlDashboard,
+  canViewNko,
+  hasRole,
+  isAgendaInUserUnit,
+  isSekpim2AgendaScopedToUnit,
+} from '../utils/rbac';
 
 export const RuangPimpinanView: React.FC = () => {
   const { snapshot, currentUser, performAction, notify, setSelectedAgendaDetail } = usePintu();
@@ -56,6 +63,11 @@ export const RuangPimpinanView: React.FC = () => {
     'Sekretaris Pimpinan Tingkat 1',
     'Sekretaris Pimpinan Tingkat 2',
   );
+  const isNotesScopedToUnit =
+    isSekpim2AgendaScopedToUnit(currentUser) &&
+    !hasRole(currentUser, 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2');
+  const canEditNotesForAgenda = (ag: AgendaItem) =>
+    canEditNotes && (!isNotesScopedToUnit || isAgendaInUserUnit(ag, currentUser, snapshot.unitKerja));
   const canViewExecutiveBrief = canGenerateBrief;
   const canShowMtlDashboard = canViewMtlDashboard(currentUser);
   const canViewMtlOrNko = canShowMtlDashboard || canViewNko(currentUser);
@@ -397,7 +409,7 @@ export const RuangPimpinanView: React.FC = () => {
                       Delegasikan
                     </button>
                   )}
-                  {canEditNotes && (
+                  {canEditNotesForAgenda(ag) && (
                     <button
                       type="button"
                       onClick={() => {

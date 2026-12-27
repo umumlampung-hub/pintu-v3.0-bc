@@ -40,6 +40,7 @@ import {
   sanitizeGoogleAlertsRssFeeds,
   sanitizeKontenRencanaRecords,
   sanitizeMediaBeritaRecords,
+  sanitizeMediaAiNarrativesMap,
   sanitizeMediaRssAutoSyncConfig,
 } from '../utils/mediaAnalysis';
 import {
@@ -569,6 +570,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
       kontenRencanaRecords: sanitizeKontenRencanaRecords(rawConfig.kontenRencanaRecords),
       googleAlertsRssFeeds: sanitizeGoogleAlertsRssFeeds(rawConfig.googleAlertsRssFeeds),
       mediaRssAutoSync: sanitizeMediaRssAutoSyncConfig(rawConfig.mediaRssAutoSync),
+      mediaAiNarratives: sanitizeMediaAiNarrativesMap(rawConfig.mediaAiNarratives),
       defaultPaguByYear:
         rawConfig.defaultPaguByYear && typeof rawConfig.defaultPaguByYear === 'object'
           ? rawConfig.defaultPaguByYear

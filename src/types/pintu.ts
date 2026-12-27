@@ -840,6 +840,47 @@ export interface MediaRssAutoSyncConfig {
   updatedAt?: string;
 }
 
+export interface MediaAiNarrativeRecommendation {
+  id: string;
+  prioritas: 'Tinggi' | 'Sedang' | 'Rendah';
+  pilar: string;
+  judul: string;
+  alasanData: string;
+  formatKanal: string;
+  kanalUtama?: KontenChannel;
+  sudutPesan: string;
+  targetWaktu: string;
+  tujuanKomunikasi?: string;
+  audiensSasaran?: string;
+  pesanUtama?: string[];
+  kpiKeberhasilan?: string;
+  risikoJikaDiabaikan?: string;
+  mitraDisarankan?: string;
+}
+
+export interface MediaAiNarrativeRecord {
+  monthKey: string; // YYYY-MM or ALL
+  generatedAt: string; // ISO string
+  generatedBy: string;
+  modelLabel: string;
+  sourceBeritaCount: number;
+  sourceKontenCount: number;
+  dataFingerprint: string;
+  ringkasanEksekutif: string;
+  narasiSentimen: string;
+  catatanTriangulasi: string;
+  sorotanLintasMedia: string[];
+  modeLabel: string;
+  ringkasanArah: string;
+  nadaKomunikasi: string;
+  ritmeMingguan: string;
+  fokusAudiens: string;
+  celahKomunikasi: string[];
+  holdingStatement?: string;
+  prioritasTujuhHari: string[];
+  rekomendasiStrategi: MediaAiNarrativeRecommendation[];
+}
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export interface AppConfiguration {
@@ -868,6 +909,7 @@ export interface AppConfiguration {
   kontenRencanaRecords?: KontenRencanaRecord[];
   googleAlertsRssFeeds?: GoogleAlertsRssFeed[];
   mediaRssAutoSync?: MediaRssAutoSyncConfig;
+  mediaAiNarratives?: Record<string, MediaAiNarrativeRecord>;
   defaultPaguByYear?: Record<string, string>;
   versiAplikasi: string;
 }

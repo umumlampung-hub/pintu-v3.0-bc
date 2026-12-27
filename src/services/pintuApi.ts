@@ -216,3 +216,39 @@ export async function triggerAutoRssSync(token?: string | null): Promise<AutoRss
   }
   return json.data;
 }
+
+export async function generateMediaAiNarrativeApi(
+  payload: {
+    monthKey: string;
+    beritaRecords: import('../types/pintu').MediaBeritaRecord[];
+    kontenRecords: import('../types/pintu').KontenRencanaRecord[];
+  },
+  token?: string | null,
+): Promise<import('../types/pintu').MediaAiNarrativeRecord> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Pintu-Client': 'web',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch('/api/media/narrative', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const rawText = await res.text();
+  let json: ApiResponse<import('../types/pintu').MediaAiNarrativeRecord> | null = null;
+  try {
+    json = rawText
+      ? (JSON.parse(rawText) as ApiResponse<import('../types/pintu').MediaAiNarrativeRecord>)
+      : null;
+  } catch {
+    json = null;
+  }
+  if (!res.ok || !json?.ok || !json.data) {
+    throw new Error(json?.error || `Gagal menyusun Narasi AI (HTTP ${res.status}).`);
+  }
+  return json.data;
+}

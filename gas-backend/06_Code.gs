@@ -2762,6 +2762,7 @@ function doPost(e) {
         var isOnlyMediaBeritaGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'mediaBeritaRecords';
         var isOnlyKontenGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'kontenRencanaRecords';
         var isOnlyRssFeedsGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'googleAlertsRssFeeds';
+        var isOnlyMediaAiNarrativeGas = cfgUpdateKeys.length === 1 && cfgUpdateKeys[0] === 'mediaAiNarratives';
         var isOnlyMediaGas =
           cfgUpdateKeys.length > 0 &&
           cfgUpdateKeys.every(function (k) {
@@ -2773,7 +2774,7 @@ function doPost(e) {
             return k === 'kinerjaLinks' || k === 'nkoRecords' || k === 'mtlDamsRecords' || k === 'mtlDkroRecords';
           });
         requireRoles(
-          (isOnlyRssFeedsGas || isOnlyMediaBeritaGas)
+          (isOnlyRssFeedsGas || isOnlyMediaBeritaGas || isOnlyMediaAiNarrativeGas)
             ? ['Admin', 'Pelaksana TURT']
             : (isOnlyMediaGas
               ? ['Pelaksana TURT']
@@ -3377,6 +3378,47 @@ function doPost(e) {
             newCfgBatch.push({ key: 'googleAlertsRssFeedsJson', value: rssJson });
           }
         }
+        var cleanMediaAiNarrativesGasResult = null;
+        if (payload.mediaAiNarratives !== undefined && payload.mediaAiNarratives && typeof payload.mediaAiNarratives === 'object' && !Array.isArray(payload.mediaAiNarratives)) {
+          var existingNarrativesGas = {};
+          if (existingCfgValMap.mediaAiNarrativesJson) {
+            try {
+              var parsedNarrOld = JSON.parse(existingCfgValMap.mediaAiNarrativesJson);
+              if (parsedNarrOld && typeof parsedNarrOld === 'object' && !Array.isArray(parsedNarrOld)) {
+                existingNarrativesGas = parsedNarrOld;
+              }
+            } catch (eNarrOld) {}
+          }
+          var mergedNarrGas = Object.assign({}, existingNarrativesGas);
+          var validNarrKeyRe = /^(ALL|\d{4}-\d{2})$/;
+          Object.keys(payload.mediaAiNarratives).forEach(function (mKey) {
+            if (!validNarrKeyRe.test(String(mKey))) return;
+            var item = payload.mediaAiNarratives[mKey];
+            if (!item || typeof item !== 'object') return;
+            if (!String(item.ringkasanEksekutif || '').trim()) return;
+            mergedNarrGas[mKey] = Object.assign({}, item, { monthKey: mKey });
+          });
+          var narrEntriesGas = Object.keys(mergedNarrGas).map(function (k) {
+            return { key: k, val: mergedNarrGas[k] };
+          });
+          narrEntriesGas.sort(function (a, b) {
+            var ta = String((a.val && a.val.generatedAt) || '');
+            var tb = String((b.val && b.val.generatedAt) || '');
+            return ta < tb ? 1 : -1;
+          });
+          cleanMediaAiNarrativesGasResult = {};
+          narrEntriesGas.slice(0, 24).forEach(function (entry) {
+            cleanMediaAiNarrativesGasResult[entry.key] = entry.val;
+          });
+          var narrJson = JSON.stringify(cleanMediaAiNarrativesGasResult);
+          if ('mediaAiNarrativesJson' in existingCfgValMap) {
+            if (existingCfgValMap.mediaAiNarrativesJson !== narrJson) {
+              updateRecordById_('DB_CORE', 'Config', 'key', 'mediaAiNarrativesJson', { value: narrJson });
+            }
+          } else {
+            newCfgBatch.push({ key: 'mediaAiNarrativesJson', value: narrJson });
+          }
+        }
         if (newCfgBatch.length > 0) {
           appendRecordsBatch_('DB_CORE', 'Config', newCfgBatch);
         }
@@ -3385,7 +3427,9 @@ function doPost(e) {
           actor.nama,
           'Config',
           'UPDATE',
-          isOnlyMediaBeritaGas
+          isOnlyMediaAiNarrativeGas
+            ? 'MEDIA_AI_NARRATIVES'
+            : (isOnlyMediaBeritaGas
             ? 'MEDIA_BERITA_RECORDS'
             : (isOnlyKontenGas
               ? 'KONTEN_RENCANA_RECORDS'
@@ -3397,8 +3441,10 @@ function doPost(e) {
                     ? 'MTL_DAMS_RECORDS'
                     : (isOnlyMtlDkroGas
                       ? 'MTL_DKRO_RECORDS'
-                      : (isOnlyKinerjaLinksGas ? 'KINERJA_LINKS' : (isOnlyKinerjaOrNkoGas ? 'KINERJA_CONFIG' : 'APP_CONFIG'))))))),
-          isOnlyMediaBeritaGas
+                      : (isOnlyKinerjaLinksGas ? 'KINERJA_LINKS' : (isOnlyKinerjaOrNkoGas ? 'KINERJA_CONFIG' : 'APP_CONFIG')))))))),
+          isOnlyMediaAiNarrativeGas
+            ? 'Penyusunan dan penyimpanan Narasi Analisis Sentimen & Triangulasi AI'
+            : (isOnlyMediaBeritaGas
             ? 'Pembaruan data kliping & analisis sentimen berita media'
             : (isOnlyKontenGas
               ? 'Pembaruan kalender rencana konten bulanan'
@@ -3412,7 +3458,7 @@ function doPost(e) {
                       ? 'Pembaruan data Monitor MTL DKRO'
                       : (isOnlyKinerjaLinksGas
                         ? 'Pembaruan daftar tautan Manajemen Kinerja'
-                        : (isOnlyKinerjaOrNkoGas ? 'Pembaruan data Manajemen Kinerja, MTL, dan NKO' : 'Pembaruan konfigurasi aplikasi')))))))
+                        : (isOnlyKinerjaOrNkoGas ? 'Pembaruan data Manajemen Kinerja, MTL, dan NKO' : 'Pembaruan konfigurasi aplikasi'))))))))
         );
         return jsonResponse_(
           true,
@@ -3425,7 +3471,8 @@ function doPost(e) {
             cleanMtlDkroGasResult !== null ? { mtlDkroRecords: cleanMtlDkroGasResult } : {},
             cleanMediaBeritaGasResult !== null ? { mediaBeritaRecords: cleanMediaBeritaGasResult } : {},
             cleanKontenGasResult !== null ? { kontenRencanaRecords: cleanKontenGasResult } : {},
-            cleanRssFeedsGasResult !== null ? { googleAlertsRssFeeds: cleanRssFeedsGasResult } : {}
+            cleanRssFeedsGasResult !== null ? { googleAlertsRssFeeds: cleanRssFeedsGasResult } : {},
+            cleanMediaAiNarrativesGasResult !== null ? { mediaAiNarratives: cleanMediaAiNarrativesGasResult } : {}
           )
         );
 

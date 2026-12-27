@@ -492,6 +492,7 @@ export const RuangPimpinanView: React.FC = () => {
         <MediaExecutiveDashboard
           beritaRecords={snapshot.config.mediaBeritaRecords || []}
           kontenRecords={snapshot.config.kontenRencanaRecords || []}
+          aiNarratives={snapshot.config.mediaAiNarratives}
           appName={snapshot.config.namaAplikasi}
           onNotify={notify}
         />

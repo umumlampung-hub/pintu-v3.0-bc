@@ -3,6 +3,8 @@ import type {
   KontenChannel,
   KontenRencanaRecord,
   KontenStatus,
+  MediaAiNarrativeRecommendation,
+  MediaAiNarrativeRecord,
   MediaBeritaRecord,
   MediaRiskLevel,
   MediaRssAutoSyncConfig,
@@ -1857,6 +1859,196 @@ export function sanitizeMediaRssAutoSyncConfig(raw: unknown): MediaRssAutoSyncCo
       ? { updatedAt: obj.updatedAt.trim() }
       : {}),
   };
+}
+
+const VALID_NARRATIVE_MONTH_RE = /^(ALL|\d{4}-\d{2})$/;
+const VALID_REC_PRIORITIES = new Set<'Tinggi' | 'Sedang' | 'Rendah'>(['Tinggi', 'Sedang', 'Rendah']);
+const MAX_STORED_AI_NARRATIVES = 24;
+
+function cleanStringArray(raw: unknown, maxItems: number, maxLen: number): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    const s = String(item || '').trim().slice(0, maxLen);
+    if (s) out.push(s);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+export function computeMediaNarrativeFingerprint(
+  beritaRecords: MediaBeritaRecord[],
+  kontenRecords: KontenRencanaRecord[],
+  monthKey: string,
+): string {
+  const safeMonth = VALID_NARRATIVE_MONTH_RE.test(monthKey) ? monthKey : 'ALL';
+  const bParts = (Array.isArray(beritaRecords) ? beritaRecords : [])
+    .map((b) => `${b.id}:${b.updatedAt || ''}:${b.sentimenFinal}:${b.tingkatRisiko}:${b.topik}`)
+    .sort()
+    .join('|');
+  const kParts = (Array.isArray(kontenRecords) ? kontenRecords : [])
+    .map((k) => `${k.id}:${k.updatedAt || ''}:${k.status}:${k.tanggalRencana || ''}`)
+    .sort()
+    .join('|');
+  const payload = `${safeMonth}#${beritaRecords.length}#${kontenRecords.length}#${bParts}#${kParts}`;
+  // FNV-1a 32-bit hash for compact, deterministic cross-runtime fingerprint
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < payload.length; i += 1) {
+    hash ^= payload.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `v1-${(hash >>> 0).toString(16).padStart(8, '0')}-${beritaRecords.length}-${kontenRecords.length}`;
+}
+
+export function sanitizeMediaAiNarrativeRecord(raw: unknown): MediaAiNarrativeRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const monthKey = String(obj.monthKey || '').trim();
+  if (!VALID_NARRATIVE_MONTH_RE.test(monthKey)) return null;
+
+  const ringkasanEksekutif = String(obj.ringkasanEksekutif || '').trim().slice(0, 1200);
+  if (!ringkasanEksekutif) return null;
+
+  const rawRecs = Array.isArray(obj.rekomendasiStrategi) ? obj.rekomendasiStrategi : [];
+  const rekomendasiStrategi: MediaAiNarrativeRecommendation[] = [];
+  for (let i = 0; i < rawRecs.length && rekomendasiStrategi.length < 6; i += 1) {
+    const r = rawRecs[i] && typeof rawRecs[i] === 'object' ? (rawRecs[i] as Record<string, unknown>) : null;
+    if (!r) continue;
+    const judul = String(r.judul || '').trim().slice(0, 200);
+    if (!judul) continue;
+    const rawPrio = String(r.prioritas || 'Sedang').trim() as 'Tinggi' | 'Sedang' | 'Rendah';
+    const prioritas = VALID_REC_PRIORITIES.has(rawPrio) ? rawPrio : 'Sedang';
+    const rawKanal = String(r.kanalUtama || '').trim() as KontenChannel;
+    const kanalUtama = KONTEN_CHANNELS.includes(rawKanal) ? rawKanal : undefined;
+    const pesanUtama = cleanStringArray(r.pesanUtama, 5, 240);
+    rekomendasiStrategi.push({
+      id: String(r.id || `AI-REC-${monthKey}-${i + 1}`).trim().slice(0, 80),
+      prioritas,
+      pilar: String(r.pilar || 'Strategi Komunikasi').trim().slice(0, 80),
+      judul,
+      alasanData: String(r.alasanData || '').trim().slice(0, 400),
+      formatKanal: String(r.formatKanal || kanalUtama || 'Instagram / Website').trim().slice(0, 140),
+      ...(kanalUtama ? { kanalUtama } : {}),
+      sudutPesan: String(r.sudutPesan || '').trim().slice(0, 320),
+      targetWaktu: String(r.targetWaktu || 'Pekan ini').trim().slice(0, 80),
+      ...(String(r.tujuanKomunikasi || '').trim()
+        ? { tujuanKomunikasi: String(r.tujuanKomunikasi).trim().slice(0, 260) }
+        : {}),
+      ...(String(r.audiensSasaran || '').trim()
+        ? { audiensSasaran: String(r.audiensSasaran).trim().slice(0, 220) }
+        : {}),
+      ...(pesanUtama.length > 0 ? { pesanUtama } : {}),
+      ...(String(r.kpiKeberhasilan || '').trim()
+        ? { kpiKeberhasilan: String(r.kpiKeberhasilan).trim().slice(0, 220) }
+        : {}),
+      ...(String(r.risikoJikaDiabaikan || '').trim()
+        ? { risikoJikaDiabaikan: String(r.risikoJikaDiabaikan).trim().slice(0, 260) }
+        : {}),
+      ...(String(r.mitraDisarankan || '').trim()
+        ? { mitraDisarankan: String(r.mitraDisarankan).trim().slice(0, 200) }
+        : {}),
+    });
+  }
+
+  const holdingStatement = String(obj.holdingStatement || '').trim().slice(0, 800);
+  const generatedAt =
+    typeof obj.generatedAt === 'string' && obj.generatedAt.trim()
+      ? obj.generatedAt.trim().slice(0, 64)
+      : new Date().toISOString();
+
+  return {
+    monthKey,
+    generatedAt,
+    generatedBy: String(obj.generatedBy || 'Admin / Pelaksana TURT').trim().slice(0, 120),
+    modelLabel: String(obj.modelLabel || 'Gemini AI').trim().slice(0, 60),
+    sourceBeritaCount: Math.max(0, Math.round(Number(obj.sourceBeritaCount) || 0)),
+    sourceKontenCount: Math.max(0, Math.round(Number(obj.sourceKontenCount) || 0)),
+    dataFingerprint: String(obj.dataFingerprint || '').trim().slice(0, 80),
+    ringkasanEksekutif,
+    narasiSentimen: String(obj.narasiSentimen || '').trim().slice(0, 1200),
+    catatanTriangulasi: String(obj.catatanTriangulasi || '').trim().slice(0, 1000),
+    sorotanLintasMedia: cleanStringArray(obj.sorotanLintasMedia, 6, 300),
+    modeLabel: String(obj.modeLabel || 'Mode Konsolidasi Strategis').trim().slice(0, 80),
+    ringkasanArah: String(obj.ringkasanArah || '').trim().slice(0, 600),
+    nadaKomunikasi: String(obj.nadaKomunikasi || '').trim().slice(0, 180),
+    ritmeMingguan: String(obj.ritmeMingguan || '').trim().slice(0, 180),
+    fokusAudiens: String(obj.fokusAudiens || '').trim().slice(0, 220),
+    celahKomunikasi: cleanStringArray(obj.celahKomunikasi, 6, 280),
+    ...(holdingStatement ? { holdingStatement } : {}),
+    prioritasTujuhHari: cleanStringArray(obj.prioritasTujuhHari, 6, 260),
+    rekomendasiStrategi,
+  };
+}
+
+export function sanitizeMediaAiNarrativesMap(
+  raw: unknown,
+): Record<string, MediaAiNarrativeRecord> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const entries: Array<[string, MediaAiNarrativeRecord]> = [];
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    const clean = sanitizeMediaAiNarrativeRecord(
+      val && typeof val === 'object' ? { ...(val as Record<string, unknown>), monthKey: key } : null,
+    );
+    if (clean) entries.push([clean.monthKey, clean]);
+  }
+  entries.sort((a, b) => (a[1].generatedAt < b[1].generatedAt ? 1 : -1));
+  const out: Record<string, MediaAiNarrativeRecord> = {};
+  for (const [k, v] of entries.slice(0, MAX_STORED_AI_NARRATIVES)) {
+    out[k] = v;
+  }
+  return out;
+}
+
+export function formatMediaAiNarrativeForCopy(
+  record: MediaAiNarrativeRecord,
+  appName = 'PINTU',
+): string {
+  const periodLabel =
+    record.monthKey === 'ALL' ? 'Semua Periode' : formatMonthLabelIndo(record.monthKey);
+  const lines: string[] = [
+    `*NARASI ANALISIS SENTIMEN & STRATEGI KOMUNIKASI (AI)*`,
+    `Periode: ${periodLabel} · Sumber: ${record.sourceBeritaCount} berita`,
+    `Disusun oleh: ${record.generatedBy} (${record.modelLabel})`,
+    '',
+    `*RINGKASAN EKSEKUTIF*`,
+    record.ringkasanEksekutif,
+  ];
+  if (record.narasiSentimen) {
+    lines.push('', '*DINAMIKA SENTIMEN*', record.narasiSentimen);
+  }
+  if (record.catatanTriangulasi) {
+    lines.push('', '*TRIANGULASI LINTAS MEDIA*', record.catatanTriangulasi);
+  }
+  if (record.sorotanLintasMedia.length > 0) {
+    lines.push(...record.sorotanLintasMedia.map((s) => `• ${s}`));
+  }
+  lines.push(
+    '',
+    `*ARAH STRATEGI: ${record.modeLabel}*`,
+    record.ringkasanArah,
+    record.nadaKomunikasi ? `Nada: ${record.nadaKomunikasi}` : '',
+    record.ritmeMingguan ? `Ritme: ${record.ritmeMingguan}` : '',
+    record.fokusAudiens ? `Audiens: ${record.fokusAudiens}` : '',
+  );
+  if (record.celahKomunikasi.length > 0) {
+    lines.push('', '*CELAH KOMUNIKASI*', ...record.celahKomunikasi.map((c) => `• ${c}`));
+  }
+  if (record.holdingStatement) {
+    lines.push('', '*DRAF HOLDING STATEMENT*', `"${record.holdingStatement}"`);
+  }
+  if (record.prioritasTujuhHari.length > 0) {
+    lines.push('', '*PRIORITAS 7 HARI*', ...record.prioritasTujuhHari.map((p, i) => `${i + 1}. ${p}`));
+  }
+  if (record.rekomendasiStrategi.length > 0) {
+    lines.push('', '*REKOMENDASI KONTEN*');
+    record.rekomendasiStrategi.forEach((rec, i) => {
+      lines.push(`${i + 1}. [${rec.prioritas}] ${rec.judul} (${rec.formatKanal} · ${rec.targetWaktu})`);
+      if (rec.sudutPesan) lines.push(`   Sudut: ${rec.sudutPesan}`);
+      if (rec.kpiKeberhasilan) lines.push(`   KPI: ${rec.kpiKeberhasilan}`);
+    });
+  }
+  lines.push('', `_Draf rekomendasi AI dari data terekam · Portal ${appName} (harap direviu sebelum rilis)_`);
+  return lines.filter((l, i, arr) => !(l === '' && arr[i - 1] === '')).join('\n');
 }
 
 const ALLOWED_RSS_HOSTS = new Set([

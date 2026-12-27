@@ -5,8 +5,13 @@ import path from 'node:path';
 import { isValidGasWebAppUrl, PintuEngine } from './server/engine.ts';
 import { resolveAuthenticatedActor } from './server/gasAuth.ts';
 import { analyzeMediaWithNlp } from './server/mediaNlp.ts';
+import { generateMediaAiNarrative } from './server/mediaNarrativeAi.ts';
 import { fetchGoogleAlertsRssFeed } from './server/mediaRss.ts';
 import { runAutoRssSync } from './server/mediaRssSync.ts';
+import {
+  sanitizeKontenRencanaRecords,
+  sanitizeMediaBeritaRecords,
+} from './src/utils/mediaAnalysis.ts';
 import {
   constantTimeEqualSecret,
   dispatchWebPushBundle,
@@ -288,6 +293,69 @@ app.post('/api/media/rss-sync', async (req, res) => {
     return res.status(500).json({
       ok: false,
       error: err instanceof Error ? err.message : 'Gagal menjalankan sinkronisasi RSS otomatis.',
+    });
+  }
+});
+
+// Penyusunan Narasi Analisis Sentimen & Triangulasi berbasis AI (khusus Admin & Pelaksana TURT)
+app.post('/api/media/narrative', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const { token, viaCookie } = resolveRequestToken(req, body.token);
+    if (viaCookie && !verifySameOriginOrClientHeader(req)) {
+      return res.status(403).json({ ok: false, error: 'Permintaan lintas origin tidak diizinkan.' });
+    }
+    const { actor, errorStatus, errorMessage } = await resolveAuthenticatedActor(
+      engine,
+      token,
+      'Sesi login diperlukan untuk menyusun Narasi AI.',
+    );
+    if (!actor) {
+      return res.status(errorStatus || 401).json({
+        ok: false,
+        error: errorMessage || 'Sesi login diperlukan untuk menyusun Narasi AI.',
+      });
+    }
+    const allowed =
+      Array.isArray(actor.roles) &&
+      (actor.roles.includes('Admin') || actor.roles.includes('Pelaksana TURT'));
+    if (!allowed) {
+      return res.status(403).json({
+        ok: false,
+        error: 'Penyusunan Narasi AI hanya dapat dilakukan oleh Admin atau Pelaksana TURT.',
+      });
+    }
+
+    const cfg = engine.getConfig();
+    const beritaFromBody = Array.isArray(body.beritaRecords)
+      ? sanitizeMediaBeritaRecords(body.beritaRecords)
+      : [];
+    const kontenFromBody = Array.isArray(body.kontenRecords)
+      ? sanitizeKontenRencanaRecords(body.kontenRecords)
+      : [];
+
+    const beritaRecords =
+      beritaFromBody.length > 0 ? beritaFromBody : cfg.mediaBeritaRecords || [];
+    const kontenRecords =
+      kontenFromBody.length > 0 || Array.isArray(body.kontenRecords)
+        ? kontenFromBody
+        : cfg.kontenRencanaRecords || [];
+
+    const narrative = await generateMediaAiNarrative({
+      monthKey: String(body.monthKey || 'ALL'),
+      beritaRecords,
+      kontenRecords,
+      generatedBy: actor.nama || 'Admin / Pelaksana TURT',
+    });
+
+    engine.saveMediaAiNarrative(narrative, { userId: actor.userId, nama: actor.nama });
+    return res.json({ ok: true, data: narrative });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal menyusun Narasi AI.';
+    const isConfigMissing = message.includes('GEMINI_API_KEY');
+    return res.status(isConfigMissing ? 503 : 500).json({
+      ok: false,
+      error: message,
     });
   }
 });

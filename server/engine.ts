@@ -6,6 +6,8 @@ import { matchUicFieldToUnit } from '../src/utils/mtlAccess.ts';
 import {
   sanitizeGoogleAlertsRssFeeds,
   sanitizeKontenRencanaRecords,
+  sanitizeMediaAiNarrativeRecord,
+  sanitizeMediaAiNarrativesMap,
   sanitizeMediaBeritaRecords,
   sanitizeMediaRssAutoSyncConfig,
 } from '../src/utils/mediaAnalysis.ts';
@@ -24,6 +26,7 @@ import type {
   HelpdeskSarprasTicket,
   HelpdeskStatus,
   HunianRumdin,
+  MediaAiNarrativeRecord,
   MediaBeritaRecord,
   MediaRssAutoSyncConfig,
   JenisKepegawaian,
@@ -331,6 +334,9 @@ export class PintuEngine {
           if (!Array.isArray(parsed.snapshot.config.googleAlertsRssFeeds)) {
             parsed.snapshot.config.googleAlertsRssFeeds = [];
           }
+          parsed.snapshot.config.mediaAiNarratives = sanitizeMediaAiNarrativesMap(
+            parsed.snapshot.config.mediaAiNarratives,
+          );
           if (Array.isArray(parsed.snapshot.users)) {
             for (const u of parsed.snapshot.users) {
               u.roles = normalizeUserRolesList(u.roles, ['Pegawai']);
@@ -645,6 +651,37 @@ export class PintuEngine {
 
     this.persist();
     return { addedCount, mediaRssAutoSync: cleanSync };
+  }
+
+  public saveMediaAiNarrative(
+    rawNarrative: MediaAiNarrativeRecord,
+    actor?: { userId: string; nama: string },
+  ): Record<string, MediaAiNarrativeRecord> {
+    const clean = sanitizeMediaAiNarrativeRecord(rawNarrative);
+    if (!clean) {
+      throw new Error('Data Narasi AI tidak valid.');
+    }
+    const existing = sanitizeMediaAiNarrativesMap(this.state.snapshot.config.mediaAiNarratives);
+    const merged = sanitizeMediaAiNarrativesMap({
+      ...existing,
+      [clean.monthKey]: clean,
+    });
+    this.state.snapshot.config = {
+      ...this.state.snapshot.config,
+      mediaAiNarratives: merged,
+    };
+    this.addAudit(
+      {
+        userId: actor?.userId || 'SYSTEM-AI',
+        nama: actor?.nama || clean.generatedBy || 'Admin / Pelaksana TURT',
+      },
+      'Config',
+      'UPDATE',
+      `MEDIA_AI_NARRATIVE_${clean.monthKey}`,
+      `Penyusunan Narasi Analisis Sentimen AI (${clean.monthKey}, ${clean.sourceBeritaCount} berita).`,
+    );
+    this.persist();
+    return merged;
   }
 
   public deactivatePushEndpoints(endpoints: string[]): number {
@@ -1345,6 +1382,7 @@ export class PintuEngine {
         if (!canAccessMediaCore) {
           cfgClone.mediaBeritaRecords = [];
           cfgClone.googleAlertsRssFeeds = [];
+          cfgClone.mediaAiNarratives = {};
           if (isSekpim2Core && actor) {
             cfgClone.kontenRencanaRecords = (cfgClone.kontenRencanaRecords || []).filter(
               (k) => k.pengusulUserId === actor.userId,
@@ -1504,6 +1542,7 @@ export class PintuEngine {
         if (!canAccessMediaFull) {
           snap.config.mediaBeritaRecords = [];
           snap.config.googleAlertsRssFeeds = [];
+          snap.config.mediaAiNarratives = {};
           if (isSekpim2Full && actor) {
             snap.config.kontenRencanaRecords = (snap.config.kontenRencanaRecords || []).filter(
               (k) => k.pengusulUserId === actor.userId,
@@ -1527,6 +1566,7 @@ export class PintuEngine {
           snap.config.mediaBeritaRecords = [];
           snap.config.kontenRencanaRecords = [];
           snap.config.googleAlertsRssFeeds = [];
+          snap.config.mediaAiNarratives = {};
           snap.users = [];
           snap.auditLogs = [];
           snap.authLogs = [];
@@ -5488,7 +5528,12 @@ export class PintuEngine {
         const isOnlyKontenUpdate = updateKeys.length === 1 && updateKeys[0] === 'kontenRencanaRecords';
         const isOnlyRssFeedsUpdate =
           updateKeys.length > 0 &&
-          updateKeys.every((k) => k === 'googleAlertsRssFeeds' || k === 'mediaRssAutoSync');
+          updateKeys.every(
+            (k) =>
+              k === 'googleAlertsRssFeeds' ||
+              k === 'mediaRssAutoSync' ||
+              k === 'mediaAiNarratives',
+          );
         const configEditor = this.requireRoles(
           actor,
           isOnlyRssFeedsUpdate || isOnlyMediaBeritaUpdate
@@ -5913,6 +5958,16 @@ export class PintuEngine {
             autoAnalyzeNlp: incoming.autoAnalyzeNlp,
             updatedAt: new Date().toISOString(),
           };
+        }
+        if (cfgUpdates.mediaAiNarratives !== undefined) {
+          const prevNarratives = sanitizeMediaAiNarrativesMap(
+            this.state.snapshot.config.mediaAiNarratives,
+          );
+          const incomingNarratives = sanitizeMediaAiNarrativesMap(cfgUpdates.mediaAiNarratives);
+          cfgUpdates.mediaAiNarratives = sanitizeMediaAiNarrativesMap({
+            ...prevNarratives,
+            ...incomingNarratives,
+          });
         }
         this.state.snapshot.config = {
           ...this.state.snapshot.config,

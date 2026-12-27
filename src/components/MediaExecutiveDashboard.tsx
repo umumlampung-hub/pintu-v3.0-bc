@@ -12,14 +12,17 @@ import {
   ExternalLink,
   FileText,
   Layers,
+  Loader2,
   Newspaper,
   Plus,
+  Sparkles,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
 import type {
   KontenChannel,
   KontenRencanaRecord,
+  MediaAiNarrativeRecord,
   MediaBeritaRecord,
 } from '../types/pintu';
 import { formatTanggalIndo, getTodayWib } from '../utils/formatters';
@@ -27,12 +30,33 @@ import {
   buildMediaSentimentSynthesis,
   buildMediaWhatsAppSummary,
   computeMediaDashboardStats,
+  computeMediaNarrativeFingerprint,
+  formatMediaAiNarrativeForCopy,
   formatMediaNarrativeForCopy,
   formatMonthLabelIndo,
   sanitizeMediaHttpUrl,
   shiftMonthKey,
+  type MediaContentRecommendation,
 } from '../utils/mediaAnalysis';
 import { copyTextToClipboard } from '../utils/morningBrief';
+
+function formatGeneratedAtWib(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    return `${d.toLocaleString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'Asia/Jakarta',
+    })} WIB`;
+  } catch {
+    return iso;
+  }
+}
 
 export interface StrategyKontenDraft {
   judul: string;
@@ -52,6 +76,9 @@ export interface StrategyKontenDraft {
 interface MediaExecutiveDashboardProps {
   beritaRecords: MediaBeritaRecord[];
   kontenRecords: KontenRencanaRecord[];
+  aiNarratives?: Record<string, MediaAiNarrativeRecord>;
+  canGenerateAiNarrative?: boolean;
+  onGenerateAiNarrative?: (monthKey: string) => Promise<void>;
   appName?: string;
   onNotify?: (type: 'success' | 'error' | 'info', message: string) => void;
   /** Optional hook rendered exclusively for Pelaksana TURT inside Analisis Media view */
@@ -66,6 +93,9 @@ interface MediaExecutiveDashboardProps {
 export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = ({
   beritaRecords,
   kontenRecords,
+  aiNarratives,
+  canGenerateAiNarrative = false,
+  onGenerateAiNarrative,
   appName = 'PINTU',
   onNotify,
   onCreateResponseFromBerita,
@@ -82,6 +112,8 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
     isPreviewInManager ? 'ringkasan' : 'risiko',
   );
   const [expandedRecId, setExpandedRecId] = useState<string | null>(null);
+  const [narrativeMode, setNarrativeMode] = useState<'ai' | 'lokal'>('ai');
+  const [generatingAi, setGeneratingAi] = useState(false);
 
   const stats = useMemo(
     () => computeMediaDashboardStats(beritaRecords, kontenRecords, selectedMonth, todayWib),
@@ -92,6 +124,34 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
     () => buildMediaSentimentSynthesis(beritaRecords, kontenRecords, selectedMonth, todayWib),
     [beritaRecords, kontenRecords, selectedMonth, todayWib],
   );
+
+  const activeAiNarrative = aiNarratives?.[selectedMonth] || null;
+  const currentFingerprint = useMemo(
+    () => computeMediaNarrativeFingerprint(beritaRecords, kontenRecords, selectedMonth),
+    [beritaRecords, kontenRecords, selectedMonth],
+  );
+  const isAiStale = Boolean(
+    activeAiNarrative &&
+      activeAiNarrative.dataFingerprint &&
+      activeAiNarrative.dataFingerprint !== currentFingerprint,
+  );
+  const showingAi = Boolean(activeAiNarrative && narrativeMode === 'ai');
+
+  const displayedStrategyOverview = showingAi && activeAiNarrative
+    ? {
+        modeLabel: activeAiNarrative.modeLabel,
+        ringkasanArah: activeAiNarrative.ringkasanArah,
+        nadaKomunikasi: activeAiNarrative.nadaKomunikasi,
+        ritmeMingguan: activeAiNarrative.ritmeMingguan,
+        fokusAudiens: activeAiNarrative.fokusAudiens,
+        celahKomunikasi: activeAiNarrative.celahKomunikasi,
+      }
+    : synthesis.strategiKomunikasi;
+
+  const displayedRecommendations: MediaContentRecommendation[] =
+    showingAi && activeAiNarrative && activeAiNarrative.rekomendasiStrategi.length > 0
+      ? activeAiNarrative.rekomendasiStrategi
+      : synthesis.rekomendasiStrategi;
 
   const maxTrendTotal = useMemo(
     () => Math.max(1, ...stats.trend6Months.map((t) => t.total)),
@@ -115,14 +175,40 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
   };
 
   const handleCopyNarrative = async () => {
-    const text = formatMediaNarrativeForCopy(synthesis, appName);
+    const text =
+      showingAi && activeAiNarrative
+        ? formatMediaAiNarrativeForCopy(activeAiNarrative, appName)
+        : formatMediaNarrativeForCopy(synthesis, appName);
     const ok = await copyTextToClipboard(text);
     if (ok) {
       setNarrativeCopied(true);
-      onNotify?.('success', 'Narasi triangulasi dan rekomendasi strategi konten berhasil disalin.');
+      onNotify?.(
+        'success',
+        showingAi
+          ? 'Narasi AI dan strategi komunikasi berhasil disalin.'
+          : 'Narasi triangulasi dan rekomendasi strategi konten berhasil disalin.',
+      );
       setTimeout(() => setNarrativeCopied(false), 2000);
     } else {
       onNotify?.('error', 'Gagal menyalin narasi secara otomatis.');
+    }
+  };
+
+  const handleTriggerAiNarrative = async () => {
+    if (!onGenerateAiNarrative || generatingAi) return;
+    if (synthesis.totalBerita === 0) {
+      onNotify?.('info', 'Rekam minimal 1 kliping berita terlebih dahulu.');
+      return;
+    }
+    setGeneratingAi(true);
+    try {
+      await onGenerateAiNarrative(selectedMonth);
+      setNarrativeMode('ai');
+      setExpandedRecId(null);
+    } catch {
+      // Error notification already handled by parent handler; keep local view intact
+    } finally {
+      setGeneratingAi(false);
     }
   };
 
@@ -453,20 +539,104 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
               </div>
 
               {synthesis.totalBerita > 0 && (
-                <button
-                  type="button"
-                  onClick={handleCopyNarrative}
-                  className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:min-h-[34px] dark:border-[#243B61] dark:bg-[#152A4A] dark:text-slate-100 dark:hover:bg-[#1B355C]"
-                >
-                  {narrativeCopied ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeAiNarrative && (
+                    <div
+                      role="tablist"
+                      aria-label="Sumber narasi"
+                      className="inline-flex rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-0.5 dark:border-[#243B61] dark:bg-[#091830]"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={narrativeMode === 'ai'}
+                        onClick={() => setNarrativeMode('ai')}
+                        className={`min-h-[32px] rounded-lg px-2.5 text-[11px] font-semibold transition ${
+                          narrativeMode === 'ai'
+                            ? 'bg-white text-pintu-ink shadow-xs dark:bg-[#173056] dark:text-pintu-accent-dark'
+                            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        Narasi AI
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={narrativeMode === 'lokal'}
+                        onClick={() => setNarrativeMode('lokal')}
+                        className={`min-h-[32px] rounded-lg px-2.5 text-[11px] font-semibold transition ${
+                          narrativeMode === 'lokal'
+                            ? 'bg-white text-slate-900 shadow-xs dark:bg-[#173056] dark:text-white'
+                            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        Lokal
+                      </button>
+                    </div>
                   )}
-                  <span>{narrativeCopied ? 'Narasi Tersalin' : 'Salin Narasi'}</span>
-                </button>
+
+                  {canGenerateAiNarrative && onGenerateAiNarrative && (
+                    <button
+                      type="button"
+                      onClick={handleTriggerAiNarrative}
+                      disabled={generatingAi || synthesis.totalBerita === 0}
+                      className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-pintu-primary px-3 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-60 sm:min-h-[34px] dark:bg-pintu-accent dark:text-pintu-on-accent"
+                    >
+                      {generatingAi ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {generatingAi
+                          ? 'Menyusun Narasi...'
+                          : activeAiNarrative
+                            ? 'Perbarui Narasi AI'
+                            : 'Susun Narasi AI'}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleCopyNarrative}
+                    className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:min-h-[34px] dark:border-[#243B61] dark:bg-[#152A4A] dark:text-slate-100 dark:hover:bg-[#1B355C]"
+                  >
+                    {narrativeCopied ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>{narrativeCopied ? 'Narasi Tersalin' : 'Salin Narasi'}</span>
+                  </button>
+                </div>
               )}
             </div>
+
+            {showingAi && activeAiNarrative && (
+              <div className="mt-3 flex flex-col gap-1.5 rounded-xl border border-[#DCE4EF] bg-[#F4F7FC] px-3.5 py-2.5 text-[11px] sm:flex-row sm:items-center sm:justify-between dark:border-[#243B61] dark:bg-[#112442]">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-700 dark:text-slate-200">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                  <span className="font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                    Disusun {activeAiNarrative.modelLabel}
+                  </span>
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                  <span className="tabular-nums">{formatGeneratedAtWib(activeAiNarrative.generatedAt)}</span>
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                  <span>oleh {activeAiNarrative.generatedBy}</span>
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                  <span className="tabular-nums">{activeAiNarrative.sourceBeritaCount} berita</span>
+                </div>
+                {isAiStale && (
+                  <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    {canGenerateAiNarrative
+                      ? 'Ada pembaruan data — disarankan Perbarui Narasi AI.'
+                      : 'Ada pembaruan berita sejak narasi disusun.'}
+                  </span>
+                )}
+              </div>
+            )}
 
             {/* Meta ringkas tanpa badge berlebihan */}
             {synthesis.totalBerita > 0 && (
@@ -522,28 +692,128 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
               </div>
             )}
 
-            <div className="mt-3.5 divide-y divide-[#E5EAF1] rounded-xl border border-[#E5EAF1] bg-[#FCFDFE] dark:divide-[#243B61] dark:border-[#243B61] dark:bg-[#0B1930]/60">
-              {synthesis.narasiAspek.map((aspek) => (
-                <div key={aspek.key} className="flex gap-3 p-3.5 sm:p-4">
-                  <span className="font-mono-tabular flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#EEF2F8] text-xs font-bold text-pintu-ink dark:bg-[#173056] dark:text-pintu-accent-dark">
-                    {aspek.nomor}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                      <h4 className="font-display text-[13px] font-semibold text-slate-900 dark:text-slate-100">
-                        {aspek.judul}
-                      </h4>
-                      <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                        {aspek.ringkasanLabel}
-                      </span>
+            {showingAi && activeAiNarrative ? (
+              <div className="mt-3.5 space-y-3">
+                <div className="divide-y divide-[#E5EAF1] rounded-xl border border-[#E5EAF1] bg-[#FCFDFE] dark:divide-[#243B61] dark:border-[#243B61] dark:bg-[#0B1930]/60">
+                  <div className="flex gap-3 p-3.5 sm:p-4">
+                    <span className="font-mono-tabular flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#EEF2F8] text-xs font-bold text-pintu-ink dark:bg-[#173056] dark:text-pintu-accent-dark">
+                      1
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h4 className="font-display text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+                          Ringkasan Eksekutif
+                        </h4>
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          Siap paparan pimpinan
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">
+                        {activeAiNarrative.ringkasanEksekutif}
+                      </p>
                     </div>
-                    <p className="mt-1 text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">
-                      {aspek.isi}
+                  </div>
+
+                  {activeAiNarrative.narasiSentimen && (
+                    <div className="flex gap-3 p-3.5 sm:p-4">
+                      <span className="font-mono-tabular flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#EEF2F8] text-xs font-bold text-pintu-ink dark:bg-[#173056] dark:text-pintu-accent-dark">
+                        2
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="font-display text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+                          Dinamika Sentimen &amp; Akar Isu
+                        </h4>
+                        <p className="mt-1 text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">
+                          {activeAiNarrative.narasiSentimen}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {(activeAiNarrative.catatanTriangulasi ||
+                    activeAiNarrative.sorotanLintasMedia.length > 0) && (
+                    <div className="flex gap-3 p-3.5 sm:p-4">
+                      <span className="font-mono-tabular flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#EEF2F8] text-xs font-bold text-pintu-ink dark:bg-[#173056] dark:text-pintu-accent-dark">
+                        3
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="font-display text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+                          Triangulasi Lintas Media
+                        </h4>
+                        {activeAiNarrative.catatanTriangulasi && (
+                          <p className="mt-1 text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">
+                            {activeAiNarrative.catatanTriangulasi}
+                          </p>
+                        )}
+                        {activeAiNarrative.sorotanLintasMedia.length > 0 && (
+                          <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                            {activeAiNarrative.sorotanLintasMedia.map((s, sIdx) => (
+                              <li key={sIdx}>{s}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {activeAiNarrative.prioritasTujuhHari.length > 0 && (
+                    <div className="flex gap-3 p-3.5 sm:p-4">
+                      <span className="font-mono-tabular flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#EEF2F8] text-xs font-bold text-pintu-ink dark:bg-[#173056] dark:text-pintu-accent-dark">
+                        4
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="font-display text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+                          Prioritas Aksi 7 Hari ke Depan
+                        </h4>
+                        <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
+                          {activeAiNarrative.prioritasTujuhHari.map((p, pIdx) => (
+                            <li key={pIdx}>{p}</li>
+                          ))}
+                        </ol>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {activeAiNarrative.holdingStatement && (
+                  <div className="rounded-xl border border-amber-200 border-l-4 border-l-amber-500 bg-amber-50/70 p-3.5 sm:p-4 dark:border-amber-900/50 dark:border-l-amber-400 dark:bg-amber-950/30">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                      Draf Holding Statement / Poin Klarifikasi
+                    </p>
+                    <p className="mt-1.5 text-[13px] italic leading-relaxed text-amber-950 dark:text-amber-100">
+                      &ldquo;{activeAiNarrative.holdingStatement}&rdquo;
                     </p>
                   </div>
-                </div>
-              ))}
-            </div>
+                )}
+
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Catatan: Narasi ini merupakan draf rekomendasi berbasis AI dari data kliping dan kalender konten yang terekam. Harap direviu oleh Pelaksana TURT sebelum rilis resmi.
+                </p>
+              </div>
+            ) : (
+              <div className="mt-3.5 divide-y divide-[#E5EAF1] rounded-xl border border-[#E5EAF1] bg-[#FCFDFE] dark:divide-[#243B61] dark:border-[#243B61] dark:bg-[#0B1930]/60">
+                {synthesis.narasiAspek.map((aspek) => (
+                  <div key={aspek.key} className="flex gap-3 p-3.5 sm:p-4">
+                    <span className="font-mono-tabular flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#EEF2F8] text-xs font-bold text-pintu-ink dark:bg-[#173056] dark:text-pintu-accent-dark">
+                      {aspek.nomor}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                        <h4 className="font-display text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+                          {aspek.judul}
+                        </h4>
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          {aspek.ringkasanLabel}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">
+                        {aspek.isi}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {synthesis.totalBerita === 0 && onOpenKlipingTab && (
               <div className="mt-3.5">
@@ -689,18 +959,18 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
               </div>
             </div>
 
-            {synthesis.strategiKomunikasi && (
+            {displayedStrategyOverview && (
               <div className="mt-3 rounded-xl border border-[#DCE4EF] bg-[#F8FAFC] p-3.5 sm:p-4 dark:border-[#243B61] dark:bg-[#0B1930]/80">
                 <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#E5EAF1] pb-2 dark:border-[#1E3557]">
                   <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                    Arah Strategi Komunikasi
+                    Arah Strategi Komunikasi {showingAi ? '(AI)' : ''}
                   </span>
                   <span className="text-xs font-semibold text-pintu-ink dark:text-pintu-accent-dark">
-                    {synthesis.strategiKomunikasi.modeLabel}
+                    {displayedStrategyOverview.modeLabel}
                   </span>
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
-                  {synthesis.strategiKomunikasi.ringkasanArah}
+                  {displayedStrategyOverview.ringkasanArah}
                 </p>
                 <div className="mt-3 grid grid-cols-1 gap-2.5 text-[11px] sm:grid-cols-3">
                   <div>
@@ -708,7 +978,7 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
                       Nada Komunikasi
                     </span>
                     <span className="mt-0.5 block text-slate-800 dark:text-slate-100">
-                      {synthesis.strategiKomunikasi.nadaKomunikasi}
+                      {displayedStrategyOverview.nadaKomunikasi}
                     </span>
                   </div>
                   <div>
@@ -716,7 +986,7 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
                       Ritme Mingguan
                     </span>
                     <span className="mt-0.5 block text-slate-800 dark:text-slate-100">
-                      {synthesis.strategiKomunikasi.ritmeMingguan}
+                      {displayedStrategyOverview.ritmeMingguan}
                     </span>
                   </div>
                   <div>
@@ -724,17 +994,17 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
                       Audiens Utama
                     </span>
                     <span className="mt-0.5 block text-slate-800 dark:text-slate-100">
-                      {synthesis.strategiKomunikasi.fokusAudiens}
+                      {displayedStrategyOverview.fokusAudiens}
                     </span>
                   </div>
                 </div>
-                {synthesis.strategiKomunikasi.celahKomunikasi.length > 0 && (
+                {displayedStrategyOverview.celahKomunikasi.length > 0 && (
                   <div className="mt-3 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
                     <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                       Celah Komunikasi yang Perlu Ditutup
                     </span>
                     <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-                      {synthesis.strategiKomunikasi.celahKomunikasi.map((gap, gIdx) => (
+                      {displayedStrategyOverview.celahKomunikasi.map((gap, gIdx) => (
                         <li key={gIdx}>{gap}</li>
                       ))}
                     </ul>
@@ -744,7 +1014,7 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
             )}
 
             <div className="mt-3 divide-y divide-[#E5EAF1] rounded-xl border border-[#E5EAF1] bg-white dark:divide-[#243B61] dark:border-[#243B61] dark:bg-[#0B1930]/60">
-              {synthesis.rekomendasiStrategi.map((rec, idx) => {
+              {displayedRecommendations.map((rec, idx) => {
                 const priorityAccent =
                   rec.prioritas === 'Tinggi'
                     ? 'border-l-rose-500 dark:border-l-rose-400'

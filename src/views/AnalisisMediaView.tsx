@@ -36,6 +36,7 @@ import { PegawaiSelectField } from '../components/PegawaiSelectField';
 import { usePintu } from '../context/PintuContext';
 import {
   analyzeMediaBeritaNlp,
+  generateMediaAiNarrativeApi,
   type MediaNlpAnalyzeResponse,
 } from '../services/pintuApi';
 import type {
@@ -552,6 +553,34 @@ export const AnalisisMediaView: React.FC = () => {
     notify('info', 'Draf konten otomatis disiapkan dari narasi strategi media. Lengkapi PIC lalu simpan.');
   };
 
+  const handleGenerateAiNarrative = async (monthKey: string) => {
+    try {
+      const narrative = await generateMediaAiNarrativeApi(
+        {
+          monthKey,
+          beritaRecords,
+          kontenRecords,
+        },
+        token,
+      );
+      const prevMap = snapshot.config.mediaAiNarratives || {};
+      await performAction('updateConfig', {
+        mediaAiNarratives: {
+          ...prevMap,
+          [narrative.monthKey]: narrative,
+        },
+      });
+      notify(
+        'success',
+        `Narasi AI berhasil disusun (${narrative.sourceBeritaCount} berita) dan disimpan permanen untuk Ruang Pimpinan.`,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyusun Narasi AI.';
+      notify('error', msg);
+      throw err;
+    }
+  };
+
   const openEditKonten = (item: KontenRencanaRecord) => {
     setEditingKonten(item);
     setKJudul(item.judul);
@@ -809,6 +838,9 @@ export const AnalisisMediaView: React.FC = () => {
           isPreviewInManager
           beritaRecords={beritaRecords}
           kontenRecords={kontenRecords}
+          aiNarratives={snapshot.config.mediaAiNarratives}
+          canGenerateAiNarrative={canAccessRss}
+          onGenerateAiNarrative={canAccessRss ? handleGenerateAiNarrative : undefined}
           appName={snapshot.config.namaAplikasi}
           onNotify={notify}
           onCreateResponseFromBerita={(b) => openCreateKonten(todayWib, b)}

@@ -40,6 +40,7 @@ import {
   sanitizeGoogleAlertsRssFeeds,
   sanitizeKontenRencanaRecords,
   sanitizeMediaBeritaRecords,
+  sanitizeMediaRssAutoSyncConfig,
 } from '../utils/mediaAnalysis';
 import {
   getCurrentPushEndpoint,
@@ -567,6 +568,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
       mediaBeritaRecords: sanitizeMediaBeritaRecords(rawConfig.mediaBeritaRecords),
       kontenRencanaRecords: sanitizeKontenRencanaRecords(rawConfig.kontenRencanaRecords),
       googleAlertsRssFeeds: sanitizeGoogleAlertsRssFeeds(rawConfig.googleAlertsRssFeeds),
+      mediaRssAutoSync: sanitizeMediaRssAutoSyncConfig(rawConfig.mediaRssAutoSync),
       defaultPaguByYear:
         rawConfig.defaultPaguByYear && typeof rawConfig.defaultPaguByYear === 'object'
           ? rawConfig.defaultPaguByYear

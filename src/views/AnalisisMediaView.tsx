@@ -495,12 +495,21 @@ export const AnalisisMediaView: React.FC = () => {
 
   const openCreateKontenFromStrategy = (draft: StrategyKontenDraft) => {
     const lowerFormat = String(draft.formatKanal || '').toLowerCase();
-    let inferredChannel: KontenChannel = 'Instagram';
-    if (lowerFormat.includes('youtube')) inferredChannel = 'YouTube';
-    else if (lowerFormat.includes('tiktok')) inferredChannel = 'TikTok';
-    else if (lowerFormat.includes('siaran pers') || lowerFormat.includes('press release') || lowerFormat.includes('rilis')) {
-      inferredChannel = 'Press Release';
-    } else if (lowerFormat.includes('web')) inferredChannel = 'Website';
+    let inferredChannel: KontenChannel =
+      draft.kanalUtama && KONTEN_CHANNELS.includes(draft.kanalUtama)
+        ? draft.kanalUtama
+        : 'Instagram';
+    if (!draft.kanalUtama || !KONTEN_CHANNELS.includes(draft.kanalUtama)) {
+      if (lowerFormat.includes('youtube')) inferredChannel = 'YouTube';
+      else if (lowerFormat.includes('tiktok')) inferredChannel = 'TikTok';
+      else if (
+        lowerFormat.includes('siaran pers') ||
+        lowerFormat.includes('press release') ||
+        lowerFormat.includes('rilis')
+      ) {
+        inferredChannel = 'Press Release';
+      } else if (lowerFormat.includes('web')) inferredChannel = 'Website';
+    }
 
     const targetLower = String(draft.targetWaktu || '').toLowerCase();
     let offsetDays = 2;
@@ -518,9 +527,17 @@ export const AnalisisMediaView: React.FC = () => {
     setKPicNip('');
     setKPicUnit('');
     setKLinkedBeritaId(draft.relatedBerita?.id || '');
+    const keyMessagesText =
+      draft.pesanUtama && draft.pesanUtama.length > 0
+        ? `Pesan utama:\n${draft.pesanUtama.map((p) => `- ${p}`).join('\n')}`
+        : '';
     const notesParts = [
       `[${draft.pilar}] Rekomendasi strategi dari analisis narasi media.`,
+      draft.tujuanKomunikasi ? `Tujuan: ${draft.tujuanKomunikasi}` : '',
+      draft.audiensSasaran ? `Audiens: ${draft.audiensSasaran}` : '',
       `Sudut pesan: ${draft.sudutPesan}`,
+      keyMessagesText,
+      draft.kpiKeberhasilan ? `KPI: ${draft.kpiKeberhasilan}` : '',
       `Dasar data: ${draft.alasanData}`,
       draft.relatedBerita
         ? `Berita terkait: "${draft.relatedBerita.judul}" (${draft.relatedBerita.sumberMedia}).`

@@ -21,5 +21,11 @@
       "source": "/((?!api/|assets/|sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-|favicon\\.ico|apple-touch-icon\\.png|pwa-).*)",
       "destination": "/index.html"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/media/rss-cron",
+      "schedule": "0 * * * *"
+    }
   ]
 }

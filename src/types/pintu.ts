@@ -823,6 +823,23 @@ export interface GoogleAlertsRssFeed {
   updatedAt: string;
 }
 
+export type MediaRssSyncIntervalHours = 1 | 3 | 6 | 12 | 24;
+
+export interface MediaRssAutoSyncConfig {
+  enabled: boolean;
+  intervalHours: MediaRssSyncIntervalHours;
+  lampungOnly: boolean;
+  autoAnalyzeNlp: boolean;
+  lastRunAt?: string;
+  lastRunStatus?: 'success' | 'partial' | 'error';
+  lastRunSummary?: string;
+  lastAddedCount?: number;
+  lastDuplicateCount?: number;
+  lastFilteredOutCount?: number;
+  lastError?: string;
+  updatedAt?: string;
+}
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export interface AppConfiguration {
@@ -850,6 +867,7 @@ export interface AppConfiguration {
   mediaBeritaRecords?: MediaBeritaRecord[];
   kontenRencanaRecords?: KontenRencanaRecord[];
   googleAlertsRssFeeds?: GoogleAlertsRssFeed[];
+  mediaRssAutoSync?: MediaRssAutoSyncConfig;
   defaultPaguByYear?: Record<string, string>;
   versiAplikasi: string;
 }

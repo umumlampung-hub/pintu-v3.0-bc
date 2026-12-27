@@ -1,11 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
   ExternalLink,
   Loader2,
   Pencil,
   Plus,
   RefreshCw,
   Rss,
+  Save,
   Trash2,
   X,
 } from 'lucide-react';
@@ -13,16 +17,47 @@ import { ModalShell } from './CommonUI';
 import { usePintu } from '../context/PintuContext';
 import {
   fetchGoogleAlertsRss,
+  triggerAutoRssSync,
   type RssFeedArticleItem,
 } from '../services/pintuApi';
-import type { GoogleAlertsRssFeed } from '../types/pintu';
+import type {
+  GoogleAlertsRssFeed,
+  MediaRssSyncIntervalHours,
+} from '../types/pintu';
 import { formatTanggalIndo } from '../utils/formatters';
 import {
   getRssFeedKeywords,
   parseRssKeywordsInput,
   sanitizeGoogleAlertsRssUrl,
   sanitizeMediaHttpUrl,
+  sanitizeMediaRssAutoSyncConfig,
 } from '../utils/mediaAnalysis';
+
+const RSS_SYNC_INTERVAL_OPTIONS: Array<{ value: MediaRssSyncIntervalHours; label: string }> = [
+  { value: 1, label: 'Setiap 1 jam' },
+  { value: 3, label: 'Setiap 3 jam' },
+  { value: 6, label: 'Setiap 6 jam' },
+  { value: 12, label: 'Setiap 12 jam' },
+  { value: 24, label: 'Setiap 24 jam (harian)' },
+];
+
+function formatSyncTimestampWib(iso?: string): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  try {
+    return `${date.toLocaleString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'Asia/Jakarta',
+    })} WIB`;
+  } catch {
+    return iso;
+  }
+}
 
 interface GoogleAlertsRssSettingsProps {
   canManage: boolean;
@@ -31,11 +66,43 @@ interface GoogleAlertsRssSettingsProps {
 export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = ({
   canManage,
 }) => {
-  const { snapshot, token, performAction, notify } = usePintu();
+  const { snapshot, token, performAction, notify, refreshData } = usePintu();
   const feeds = useMemo(
     () => snapshot.config.googleAlertsRssFeeds || [],
     [snapshot.config.googleAlertsRssFeeds],
   );
+  const activeFeedCount = useMemo(() => feeds.filter((f) => f.aktif).length, [feeds]);
+  const savedAutoSync = useMemo(
+    () => sanitizeMediaRssAutoSyncConfig(snapshot.config.mediaRssAutoSync),
+    [snapshot.config.mediaRssAutoSync],
+  );
+
+  const [autoEnabled, setAutoEnabled] = useState(savedAutoSync.enabled);
+  const [intervalHours, setIntervalHours] = useState<MediaRssSyncIntervalHours>(
+    savedAutoSync.intervalHours,
+  );
+  const [lampungOnly, setLampungOnly] = useState(savedAutoSync.lampungOnly);
+  const [autoAnalyzeNlp, setAutoAnalyzeNlp] = useState(savedAutoSync.autoAnalyzeNlp);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [syncingAll, setSyncingAll] = useState(false);
+
+  useEffect(() => {
+    setAutoEnabled(savedAutoSync.enabled);
+    setIntervalHours(savedAutoSync.intervalHours);
+    setLampungOnly(savedAutoSync.lampungOnly);
+    setAutoAnalyzeNlp(savedAutoSync.autoAnalyzeNlp);
+  }, [
+    savedAutoSync.enabled,
+    savedAutoSync.intervalHours,
+    savedAutoSync.lampungOnly,
+    savedAutoSync.autoAnalyzeNlp,
+  ]);
+
+  const scheduleDirty =
+    autoEnabled !== savedAutoSync.enabled ||
+    intervalHours !== savedAutoSync.intervalHours ||
+    lampungOnly !== savedAutoSync.lampungOnly ||
+    autoAnalyzeNlp !== savedAutoSync.autoAnalyzeNlp;
 
   const [editingFeed, setEditingFeed] = useState<GoogleAlertsRssFeed | null>(null);
   const [deletingFeed, setDeletingFeed] = useState<GoogleAlertsRssFeed | null>(null);
@@ -49,6 +116,67 @@ export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = (
   const [testingId, setTestingId] = useState<string | null>(null);
   const [previewById, setPreviewById] = useState<Record<string, RssFeedArticleItem[]>>({});
   const [errorById, setErrorById] = useState<Record<string, string>>({});
+
+  const handleSaveSchedule = async () => {
+    setSavingSchedule(true);
+    try {
+      await performAction('updateConfig', {
+        mediaRssAutoSync: {
+          enabled: autoEnabled,
+          intervalHours,
+          lampungOnly,
+          autoAnalyzeNlp,
+        },
+      });
+      notify(
+        'success',
+        autoEnabled
+          ? `Jadwal penarikan RSS otomatis diaktifkan (${intervalHours} jam sekali).`
+          : 'Penarikan RSS otomatis dinonaktifkan.',
+      );
+    } catch (err) {
+      notify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal menyimpan jadwal penarikan RSS.',
+      );
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
+  const handleSyncAllNow = async () => {
+    if (activeFeedCount === 0) {
+      notify('info', 'Aktifkan minimal 1 feed kata kunci sebelum menarik berita.');
+      return;
+    }
+    setSyncingAll(true);
+    try {
+      const res = await triggerAutoRssSync(token);
+      await refreshData(true);
+      if (res.skipped) {
+        notify('info', res.reason || 'Sinkronisasi RSS sedang berjalan.');
+      } else if (res.status === 'error') {
+        notify('error', `Penarikan RSS gagal pada ${res.feedsFailed} feed.`);
+      } else if (res.status === 'partial') {
+        notify(
+          'info',
+          `Selesai sebagian: +${res.addedCount} berita baru, ${res.duplicateCount} duplikat, ${res.feedsFailed} feed gagal.`,
+        );
+      } else {
+        notify(
+          'success',
+          `Sinkronisasi selesai: +${res.addedCount} berita baru (${res.duplicateCount} duplikat dilewati, ${res.filteredOutCount} luar filter).`,
+        );
+      }
+    } catch (err) {
+      notify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal menjalankan penarikan RSS otomatis.',
+      );
+    } finally {
+      setSyncingAll(false);
+    }
+  };
 
   const addKeywordsFromText = (raw: string) => {
     const parsed = parseRssKeywordsInput(raw);
@@ -208,6 +336,158 @@ export const GoogleAlertsRssSettings: React.FC<GoogleAlertsRssSettingsProps> = (
 
   return (
     <div className="space-y-6">
+      {/* Penarikan RSS Otomatis & Berkala */}
+      <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+        <div className="flex flex-col gap-3 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-start sm:justify-between dark:border-[#1E3557]">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-white">
+              <Clock className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
+              Penarikan RSS Otomatis &amp; Berkala
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Menarik berita baru secara berkala dari{' '}
+              <strong className="font-semibold text-slate-700 dark:text-slate-200">
+                {activeFeedCount} feed kata kunci aktif
+              </strong>{' '}
+              dengan deteksi duplikat dan penilaian sentimen otomatis.
+            </p>
+          </div>
+          {canManage && (
+            <button
+              type="button"
+              onClick={handleSyncAllNow}
+              disabled={syncingAll || activeFeedCount === 0}
+              className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 text-xs font-semibold text-pintu-ink transition hover:bg-slate-100 disabled:opacity-50 sm:min-h-[36px] dark:border-[#243B61] dark:bg-[#091830] dark:text-pintu-accent-dark dark:hover:bg-[#13294B]"
+            >
+              {syncingAll ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              {syncingAll ? 'Menarik Berita...' : 'Tarik Semua Sekarang'}
+            </button>
+          )}
+        </div>
+
+        <div className="mt-4 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
+            <div className="sm:col-span-2 lg:col-span-4">
+              <label className="flex min-h-[42px] cursor-pointer items-center justify-between gap-3 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 py-2 dark:border-[#243B61] dark:bg-[#091830]">
+                <span className="text-xs font-medium text-slate-800 dark:text-slate-100">
+                  Aktifkan penarikan RSS otomatis
+                </span>
+                <input
+                  type="checkbox"
+                  checked={autoEnabled}
+                  disabled={!canManage || savingSchedule}
+                  onChange={(e) => setAutoEnabled(e.target.checked)}
+                  className="h-4 w-4 shrink-0 rounded border-slate-300 text-pintu-primary focus:ring-pintu-primary disabled:opacity-50"
+                />
+              </label>
+            </div>
+
+            <div className="space-y-1 lg:col-span-3">
+              <label
+                htmlFor="rss-sync-interval"
+                className="block text-[11px] font-medium text-slate-600 dark:text-slate-300"
+              >
+                Interval Penarikan
+              </label>
+              <select
+                id="rss-sync-interval"
+                value={intervalHours}
+                disabled={!canManage || savingSchedule}
+                onChange={(e) =>
+                  setIntervalHours(Number(e.target.value) as MediaRssSyncIntervalHours)
+                }
+                className="min-h-[42px] w-full rounded-lg border border-[#E5EAF1] bg-white px-3 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none disabled:opacity-60 sm:min-h-[38px] dark:border-[#243B61] dark:bg-[#091830] dark:text-slate-100"
+              >
+                {RSS_SYNC_INTERVAL_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-2 lg:col-span-3">
+              <label className="flex min-h-[20px] cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={lampungOnly}
+                  disabled={!canManage || savingSchedule}
+                  onChange={(e) => setLampungOnly(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-pintu-primary focus:ring-pintu-primary disabled:opacity-50"
+                />
+                Batasi wilayah Lampung
+              </label>
+              <label className="flex min-h-[20px] cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={autoAnalyzeNlp}
+                  disabled={!canManage || savingSchedule}
+                  onChange={(e) => setAutoAnalyzeNlp(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-pintu-primary focus:ring-pintu-primary disabled:opacity-50"
+                />
+                Analisis NLP lanjutan otomatis
+              </label>
+            </div>
+
+            {canManage && (
+              <div className="lg:col-span-2">
+                <button
+                  type="button"
+                  onClick={handleSaveSchedule}
+                  disabled={savingSchedule || !scheduleDirty}
+                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-3.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-[38px]"
+                >
+                  {savingSchedule ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                  Simpan Jadwal
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3.5 py-2.5 text-[11px] sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557] dark:bg-[#091830]">
+            <div className="flex flex-wrap items-center gap-2 text-slate-700 dark:text-slate-200">
+              {savedAutoSync.lastRunStatus === 'success' ? (
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              ) : savedAutoSync.lastRunStatus === 'partial' || savedAutoSync.lastRunStatus === 'error' ? (
+                <AlertTriangle
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    savedAutoSync.lastRunStatus === 'error'
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                />
+              ) : (
+                <Clock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              )}
+              <span>
+                {savedAutoSync.lastRunSummary
+                  ? savedAutoSync.lastRunSummary
+                  : 'Belum ada riwayat penarikan otomatis. Gunakan tombol Tarik Semua Sekarang untuk uji perdana.'}
+              </span>
+            </div>
+            {savedAutoSync.lastRunAt && (
+              <span className="shrink-0 tabular-nums text-slate-500 dark:text-slate-400">
+                Terakhir: {formatSyncTimestampWib(savedAutoSync.lastRunAt)}
+              </span>
+            )}
+          </div>
+
+          {savedAutoSync.lastError && (
+            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+              Catatan kendala terakhir: {savedAutoSync.lastError}
+            </p>
+          )}
+        </div>
+      </div>
+
       <div className="rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
         <div className="flex flex-col gap-2 border-b border-[#E5EAF1] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557]">
           <div>

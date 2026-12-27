@@ -5,6 +5,8 @@ import type {
   KontenStatus,
   MediaBeritaRecord,
   MediaRiskLevel,
+  MediaRssAutoSyncConfig,
+  MediaRssSyncIntervalHours,
   MediaSentiment,
   MediaTopic,
 } from '../types/pintu.ts';
@@ -697,9 +699,25 @@ export interface MediaContentRecommendation {
   judul: string;
   alasanData: string;
   formatKanal: string;
+  kanalUtama?: KontenChannel;
   sudutPesan: string;
   targetWaktu: string;
+  tujuanKomunikasi?: string;
+  audiensSasaran?: string;
+  pesanUtama?: string[];
+  kpiKeberhasilan?: string;
+  risikoJikaDiabaikan?: string;
+  mitraDisarankan?: string;
   relatedBerita?: MediaBeritaRecord;
+}
+
+export interface MediaCommunicationStrategyOverview {
+  modeLabel: string;
+  ringkasanArah: string;
+  fokusAudiens: string;
+  nadaKomunikasi: string;
+  ritmeMingguan: string;
+  celahKomunikasi: string[];
 }
 
 export interface MediaSentimentSynthesis {
@@ -749,6 +767,7 @@ export interface MediaSentimentSynthesis {
   framingDominan: string;
   narasiAspek: MediaNarrativeAspect[];
   narasiParagraf: string[];
+  strategiKomunikasi?: MediaCommunicationStrategyOverview;
   rekomendasiStrategi: MediaContentRecommendation[];
 }
 
@@ -835,37 +854,106 @@ function matchesKontenToTopic(konten: KontenRencanaRecord, topic: MediaTopic, be
   return kwList.some((kw) => hay.includes(kw));
 }
 
-function getTopicContentGuidance(topic: MediaTopic): { format: string; angle: string } {
+function getTopicContentGuidance(topic: MediaTopic): {
+  format: string;
+  primaryChannel: KontenChannel;
+  angle: string;
+  audience: string;
+  collaborators: string;
+  talkingPoints: string[];
+  kpi: string;
+  riskIfIgnored: string;
+} {
   switch (topic) {
     case 'APBN & TKD':
       return {
         format: 'Infografis carousel Instagram, rilis data Website & Press Release',
+        primaryChannel: 'Instagram',
         angle: 'Sajikan data realisasi APBN/TKD Lampung secara transparan lengkap dengan dampak nyata ke daerah dan penjelasan kendala teknis bila ada.',
+        audience: 'Pemerintah daerah, bendahara satker, jurnalis ekonomi, dan masyarakat umum Lampung',
+        collaborators: 'Bidang PPA I/II, Bidang SKKI, serta KPPN terkait di wilayah Lampung',
+        talkingPoints: [
+          'Tampilkan angka realisasi terbaru dibanding pagu/periode sama tahun lalu dalam format mudah dibaca.',
+          'Terjemahkan nilai transfer ke manfaat konkret (dana desa, pendidikan, infrastruktur, layanan publik).',
+          'Sertakan langkah percepatan yang sedang dilakukan Kanwil dan KPPN bersama Pemda.',
+        ],
+        kpi: 'Min. 1 infografis + 1 rilis data tayang pekan ini; rasio berita netral/positif topik APBN & TKD terjaga ≥ 75%.',
+        riskIfIgnored: 'Data fiskal tanpa konteks mudah ditafsirkan sebagai penyerapan lambat atau kurang berpihak pada daerah.',
       };
     case 'KUR & UMi':
       return {
         format: 'Video pendek TikTok/Instagram Reels & panduan ringkas Website',
+        primaryChannel: 'TikTok',
         angle: 'Soroti kemudahan akses, kisah penerima manfaat UMKM lokal Lampung, dan kanal pengaduan resmi bagi pelaku usaha.',
+        audience: 'Pelaku UMKM, penyalur pembiayaan, pendamping koperasi, dan komunitas usaha lokal',
+        collaborators: 'Bidang PPA II (seksi pembiayaan/UMKM) serta penyalur KUR/UMi wilayah Lampung',
+        talkingPoints: [
+          'Jelaskan syarat akses pembiayaan dan plafon dalam 3 poin visual ringkas tanpa jargon birokrasi.',
+          'Angkat kisah nyata debitur/UMKM lokal Lampung yang usahanya bertumbuh berkat KUR/UMi.',
+          'Cantumkan kanal layanan konsultasi dan pengaduan resmi apabila muncul kendala penyaluran.',
+        ],
+        kpi: '1 video Reels/TikTok + 1 panduan ringkas tayang; peningkatan interaksi pertanyaan layanan UMKM yang terjawab ≤ 1 hari.',
+        riskIfIgnored: 'Masyarakat dapat salah persepsi terkait akses kredit murah atau termakan informasi tidak resmi.',
       };
     case 'Kinerja Layanan':
       return {
         format: 'Infografis capaian Instagram, berita Website & testimoni mitra kerja',
+        primaryChannel: 'Instagram',
         angle: 'Tampilkan standar SLA layanan, inovasi digital perbendaharaan, dan penguatan komitmen Zona Integritas bebas biaya.',
+        audience: 'Mitra satker K/L, pengelola keuangan daerah, dan pemangku kepentingan layanan perbendaharaan',
+        collaborators: 'Bagian Umum, Bidang SKKI, Agen Perubahan/ZI, dan pengelola layanan satker',
+        talkingPoints: [
+          'Tegaskan komitmen layanan cepat, transparan, dan nol rupiah (anti-gratifikasi) pada setiap produk layanan.',
+          'Bagikan bukti nyata capaian SLA atau testimoni langsung dari mitra satker Lampung.',
+          'Arahkan pengguna ke kanal bantuan digital resmi untuk penyelesaian kendala operasional.',
+        ],
+        kpi: '1 konten capaian SLA/testimoni tayang; keluhan layanan publik di media tetap rendah dan terespons cepat.',
+        riskIfIgnored: 'Keberhasilan inovasi layanan tidak terkapitalisasi menjadi modal kepercayaan publik dan mitra kerja.',
       };
     case 'Opini & RCE':
       return {
         format: 'Artikel opini Website, ringkasan eksekutif Instagram & video explainer YouTube',
+        primaryChannel: 'Website',
         angle: 'Terjemahkan temuan fiskal regional (ALCo/KFR/RCE) ke bahasa populer yang mudah dipahami masyarakat dan pelaku usaha Lampung.',
+        audience: 'Akademisi, pengamat ekonomi daerah, pimpinan daerah, media lokal, dan komunitas bisnis Lampung',
+        collaborators: 'Tim ALCo/RCE, Bidang PPA I/II, dan Juru Bicara/Pimpinan Kanwil DJPb Lampung',
+        talkingPoints: [
+          'Mulai dari temuan ekonomi paling dekat dengan keseharian warga Lampung (inflasi pangan, daya beli, ekspor daerah).',
+          'Bandingkan tren triwulanan/tahunan secara singkat dan sajikan 2 rekomendasi kebijakan praktis.',
+          'Tutup dengan kutipan pimpinan atau catatan optimisme berbasis data fiskal regional.',
+        ],
+        kpi: '1 artikel opini/explainer terbit per bulan dan dikutip ulang minimal 1 media lokal atau kanal mitra.',
+        riskIfIgnored: 'Ruang opini publik mengenai arah ekonomi regional diisi pihak luar tanpa rujukan data resmi perbendaharaan.',
       };
     case 'Isu & Keluhan':
       return {
         format: 'Press Release resmi, klarifikasi tertulis Website & FAQ carousel Instagram',
+        primaryChannel: 'Press Release',
         angle: 'Buka dengan fakta terverifikasi, jawab poin keluhan secara empatik tanpa defensif, dan sertakan kanal resmi tindak lanjut/pengaduan.',
+        audience: 'Pihak terdampak langsung, wartawan lokal Lampung, pimpinan daerah, dan publik luas',
+        collaborators: 'Pimpinan Kanwil, Kepatuhan Internal, Bidang Teknis terkait, dan Tim Humas/TURT',
+        talkingPoints: [
+          'Akui perhatian publik dengan nada empatik dan sampaikan posisi resmi berbasis fakta terverifikasi.',
+          'Rinci kronologi singkat, tindakan korektif yang sudah berjalan, serta jadwal penyelesaian yang terukur.',
+          'Sediakan tautan/kontak layanan pengaduan dan pembaruan berkala agar informasi tidak simpang siur.',
+        ],
+        kpi: 'Klarifikasi resmi rilis ≤ 24 jam (risiko tinggi) atau ≤ 3 hari kerja; tidak ada eskalasi pemberitaan negatif lanjutan.',
+        riskIfIgnored: 'Kekosongan informasi resmi memperbesar spekulasi negatif dan menurunkan tingkat kepercayaan publik.',
       };
     default:
       return {
         format: 'Artikel Website & infografis edukasi Instagram',
+        primaryChannel: 'Instagram',
         angle: 'Berikan informasi berbasis data yang akurat, ringkas, dan relevan dengan kepentingan publik Provinsi Lampung.',
+        audience: 'Masyarakat umum, mitra kerja, dan media massa lokal Provinsi Lampung',
+        collaborators: 'Bagian Umum/Humas dan unit teknis pemilik materi terkait',
+        talkingPoints: [
+          'Sampaikan satu pesan inti yang jelas pada judul dan paragraf pembuka.',
+          'Dukung narasi dengan data terverifikasi atau ilustrasi dampak langsung bagi masyarakat Lampung.',
+          'Arahkan pembaca ke kanal resmi untuk informasi lanjutan dan klarifikasi.',
+        ],
+        kpi: 'Minimal 1 konten edukasi/informasi tayang sesuai jadwal mingguan dan terdokumentasi di Kalender Konten.',
+        riskIfIgnored: 'Momentum pemberitaan positif maupun netral berlalu tanpa penguatan citra lembaga.',
       };
   }
 }
@@ -1405,7 +1493,80 @@ export function buildMediaSentimentSynthesis(
 
   const narasiParagraf = narasiAspek.map((aspek) => `${aspek.nomor}. ${aspek.judul}: ${aspek.isi}`);
 
-  // 7. Rekomendasi Strategi Konten (dinamis & diprioritaskan)
+  // 7. Arah Strategi Komunikasi & Rekomendasi Konten (mendalam, taktis & berbasis data)
+  const celahKomunikasi: string[] = [];
+  if (unaddressedHighRiskBerita.length > 0) {
+    celahKomunikasi.push(
+      `${unaddressedHighRiskBerita.length} berita negatif${highRiskCount > 0 ? ` (${highRiskCount} risiko tinggi)` : ''} belum tertaut ke rencana konten respons.`,
+    );
+  }
+  if (unaddressedNegativeTopics.length > 0) {
+    celahKomunikasi.push(
+      `Topik bernada negatif tanpa pendamping konten: ${unaddressedNegativeTopics.slice(0, 3).map((t) => t.topic).join(', ')}.`,
+    );
+  }
+  if (netralPct >= 40) {
+    celahKomunikasi.push(
+      `${netralPct}% berita masih netral/deskriptif — ruang framing edukasi publik belum dimaksimalkan.`,
+    );
+  }
+  if (singleSourceConcentrationWarning) {
+    celahKomunikasi.push(
+      `Konsentrasi sumber tinggi: ${sourceBreakdown[0]?.name || 'media utama'} mendominasi ${topSourceSharePct}% kliping.`,
+    );
+  }
+  if (kontenScheduledAll === 0) {
+    celahKomunikasi.push('Belum ada jadwal publikasi rutin yang terhubung ke hasil pantauan media.');
+  } else if (kontenPendingQueueCount >= 3 || kontenCompletionPctAll < 50) {
+    celahKomunikasi.push(
+      `Eksekusi konten melambat (${kontenCompletionPctAll}% tayang; ${kontenPendingQueueCount} antrean belum tuntas).`,
+    );
+  }
+  if (celahKomunikasi.length === 0) {
+    celahKomunikasi.push('Seluruh isu kritis saat ini sudah terpantau dan memiliki dukungan jadwal konten yang seimbang.');
+  }
+
+  let modeLabel = 'Mode Edukasi Proaktif';
+  let ringkasanArah = `Pertahankan narasi informatif berbasis data regional dan arahkan porsi berita netral (${netralPct}%) menjadi literasi fiskal yang mudah dicerna warga Lampung.`;
+  let nadaKomunikasi = 'Informatif, hangat, berbasis data, dan mudah dipahami';
+  let ritmeMingguan = '2 konten edukasi/capaian + 1 konten cerita dampak lokal per minggu';
+
+  if (unaddressedHighRiskBerita.length > 0 && highRiskCount > 0) {
+    modeLabel = 'Mode Tanggap Cepat';
+    ringkasanArah = `Prioritaskan klarifikasi resmi berbasis fakta dalam 24 jam pada topik ${riskiestTopic?.topic || 'utama'} sebelum isu meluas ke media lain.`;
+    nadaKomunikasi = 'Empatik, tenang, tegas pada fakta terverifikasi, tanpa defensif';
+    ritmeMingguan = '1 rilis/klarifikasi cepat + pemantauan harian + 2 konten penyeimbang positif per minggu';
+  } else if (negatifCount > 0 && (trendDirection === 'Menurun' || unaddressedNegativeTopics.length > 0)) {
+    modeLabel = 'Mode Pengawalan & Mitigasi';
+    ringkasanArah = `Kawali isu yang muncul di topik ${riskiestTopic?.topic || 'sensitif'} sambil memperbanyak konten bukti perbaikan dan layanan resmi.`;
+    nadaKomunikasi = 'Solutif, transparan, dan berorientasi tindak lanjut nyata';
+    ritmeMingguan = '1 FAQ/mitigasi isu + 2 konten capaian/edukasi per minggu';
+  } else if (positifPct >= 50 && negatifCount === 0) {
+    modeLabel = 'Mode Penguatan Reputasi';
+    ringkasanArah = `Momentum pemberitaan sangat kondusif (${positifPct}% positif); gandakan amplifikasi capaian topik ${bestPositiveTopic?.topic || 'unggulan'} untuk memperkuat modal kepercayaan publik.`;
+    nadaKomunikasi = 'Apresiatif, kolaboratif, menonjolkan manfaat nyata bagi masyarakat Lampung';
+    ritmeMingguan = '2 konten amplifikasi capaian + 1 opini/explainer mendalam per minggu';
+  } else if (triangulationStrength === 'Rendah') {
+    modeLabel = 'Mode Konsolidasi Data';
+    ringkasanArah = `Lengkapi variasi sumber media lokal dan validasi manual sentimen agar rekomendasi komunikasi berikutnya berdiri di atas basis triangulasi yang lebih kuat.`;
+    nadaKomunikasi = 'Terukur, hati-hati dalam klaim, mengutamakan verifikasi fakta internal';
+    ritmeMingguan = '2 konten rutin literasi + evaluasi daftar kata kunci RSS tiap akhir pekan';
+  }
+
+  const primaryGuidance = getTopicContentGuidance(
+    (unaddressedHighRiskBerita.length > 0 && riskiestTopic
+      ? riskiestTopic.topic
+      : topTopic?.topic || bestPositiveTopic?.topic || 'APBN & TKD') as MediaTopic,
+  );
+  const strategiKomunikasi: MediaCommunicationStrategyOverview = {
+    modeLabel,
+    ringkasanArah,
+    fokusAudiens: primaryGuidance.audience,
+    nadaKomunikasi,
+    ritmeMingguan,
+    celahKomunikasi: celahKomunikasi.slice(0, 4),
+  };
+
   const rekomendasi: MediaContentRecommendation[] = [];
 
   if (unaddressedHighRiskBerita.length > 0 && riskiestTopic) {
@@ -1418,8 +1579,15 @@ export function buildMediaSentimentSynthesis(
       judul: `Terbitkan konten klarifikasi terukur untuk topik ${riskiestTopic.topic}`,
       alasanData: `Terdapat ${unaddressedHighRiskBerita.length} berita negatif belum tertaut ke konten respons${highRiskCount > 0 ? ` (${highRiskCount} risiko tinggi)` : ''}, termasuk "${leadBerita.judul.slice(0, 72)}${leadBerita.judul.length > 72 ? '…' : ''}".`,
       formatKanal: guidance.format,
+      kanalUtama: guidance.primaryChannel,
       sudutPesan: guidance.angle,
       targetWaktu: highRiskCount > 0 ? 'Dalam 24 jam' : '1–3 hari kerja',
+      tujuanKomunikasi: 'Mitigasi Risiko & Pemulihan Persepsi',
+      audiensSasaran: guidance.audience,
+      pesanUtama: guidance.talkingPoints,
+      kpiKeberhasilan: guidance.kpi,
+      risikoJikaDiabaikan: guidance.riskIfIgnored,
+      mitraDisarankan: guidance.collaborators,
       relatedBerita: leadBerita,
     });
   } else if (negatifCount > 0 && riskiestTopic) {
@@ -1431,8 +1599,15 @@ export function buildMediaSentimentSynthesis(
       judul: `Kawal penayangan dan tindak lanjut isu pada topik ${riskiestTopic.topic}`,
       alasanData: `Seluruh ${negatifCount} berita negatif sudah tertaut ke rencana konten; pastikan eksekusi tepat waktu agar isu tidak kembali mencuat.`,
       formatKanal: guidance.format,
+      kanalUtama: guidance.primaryChannel,
       sudutPesan: guidance.angle,
       targetWaktu: 'Pekan ini',
+      tujuanKomunikasi: 'Stabilisasi Sentimen & Tindak Lanjut',
+      audiensSasaran: guidance.audience,
+      pesanUtama: guidance.talkingPoints,
+      kpiKeberhasilan: guidance.kpi,
+      risikoJikaDiabaikan: guidance.riskIfIgnored,
+      mitraDisarankan: guidance.collaborators,
     });
   }
 
@@ -1445,8 +1620,15 @@ export function buildMediaSentimentSynthesis(
       judul: `Gandakan jangkauan sentimen positif pada topik ${bestPositiveTopic.topic}`,
       alasanData: `Tercatat ${bestPositiveTopic.positif} berita positif di topik ${bestPositiveTopic.topic} (${positifPct}% dari seluruh kliping bernada positif).`,
       formatKanal: guidance.format,
+      kanalUtama: guidance.primaryChannel,
       sudutPesan: `Kemas ulang capaian dan data terverifikasi menjadi cerita visual ringkas berorientasi manfaat bagi masyarakat Lampung.`,
       targetWaktu: '1–2 konten per minggu',
+      tujuanKomunikasi: 'Penguatan Kepercayaan & Reputasi Lembaga',
+      audiensSasaran: guidance.audience,
+      pesanUtama: guidance.talkingPoints,
+      kpiKeberhasilan: `Jangkauan dan konsistensi narasi positif topik ${bestPositiveTopic.topic} meningkat sepanjang bulan berjalan.`,
+      risikoJikaDiabaikan: 'Momentum pemberitaan positif cepat meredup tanpa pengemasan ulang di kanal media sosial resmi.',
+      mitraDisarankan: guidance.collaborators,
     });
   }
 
@@ -1460,8 +1642,15 @@ export function buildMediaSentimentSynthesis(
       judul: `Konversi pemberitaan netral topik ${eduTopic} menjadi literasi publik`,
       alasanData: `${netralCount} berita (${netralPct}%) masih bernada netral/informatif sehingga peluang mengarahkan pemahaman publik sangat terbuka.`,
       formatKanal: guidance.format,
+      kanalUtama: guidance.primaryChannel,
       sudutPesan: guidance.angle,
       targetWaktu: '2–4 konten per bulan',
+      tujuanKomunikasi: 'Literasi Publik & Kepemimpinan Narasi',
+      audiensSasaran: guidance.audience,
+      pesanUtama: guidance.talkingPoints,
+      kpiKeberhasilan: guidance.kpi,
+      risikoJikaDiabaikan: guidance.riskIfIgnored,
+      mitraDisarankan: guidance.collaborators,
     });
   }
 
@@ -1479,8 +1668,19 @@ export function buildMediaSentimentSynthesis(
           ? 'Belum ada rencana konten terjadwal yang mendampingi pemantauan media saat ini.'
           : `Rasio tayang baru ${kontenCompletionPctAll}% (${kontenTayangAll}/${kontenScheduledAll})${kontenPendingQueueCount > 0 ? ` dengan ${kontenPendingQueueCount} item menunggu di antrean usulan/revisi/review` : ''}.`,
       formatKanal: 'Kalender Konten Lintas Kanal (Instagram, TikTok, Website)',
+      kanalUtama: 'Instagram',
       sudutPesan: 'Terapkan ritme 2 konten edukasi/capaian per minggu dan sediakan slot tanggap cepat apabila muncul berita berisiko sedang/tinggi.',
       targetWaktu: 'Siklus mingguan',
+      tujuanKomunikasi: 'Disiplin Eksekusi & Kehadiran Konsisten',
+      audiensSasaran: 'Seluruh pengikut kanal resmi dan mitra kerja Kanwil DJPb Lampung',
+      pesanUtama: [
+        'Tentukan PIC dan tenggat jelas untuk setiap usulan konten yang tertahan pada status Review/Revisi.',
+        'Sisakan 1 slot cadangan tiap pekan untuk merespons pemberitaan aktual di Lampung.',
+        'Gunakan ulang 1 riset data untuk 3 format berbeda (infografis IG, video pendek TikTok, berita Website).',
+      ],
+      kpiKeberhasilan: 'Rasio tayang bulanan meningkat menjadi ≥ 75% dan antrean tertahan ≤ 2 item.',
+      risikoJikaDiabaikan: 'Analisis media yang tajam tidak berujung pada kehadiran komunikasi publik yang nyata.',
+      mitraDisarankan: 'Tim Humas/TURT dan pengusul konten lintas bagian/bidang',
     });
   }
 
@@ -1494,8 +1694,19 @@ export function buildMediaSentimentSynthesis(
         ? `Porsi ${sourceBreakdown[0]?.name || 'media utama'} mencapai ${topSourceSharePct}% dari ${uniqueMediaCount} media yang tercatat.`
         : `Kekuatan triangulasi saat ini berada di tingkat ${triangulationStrength} (${totalBerita} berita, ${uniqueMediaCount} media, ${verifiedPct}% tervalidasi).`,
       formatKanal: 'Pengaturan Kata Kunci RSS & Review Kliping',
+      kanalUtama: 'Website',
       sudutPesan: 'Tambahkan label kata kunci lokal Lampung (kabupaten/kota, TKD, UMKM) dan lakukan koreksi manual agar analisis makin presisi.',
       targetWaktu: 'Evaluasi akhir bulan',
+      tujuanKomunikasi: 'Akurasi Intelijen Media',
+      audiensSasaran: 'Tim Humas/TURT dan Pimpinan pengambil keputusan',
+      pesanUtama: [
+        'Aktifkan penarikan RSS otomatis untuk kata kunci daerah (Bandar Lampung, Metro, KPPN, TKD, KUR Lampung).',
+        'Validasi manual berita dengan tingkat keyakinan rendah atau risiko sedang/tinggi.',
+        'Evaluasi keberagaman outlet tiap bulan agar tidak bias satu media saja.',
+      ],
+      kpiKeberhasilan: 'Tingkat triangulasi naik ke Sedang/Tinggi dengan validasi manual ≥ 50% berita penting.',
+      risikoJikaDiabaikan: 'Keputusan strategi berisiko bias terhadap satu sudut pandang media atau melewatkan isu lokal penting.',
+      mitraDisarankan: 'Pelaksana TURT & Admin PINTU',
     });
   }
 
@@ -1551,6 +1762,7 @@ export function buildMediaSentimentSynthesis(
     framingDominan: framingStats.dominantLabel,
     narasiAspek,
     narasiParagraf,
+    strategiKomunikasi,
     rekomendasiStrategi,
   };
 }
@@ -1571,11 +1783,30 @@ export function formatMediaNarrativeForCopy(
     ]),
   ];
 
+  if (synthesis.strategiKomunikasi) {
+    lines.push(`*ARAH STRATEGI KOMUNIKASI:* *${synthesis.strategiKomunikasi.modeLabel}*`);
+    lines.push(synthesis.strategiKomunikasi.ringkasanArah);
+    lines.push(`Nada: ${synthesis.strategiKomunikasi.nadaKomunikasi}`);
+    lines.push(`Ritme: ${synthesis.strategiKomunikasi.ritmeMingguan}`);
+    lines.push(`Audiens utama: ${synthesis.strategiKomunikasi.fokusAudiens}`);
+    lines.push('');
+  }
+
   if (synthesis.rekomendasiStrategi.length > 0) {
     lines.push(`*REKOMENDASI STRATEGI KONTEN:*`);
     synthesis.rekomendasiStrategi.forEach((rec, idx) => {
+      const extra = [
+        rec.tujuanKomunikasi ? `   Tujuan: ${rec.tujuanKomunikasi}` : '',
+        rec.audiensSasaran ? `   Audiens: ${rec.audiensSasaran}` : '',
+        rec.pesanUtama && rec.pesanUtama.length > 0
+          ? `   Pesan kunci:\n${rec.pesanUtama.map((p) => `   - ${p}`).join('\n')}`
+          : '',
+        rec.kpiKeberhasilan ? `   KPI: ${rec.kpiKeberhasilan}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
       lines.push(
-        `${idx + 1}. [${rec.prioritas}] *${rec.judul}* (${rec.targetWaktu})\n   Kanal: ${rec.formatKanal}\n   Pesan: ${rec.sudutPesan}`,
+        `${idx + 1}. [${rec.prioritas}] *${rec.judul}* (${rec.targetWaktu})\n   Kanal: ${rec.formatKanal}\n   Pesan: ${rec.sudutPesan}${extra ? `\n${extra}` : ''}`,
       );
     });
   }
@@ -1583,6 +1814,49 @@ export function formatMediaNarrativeForCopy(
   lines.push('');
   lines.push(`_Kompilasi otomatis dari data terekam · Portal ${appName}_`);
   return lines.join('\n');
+}
+
+const VALID_RSS_SYNC_INTERVALS = new Set<MediaRssSyncIntervalHours>([1, 3, 6, 12, 24]);
+
+export function sanitizeMediaRssAutoSyncConfig(raw: unknown): MediaRssAutoSyncConfig {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const rawInterval = Number(obj.intervalHours);
+  const intervalHours: MediaRssSyncIntervalHours = VALID_RSS_SYNC_INTERVALS.has(
+    rawInterval as MediaRssSyncIntervalHours,
+  )
+    ? (rawInterval as MediaRssSyncIntervalHours)
+    : 6;
+  const rawStatus = String(obj.lastRunStatus || '').trim();
+  const lastRunStatus =
+    rawStatus === 'success' || rawStatus === 'partial' || rawStatus === 'error'
+      ? rawStatus
+      : undefined;
+  return {
+    enabled: Boolean(obj.enabled),
+    intervalHours,
+    lampungOnly: obj.lampungOnly !== false,
+    autoAnalyzeNlp: Boolean(obj.autoAnalyzeNlp),
+    ...(typeof obj.lastRunAt === 'string' && obj.lastRunAt.trim() ? { lastRunAt: obj.lastRunAt.trim() } : {}),
+    ...(lastRunStatus ? { lastRunStatus } : {}),
+    ...(typeof obj.lastRunSummary === 'string' && obj.lastRunSummary.trim()
+      ? { lastRunSummary: obj.lastRunSummary.trim().slice(0, 320) }
+      : {}),
+    ...(typeof obj.lastAddedCount === 'number' && Number.isFinite(obj.lastAddedCount)
+      ? { lastAddedCount: Math.max(0, Math.round(obj.lastAddedCount)) }
+      : {}),
+    ...(typeof obj.lastDuplicateCount === 'number' && Number.isFinite(obj.lastDuplicateCount)
+      ? { lastDuplicateCount: Math.max(0, Math.round(obj.lastDuplicateCount)) }
+      : {}),
+    ...(typeof obj.lastFilteredOutCount === 'number' && Number.isFinite(obj.lastFilteredOutCount)
+      ? { lastFilteredOutCount: Math.max(0, Math.round(obj.lastFilteredOutCount)) }
+      : {}),
+    ...(typeof obj.lastError === 'string' && obj.lastError.trim()
+      ? { lastError: obj.lastError.trim().slice(0, 300) }
+      : {}),
+    ...(typeof obj.updatedAt === 'string' && obj.updatedAt.trim()
+      ? { updatedAt: obj.updatedAt.trim() }
+      : {}),
+  };
 }
 
 const ALLOWED_RSS_HOSTS = new Set([

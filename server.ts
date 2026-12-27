@@ -6,6 +6,7 @@ import { isValidGasWebAppUrl, PintuEngine } from './server/engine.ts';
 import { resolveAuthenticatedActor } from './server/gasAuth.ts';
 import { analyzeMediaWithNlp } from './server/mediaNlp.ts';
 import { fetchGoogleAlertsRssFeed } from './server/mediaRss.ts';
+import { runAutoRssSync } from './server/mediaRssSync.ts';
 import {
   constantTimeEqualSecret,
   dispatchWebPushBundle,
@@ -239,6 +240,96 @@ app.post('/api/media/rss', async (req, res) => {
     return res.status(400).json({
       ok: false,
       error: err instanceof Error ? err.message : 'Gagal menarik feed Google Alerts RSS.',
+    });
+  }
+});
+
+// Sinkronisasi massal seluruh feed RSS aktif (Admin & Pelaksana TURT)
+app.post('/api/media/rss-sync', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const { token, viaCookie } = resolveRequestToken(req, body.token);
+    if (viaCookie && !verifySameOriginOrClientHeader(req)) {
+      return res.status(403).json({ ok: false, error: 'Permintaan lintas origin tidak diizinkan.' });
+    }
+    const { actor, errorStatus, errorMessage } = await resolveAuthenticatedActor(
+      engine,
+      token,
+      'Sesi login diperlukan untuk menjalankan sinkronisasi RSS.',
+    );
+    if (!actor) {
+      return res.status(errorStatus || 401).json({
+        ok: false,
+        error: errorMessage || 'Sesi login diperlukan untuk menjalankan sinkronisasi RSS.',
+      });
+    }
+    const allowed =
+      Array.isArray(actor.roles) &&
+      (actor.roles.includes('Admin') || actor.roles.includes('Pelaksana TURT'));
+    if (!allowed) {
+      return res.status(403).json({
+        ok: false,
+        error: 'Sinkronisasi RSS hanya dapat dijalankan oleh Admin atau Pelaksana TURT.',
+      });
+    }
+
+    const outcome = await runAutoRssSync(engine, {
+      respectInterval: false,
+      actor: { userId: actor.userId, nama: actor.nama },
+    });
+    const pushBundle = engine.consumePendingPushBundle();
+    if (pushBundle) {
+      await dispatchWebPushBundle(pushBundle, async (expired) => {
+        engine.deactivatePushEndpoints(expired);
+      });
+    }
+    return res.json({ ok: true, data: outcome });
+  } catch (err) {
+    return res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Gagal menjalankan sinkronisasi RSS otomatis.',
+    });
+  }
+});
+
+// Trigger cron eksternal untuk penarikan RSS otomatis berkala
+app.all('/api/media/rss-cron', async (req, res) => {
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  }
+  const expectedSecret = String(process.env.PUSH_CRON_SECRET || process.env.CRON_SECRET || '').trim();
+  const authHeader = String(req.headers.authorization || '');
+  const providedSecret = authHeader.toLowerCase().startsWith('bearer ')
+    ? authHeader.slice(7).trim()
+    : String(req.headers['x-cron-secret'] || '').trim();
+  if (expectedSecret) {
+    if (!providedSecret || !constantTimeEqualSecret(providedSecret, expectedSecret)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized RSS cron request.' });
+    }
+  } else {
+    const { token } = resolveRequestToken(req);
+    const actor = engine.verifyToken(token);
+    if (!actor || !actor.roles.includes('Admin')) {
+      return res.status(401).json({
+        ok: false,
+        error: 'PUSH_CRON_SECRET belum diatur atau pemanggil bukan Admin terautentikasi.',
+      });
+    }
+  }
+  try {
+    const force = req.query.force === '1' || req.query.force === 'true';
+    const outcome = await runAutoRssSync(engine, { respectInterval: !force });
+    const pushBundle = engine.consumePendingPushBundle();
+    if (pushBundle) {
+      await dispatchWebPushBundle(pushBundle, async (expired) => {
+        engine.deactivatePushEndpoints(expired);
+      });
+    }
+    return res.json({ ok: true, data: outcome });
+  } catch (err) {
+    return res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
     });
   }
 });
@@ -834,8 +925,29 @@ async function startServer() {
       });
     }
   };
+  const runAutoRssSweep = async () => {
+    try {
+      const outcome = await runAutoRssSync(engine, { respectInterval: true });
+      if (!outcome.skipped && outcome.addedCount > 0) {
+        const pushBundle = engine.consumePendingPushBundle();
+        if (pushBundle) {
+          await dispatchWebPushBundle(pushBundle, async (expired) => {
+            engine.deactivatePushEndpoints(expired);
+          });
+        }
+      }
+    } catch (err) {
+      console.error('Auto RSS sweep failed:', err instanceof Error ? err.message : String(err));
+    }
+  };
   setTimeout(runSandboxReminderSweep, 15 * 1000);
   setInterval(runSandboxReminderSweep, 15 * 60 * 1000);
+  setTimeout(() => {
+    void runAutoRssSweep();
+  }, 30 * 1000);
+  setInterval(() => {
+    void runAutoRssSweep();
+  }, 15 * 60 * 1000);
 }
 
 startServer();

@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CalendarDays,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -16,7 +17,11 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import type { KontenRencanaRecord, MediaBeritaRecord } from '../types/pintu';
+import type {
+  KontenChannel,
+  KontenRencanaRecord,
+  MediaBeritaRecord,
+} from '../types/pintu';
 import { formatTanggalIndo, getTodayWib } from '../utils/formatters';
 import {
   buildMediaSentimentSynthesis,
@@ -32,10 +37,15 @@ import { copyTextToClipboard } from '../utils/morningBrief';
 export interface StrategyKontenDraft {
   judul: string;
   formatKanal: string;
+  kanalUtama?: KontenChannel;
   sudutPesan: string;
   alasanData: string;
   targetWaktu: string;
   pilar: string;
+  tujuanKomunikasi?: string;
+  audiensSasaran?: string;
+  pesanUtama?: string[];
+  kpiKeberhasilan?: string;
   relatedBerita?: MediaBeritaRecord;
 }
 
@@ -71,6 +81,7 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
   const [detailTab, setDetailTab] = useState<'ringkasan' | 'risiko' | 'tren' | 'konten'>(
     isPreviewInManager ? 'ringkasan' : 'risiko',
   );
+  const [expandedRecId, setExpandedRecId] = useState<string | null>(null);
 
   const stats = useMemo(
     () => computeMediaDashboardStats(beritaRecords, kontenRecords, selectedMonth, todayWib),
@@ -678,6 +689,60 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
               </div>
             </div>
 
+            {synthesis.strategiKomunikasi && (
+              <div className="mt-3 rounded-xl border border-[#DCE4EF] bg-[#F8FAFC] p-3.5 sm:p-4 dark:border-[#243B61] dark:bg-[#0B1930]/80">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#E5EAF1] pb-2 dark:border-[#1E3557]">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Arah Strategi Komunikasi
+                  </span>
+                  <span className="text-xs font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                    {synthesis.strategiKomunikasi.modeLabel}
+                  </span>
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
+                  {synthesis.strategiKomunikasi.ringkasanArah}
+                </p>
+                <div className="mt-3 grid grid-cols-1 gap-2.5 text-[11px] sm:grid-cols-3">
+                  <div>
+                    <span className="block font-semibold text-slate-500 dark:text-slate-400">
+                      Nada Komunikasi
+                    </span>
+                    <span className="mt-0.5 block text-slate-800 dark:text-slate-100">
+                      {synthesis.strategiKomunikasi.nadaKomunikasi}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block font-semibold text-slate-500 dark:text-slate-400">
+                      Ritme Mingguan
+                    </span>
+                    <span className="mt-0.5 block text-slate-800 dark:text-slate-100">
+                      {synthesis.strategiKomunikasi.ritmeMingguan}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block font-semibold text-slate-500 dark:text-slate-400">
+                      Audiens Utama
+                    </span>
+                    <span className="mt-0.5 block text-slate-800 dark:text-slate-100">
+                      {synthesis.strategiKomunikasi.fokusAudiens}
+                    </span>
+                  </div>
+                </div>
+                {synthesis.strategiKomunikasi.celahKomunikasi.length > 0 && (
+                  <div className="mt-3 border-t border-[#E5EAF1] pt-2.5 dark:border-[#1E3557]">
+                    <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      Celah Komunikasi yang Perlu Ditutup
+                    </span>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                      {synthesis.strategiKomunikasi.celahKomunikasi.map((gap, gIdx) => (
+                        <li key={gIdx}>{gap}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="mt-3 divide-y divide-[#E5EAF1] rounded-xl border border-[#E5EAF1] bg-white dark:divide-[#243B61] dark:border-[#243B61] dark:bg-[#0B1930]/60">
               {synthesis.rekomendasiStrategi.map((rec, idx) => {
                 const priorityAccent =
@@ -692,6 +757,15 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
                     : rec.prioritas === 'Sedang'
                       ? 'text-amber-700 dark:text-amber-300'
                       : 'text-sky-700 dark:text-sky-300';
+                const hasTacticalDetail = Boolean(
+                  rec.tujuanKomunikasi ||
+                    rec.audiensSasaran ||
+                    (rec.pesanUtama && rec.pesanUtama.length > 0) ||
+                    rec.kpiKeberhasilan ||
+                    rec.risikoJikaDiabaikan ||
+                    rec.mitraDisarankan,
+                );
+                const isExpanded = expandedRecId === rec.id;
 
                 return (
                   <div
@@ -739,6 +813,94 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
                           {rec.sudutPesan}
                         </p>
                       </div>
+
+                      {hasTacticalDetail && (
+                        <div className="pt-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedRecId(isExpanded ? null : rec.id)}
+                            aria-expanded={isExpanded}
+                            className="inline-flex min-h-[32px] items-center gap-1 text-[11px] font-semibold text-pintu-ink transition hover:underline dark:text-pintu-accent-dark"
+                          >
+                            <ChevronDown
+                              className={`h-3.5 w-3.5 transition-transform ${
+                                isExpanded ? 'rotate-180' : ''
+                              }`}
+                            />
+                            {isExpanded ? 'Tutup Detail Taktis' : 'Detail Taktis'}
+                          </button>
+
+                          {isExpanded && (
+                            <div className="mt-2 space-y-2.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-3 text-[11px] dark:border-[#1E3557] dark:bg-[#091830]">
+                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                {rec.tujuanKomunikasi && (
+                                  <div>
+                                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                                      Tujuan komunikasi:{' '}
+                                    </span>
+                                    <span className="text-slate-600 dark:text-slate-300">
+                                      {rec.tujuanKomunikasi}
+                                    </span>
+                                  </div>
+                                )}
+                                {rec.audiensSasaran && (
+                                  <div>
+                                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                                      Audiens sasaran:{' '}
+                                    </span>
+                                    <span className="text-slate-600 dark:text-slate-300">
+                                      {rec.audiensSasaran}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+
+                              {rec.pesanUtama && rec.pesanUtama.length > 0 && (
+                                <div>
+                                  <span className="block font-semibold text-slate-800 dark:text-slate-100">
+                                    Poin pesan kunci:
+                                  </span>
+                                  <ul className="mt-1 list-disc space-y-1 pl-4 leading-relaxed text-slate-600 dark:text-slate-300">
+                                    {rec.pesanUtama.map((point, pIdx) => (
+                                      <li key={pIdx}>{point}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+
+                              <div className="grid grid-cols-1 gap-2 border-t border-[#E5EAF1] pt-2 sm:grid-cols-2 dark:border-[#1E3557]">
+                                {rec.kpiKeberhasilan && (
+                                  <div>
+                                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                                      KPI keberhasilan:{' '}
+                                    </span>
+                                    <span className="text-slate-600 dark:text-slate-300">
+                                      {rec.kpiKeberhasilan}
+                                    </span>
+                                  </div>
+                                )}
+                                {rec.mitraDisarankan && (
+                                  <div>
+                                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                                      Mitra / koordinasi:{' '}
+                                    </span>
+                                    <span className="text-slate-600 dark:text-slate-300">
+                                      {rec.mitraDisarankan}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+
+                              {rec.risikoJikaDiabaikan && (
+                                <p className="rounded-md border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+                                  <span className="font-semibold">Risiko jika diabaikan: </span>
+                                  {rec.risikoJikaDiabaikan}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {onCreateDraftFromStrategy ? (
@@ -748,10 +910,15 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
                           onCreateDraftFromStrategy({
                             judul: rec.judul,
                             formatKanal: rec.formatKanal,
+                            kanalUtama: rec.kanalUtama,
                             sudutPesan: rec.sudutPesan,
                             alasanData: rec.alasanData,
                             targetWaktu: rec.targetWaktu,
                             pilar: rec.pilar,
+                            tujuanKomunikasi: rec.tujuanKomunikasi,
+                            audiensSasaran: rec.audiensSasaran,
+                            pesanUtama: rec.pesanUtama,
+                            kpiKeberhasilan: rec.kpiKeberhasilan,
                             relatedBerita: rec.relatedBerita,
                           })
                         }

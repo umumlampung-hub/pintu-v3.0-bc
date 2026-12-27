@@ -7,6 +7,7 @@ import {
   sanitizeGoogleAlertsRssFeeds,
   sanitizeKontenRencanaRecords,
   sanitizeMediaBeritaRecords,
+  sanitizeMediaRssAutoSyncConfig,
 } from '../src/utils/mediaAnalysis.ts';
 import {
   isValidPushEndpointUrl,
@@ -23,6 +24,8 @@ import type {
   HelpdeskSarprasTicket,
   HelpdeskStatus,
   HunianRumdin,
+  MediaBeritaRecord,
+  MediaRssAutoSyncConfig,
   JenisKepegawaian,
   KinerjaDokumenBagian,
   KinerjaLinkKategori,
@@ -590,6 +593,58 @@ export class PintuEngine {
       items,
       subscriptions: this.getActivePushSubscriptions(),
     };
+  }
+
+  public applyAutoRssSyncResult(
+    newRecords: MediaBeritaRecord[],
+    nextSyncCfg: MediaRssAutoSyncConfig,
+    actor?: { userId: string; nama: string },
+  ): { addedCount: number; mediaRssAutoSync: MediaRssAutoSyncConfig } {
+    const cleanSync = sanitizeMediaRssAutoSyncConfig(nextSyncCfg);
+    const existing = Array.isArray(this.state.snapshot.config.mediaBeritaRecords)
+      ? this.state.snapshot.config.mediaBeritaRecords
+      : [];
+    const merged = sanitizeMediaBeritaRecords([...newRecords, ...existing]);
+    const addedCount = Math.max(0, merged.length - existing.length);
+
+    this.state.snapshot.config = {
+      ...this.state.snapshot.config,
+      mediaBeritaRecords: merged,
+      mediaRssAutoSync: cleanSync,
+    };
+
+    const newHighRisk = newRecords.filter(
+      (b) => b.sentimenFinal === 'Negatif' && b.tingkatRisiko === 'Tinggi',
+    );
+    if (newHighRisk.length > 0) {
+      const first = newHighRisk[0];
+      const title =
+        newHighRisk.length === 1
+          ? 'Peringatan Berita Negatif Risiko Tinggi'
+          : `${newHighRisk.length} Berita Negatif Risiko Tinggi Terdeteksi`;
+      const message =
+        newHighRisk.length === 1
+          ? `${first.sumberMedia}: "${first.judul.slice(0, 140)}"`
+          : `Contoh: ${first.sumberMedia} — "${first.judul.slice(0, 110)}" (+${newHighRisk.length - 1} berita lainnya).`;
+      this.addNotification(['Pimpinan Tingkat 1', 'Pimpinan Tingkat 2'], title, message, 'ruang-pimpinan', first.id);
+      this.addNotification(['Pelaksana TURT'], title, message, 'analisis-media', first.id);
+    }
+
+    if (addedCount > 0) {
+      this.addAudit(
+        {
+          userId: actor?.userId || 'SYSTEM-RSS',
+          nama: actor?.nama || 'Penarik RSS Otomatis',
+        },
+        'AnalisisMedia',
+        'CREATE',
+        newRecords[0]?.id || 'RSS-SYNC',
+        `Penarikan RSS otomatis menambahkan ${addedCount} berita baru.`,
+      );
+    }
+
+    this.persist();
+    return { addedCount, mediaRssAutoSync: cleanSync };
   }
 
   public deactivatePushEndpoints(endpoints: string[]): number {
@@ -5431,7 +5486,9 @@ export class PintuEngine {
           updateKeys.every((k) => k === 'mediaBeritaRecords' || k === 'kontenRencanaRecords');
         const isOnlyMediaBeritaUpdate = updateKeys.length === 1 && updateKeys[0] === 'mediaBeritaRecords';
         const isOnlyKontenUpdate = updateKeys.length === 1 && updateKeys[0] === 'kontenRencanaRecords';
-        const isOnlyRssFeedsUpdate = updateKeys.length === 1 && updateKeys[0] === 'googleAlertsRssFeeds';
+        const isOnlyRssFeedsUpdate =
+          updateKeys.length > 0 &&
+          updateKeys.every((k) => k === 'googleAlertsRssFeeds' || k === 'mediaRssAutoSync');
         const configEditor = this.requireRoles(
           actor,
           isOnlyRssFeedsUpdate || isOnlyMediaBeritaUpdate
@@ -5844,6 +5901,18 @@ export class PintuEngine {
         }
         if (cfgUpdates.googleAlertsRssFeeds !== undefined) {
           cfgUpdates.googleAlertsRssFeeds = sanitizeGoogleAlertsRssFeeds(cfgUpdates.googleAlertsRssFeeds);
+        }
+        if (cfgUpdates.mediaRssAutoSync !== undefined) {
+          const prevSync = sanitizeMediaRssAutoSyncConfig(this.state.snapshot.config.mediaRssAutoSync);
+          const incoming = sanitizeMediaRssAutoSyncConfig(cfgUpdates.mediaRssAutoSync);
+          cfgUpdates.mediaRssAutoSync = {
+            ...prevSync,
+            enabled: incoming.enabled,
+            intervalHours: incoming.intervalHours,
+            lampungOnly: incoming.lampungOnly,
+            autoAnalyzeNlp: incoming.autoAnalyzeNlp,
+            updatedAt: new Date().toISOString(),
+          };
         }
         this.state.snapshot.config = {
           ...this.state.snapshot.config,

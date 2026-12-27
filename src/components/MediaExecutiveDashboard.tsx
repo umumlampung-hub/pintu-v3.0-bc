@@ -29,6 +29,16 @@ import {
 } from '../utils/mediaAnalysis';
 import { copyTextToClipboard } from '../utils/morningBrief';
 
+export interface StrategyKontenDraft {
+  judul: string;
+  formatKanal: string;
+  sudutPesan: string;
+  alasanData: string;
+  targetWaktu: string;
+  pilar: string;
+  relatedBerita?: MediaBeritaRecord;
+}
+
 interface MediaExecutiveDashboardProps {
   beritaRecords: MediaBeritaRecord[];
   kontenRecords: KontenRencanaRecord[];
@@ -36,6 +46,8 @@ interface MediaExecutiveDashboardProps {
   onNotify?: (type: 'success' | 'error' | 'info', message: string) => void;
   /** Optional hook rendered exclusively for Pelaksana TURT inside Analisis Media view */
   onCreateResponseFromBerita?: (berita: MediaBeritaRecord) => void;
+  /** Optional hook to auto-draft an Usulan Konten from any strategic recommendation */
+  onCreateDraftFromStrategy?: (draft: StrategyKontenDraft) => void;
   onOpenCalendarTab?: () => void;
   onOpenKlipingTab?: () => void;
   isPreviewInManager?: boolean;
@@ -47,6 +59,7 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
   appName = 'PINTU',
   onNotify,
   onCreateResponseFromBerita,
+  onCreateDraftFromStrategy,
   onOpenCalendarTab,
   onOpenKlipingTab,
   isPreviewInManager = false,
@@ -728,15 +741,37 @@ export const MediaExecutiveDashboard: React.FC<MediaExecutiveDashboardProps> = (
                       </div>
                     </div>
 
-                    {rec.relatedBerita && onCreateResponseFromBerita && (
+                    {onCreateDraftFromStrategy ? (
                       <button
                         type="button"
-                        onClick={() => onCreateResponseFromBerita(rec.relatedBerita!)}
+                        onClick={() =>
+                          onCreateDraftFromStrategy({
+                            judul: rec.judul,
+                            formatKanal: rec.formatKanal,
+                            sudutPesan: rec.sudutPesan,
+                            alasanData: rec.alasanData,
+                            targetWaktu: rec.targetWaktu,
+                            pilar: rec.pilar,
+                            relatedBerita: rec.relatedBerita,
+                          })
+                        }
                         className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 self-start rounded-xl bg-pintu-primary px-3 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-[34px] dark:bg-pintu-accent dark:text-pintu-on-accent"
                       >
                         <Plus className="h-3.5 w-3.5" />
-                        Konten Respons
+                        {rec.relatedBerita ? 'Konten Respons' : 'Draf Konten'}
                       </button>
+                    ) : (
+                      rec.relatedBerita &&
+                      onCreateResponseFromBerita && (
+                        <button
+                          type="button"
+                          onClick={() => onCreateResponseFromBerita(rec.relatedBerita!)}
+                          className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 self-start rounded-xl bg-pintu-primary px-3 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-[34px] dark:bg-pintu-accent dark:text-pintu-on-accent"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Konten Respons
+                        </button>
+                      )
                     )}
                   </div>
                 );

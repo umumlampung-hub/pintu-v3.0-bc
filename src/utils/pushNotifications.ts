@@ -1,11 +1,51 @@
 import { callPintuApi } from '../services/pintuApi';
 import type { UserRole } from '../types/pintu';
 
+export interface PushCategoryPrefs {
+  agenda: boolean;
+  usulan: boolean;
+  pengumuman: boolean;
+}
+
+export const DEFAULT_PUSH_PREFS: PushCategoryPrefs = {
+  agenda: true,
+  usulan: true,
+  pengumuman: true,
+};
+
+const PUSH_PREFS_STORAGE_KEY = 'pintu:push-prefs:v1';
+
+export function readStoredPushPrefs(): PushCategoryPrefs {
+  if (typeof window === 'undefined') return { ...DEFAULT_PUSH_PREFS };
+  try {
+    const raw = window.localStorage.getItem(PUSH_PREFS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_PUSH_PREFS };
+    const parsed = JSON.parse(raw) as Partial<PushCategoryPrefs>;
+    return {
+      agenda: typeof parsed.agenda === 'boolean' ? parsed.agenda : true,
+      usulan: typeof parsed.usulan === 'boolean' ? parsed.usulan : true,
+      pengumuman: typeof parsed.pengumuman === 'boolean' ? parsed.pengumuman : true,
+    };
+  } catch {
+    return { ...DEFAULT_PUSH_PREFS };
+  }
+}
+
+export function saveStoredPushPrefs(prefs: PushCategoryPrefs): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PUSH_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export interface SerializedPushSubscription {
   endpoint: string;
   p256dh: string;
   auth: string;
   deviceLabel: string;
+  prefs?: PushCategoryPrefs;
 }
 
 export function isPushApiSupported(): boolean {
@@ -113,6 +153,7 @@ export function serializePushSubscription(sub: PushSubscription): SerializedPush
     p256dh: keys.p256dh,
     auth: keys.auth,
     deviceLabel: getBrowserDeviceLabel(),
+    prefs: readStoredPushPrefs(),
   };
 }
 

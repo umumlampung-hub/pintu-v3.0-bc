@@ -14,8 +14,12 @@ import {
   getCurrentPushSubscription,
   isIosNeedingHomeScreenInstall,
   isPushApiSupported,
+  readStoredPushPrefs,
+  saveStoredPushPrefs,
+  serializePushSubscription,
   subscribeBrowserWebPush,
   unsubscribeBrowserWebPush,
+  type PushCategoryPrefs,
 } from '../utils/pushNotifications';
 
 export function useWebPush() {
@@ -29,6 +33,7 @@ export function useWebPush() {
   const [vapidEnabled, setVapidEnabled] = useState<boolean>(true);
   const [busy, setBusy] = useState<boolean>(false);
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(() => isPushSoundEnabled());
+  const [prefs, setPrefs] = useState<PushCategoryPrefs>(() => readStoredPushPrefs());
 
   const refreshStatus = useCallback(async () => {
     const sup = isPushApiSupported();
@@ -70,6 +75,36 @@ export function useWebPush() {
     }
     return played;
   }, [notify]);
+
+  const toggleCategoryPref = useCallback(
+    async (category: keyof PushCategoryPrefs) => {
+      const next: PushCategoryPrefs = { ...prefs, [category]: !prefs[category] };
+      setPrefs(next);
+      saveStoredPushPrefs(next);
+      if (isSubscribed && token) {
+        try {
+          const existing = await getCurrentPushSubscription();
+          if (existing) {
+            const payload = { ...serializePushSubscription(existing), prefs: next };
+            await callPintuApi('savePushSubscription', payload as unknown as Record<string, unknown>, token);
+          }
+        } catch {
+          // Local preference saved; will re-sync on next session sync
+        }
+      }
+      const labelMap: Record<keyof PushCategoryPrefs, string> = {
+        agenda: 'Agenda & Pengingat',
+        usulan: 'Usulan & Status Layanan',
+        pengumuman: 'Pengumuman Kantor',
+      };
+      notify(
+        'info',
+        `Notifikasi ${labelMap[category]} ${next[category] ? 'diaktifkan' : 'dinonaktifkan'}.`,
+      );
+      return next;
+    },
+    [prefs, isSubscribed, token, notify],
+  );
 
   const enablePush = useCallback(async () => {
     if (!currentUser || !token) {
@@ -165,6 +200,7 @@ export function useWebPush() {
     vapidEnabled,
     busy,
     soundEnabled,
+    prefs,
     pushSyncStatus,
     pushSyncError,
     retryPushSync,
@@ -175,5 +211,6 @@ export function useWebPush() {
     sendTestPush,
     toggleSound,
     testSound,
+    toggleCategoryPref,
   };
 }

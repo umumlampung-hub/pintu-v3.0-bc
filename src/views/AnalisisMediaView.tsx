@@ -31,7 +31,7 @@ import {
 } from '../components/FormStepper';
 import { GoogleAlertsImportModal } from '../components/GoogleAlertsImportModal';
 import { GoogleAlertsRssSettings } from '../components/GoogleAlertsRssSettings';
-import { MediaExecutiveDashboard } from '../components/MediaExecutiveDashboard';
+import { MediaExecutiveDashboard, type StrategyKontenDraft } from '../components/MediaExecutiveDashboard';
 import { PegawaiSelectField } from '../components/PegawaiSelectField';
 import { usePintu } from '../context/PintuContext';
 import {
@@ -48,7 +48,7 @@ import type {
   MediaTopic,
   PegawaiRecord,
 } from '../types/pintu';
-import { formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
+import { addDaysIso, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
 import {
   analyzeMediaSentiment,
   formatMonthLabelIndo,
@@ -493,6 +493,48 @@ export const AnalisisMediaView: React.FC = () => {
     setKontenModalOpen(true);
   };
 
+  const openCreateKontenFromStrategy = (draft: StrategyKontenDraft) => {
+    const lowerFormat = String(draft.formatKanal || '').toLowerCase();
+    let inferredChannel: KontenChannel = 'Instagram';
+    if (lowerFormat.includes('youtube')) inferredChannel = 'YouTube';
+    else if (lowerFormat.includes('tiktok')) inferredChannel = 'TikTok';
+    else if (lowerFormat.includes('siaran pers') || lowerFormat.includes('press release') || lowerFormat.includes('rilis')) {
+      inferredChannel = 'Press Release';
+    } else if (lowerFormat.includes('web')) inferredChannel = 'Website';
+
+    const targetLower = String(draft.targetWaktu || '').toLowerCase();
+    let offsetDays = 2;
+    if (targetLower.includes('24 jam') || targetLower.includes('segera')) offsetDays = 1;
+    else if (targetLower.includes('pekan') || targetLower.includes('minggu')) offsetDays = 5;
+    else if (targetLower.includes('bulan')) offsetDays = 10;
+
+    setEditingKonten(null);
+    setKJudul(draft.judul.slice(0, 220));
+    setKKanal(inferredChannel);
+    setKTanggal(addDaysIso(todayWib, offsetDays));
+    setKStatus('Rencana');
+    setKPicPegawaiId('');
+    setKPicNama('');
+    setKPicNip('');
+    setKPicUnit('');
+    setKLinkedBeritaId(draft.relatedBerita?.id || '');
+    const notesParts = [
+      `[${draft.pilar}] Rekomendasi strategi dari analisis narasi media.`,
+      `Sudut pesan: ${draft.sudutPesan}`,
+      `Dasar data: ${draft.alasanData}`,
+      draft.relatedBerita
+        ? `Berita terkait: "${draft.relatedBerita.judul}" (${draft.relatedBerita.sumberMedia}).`
+        : '',
+    ].filter(Boolean);
+    setKCatatan(notesParts.join('\n').slice(0, 1450));
+    setKTautanBahan('');
+    setKCatatanRevisi('');
+    setKLinkPublikasi('');
+    setActiveTab('kalender');
+    setKontenModalOpen(true);
+    notify('info', 'Draf konten otomatis disiapkan dari narasi strategi media. Lengkapi PIC lalu simpan.');
+  };
+
   const openEditKonten = (item: KontenRencanaRecord) => {
     setEditingKonten(item);
     setKJudul(item.judul);
@@ -753,6 +795,7 @@ export const AnalisisMediaView: React.FC = () => {
           appName={snapshot.config.namaAplikasi}
           onNotify={notify}
           onCreateResponseFromBerita={(b) => openCreateKonten(todayWib, b)}
+          onCreateDraftFromStrategy={openCreateKontenFromStrategy}
           onOpenCalendarTab={() => setActiveTab('kalender')}
           onOpenKlipingTab={() => setActiveTab('kliping')}
         />

@@ -1,15 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Package, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Package, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
+import {
+  FORM_INPUT_CLASS,
+  FORM_LABEL_CLASS,
+  FORM_SELECT_CLASS,
+  FormStepper,
+  type FormStepItem,
+} from '../components/FormStepper';
 import { usePintu } from '../context/PintuContext';
+import { useFormDraft } from '../hooks/useFormDraft';
 import type { PermintaanATKItem } from '../types/pintu';
 import { formatTanggalIndo, paginateList } from '../utils/formatters';
 import { canApproveTransactions, hasRole } from '../utils/rbac';
+
+const ATK_STEPS: FormStepItem[] = [
+  { id: 'items', label: 'Pilih Barang & Jumlah', shortLabel: 'Pilih Barang' },
+  { id: 'details', label: 'Keperluan & Konfirmasi', shortLabel: 'Keperluan' },
+];
 
 export const PermintaanATKView: React.FC = () => {
   const { snapshot, currentUser, performAction, notify } = usePintu();
   const [page, setPage] = useState(1);
   const [formOpen, setFormOpen] = useState(false);
+  const [formStep, setFormStep] = useState(0);
+  const [maxStep, setMaxStep] = useState(0);
 
   const [selectedItems, setSelectedItems] = useState<PermintaanATKItem[]>([
     {
@@ -21,6 +36,18 @@ export const PermintaanATKView: React.FC = () => {
   ]);
   const [keperluan, setKeperluan] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const atkDraft = useFormDraft<{ items: PermintaanATKItem[]; keperluan: string }>({
+    formKey: 'permintaan-atk',
+    userId: currentUser?.userId,
+    enabled: formOpen,
+    value: { items: selectedItems, keperluan },
+    hasContent: (val) => Boolean(val.keperluan.trim()) || val.items.length > 1 || val.items.some((i) => Number(i.jumlah) > 1),
+    onRestore: (draft) => {
+      if (Array.isArray(draft.items) && draft.items.length > 0) setSelectedItems(draft.items);
+      if (typeof draft.keperluan === 'string') setKeperluan(draft.keperluan);
+    },
+  });
 
   const canApprove = canApproveTransactions(currentUser);
   const canTurtProcess = hasRole(currentUser, 'Pelaksana TURT', 'Admin');
@@ -75,7 +102,10 @@ export const PermintaanATKView: React.FC = () => {
     try {
       await performAction('createAtkRequest', { items: validItems, keperluan });
       notify('success', 'Permintaan ATK berhasil diajukan.');
+      atkDraft.clearDraft();
       setFormOpen(false);
+      setFormStep(0);
+      setMaxStep(0);
       setKeperluan('');
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal mengirim permintaan ATK.');
@@ -334,96 +364,181 @@ export const PermintaanATKView: React.FC = () => {
       <ModalShell
         open={formOpen}
         onClose={() => setFormOpen(false)}
-        title="Form Permohonan Permintaan ATK (< 10 Detik)"
-        subtitle="Pilih barang dan jumlah kebutuhan unit kerja"
+        title="Form Permohonan Permintaan ATK"
+        subtitle="Pilih barang pada langkah 1 lalu isi keperluan pada langkah 2"
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2.5">
-            {selectedItems.map((row, idx) => (
-              <div key={idx} className="flex flex-wrap items-center gap-2">
-                <select
-                  value={row.atkId}
-                  onChange={(e) => {
-                    const m = snapshot.atkMaster.find((x) => x.atkId === e.target.value);
-                    if (!m) return;
-                    setSelectedItems((prev) =>
-                      prev.map((it, i) =>
-                        i === idx
-                          ? { ...it, atkId: m.atkId, namaBarang: m.namaBarang, satuan: m.satuan }
-                          : it,
-                      ),
-                    );
-                  }}
-                  className="min-w-[200px] flex-1 rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-                >
-                  {snapshot.atkMaster.map((m) => (
-                    <option key={m.atkId} value={m.atkId}>
-                      {m.namaBarang} (Sisa: {m.stokSaatIni} {m.satuan})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={row.jumlah}
-                  onChange={(e) =>
-                    setSelectedItems((prev) =>
-                      prev.map((it, i) => (i === idx ? { ...it, jumlah: Number(e.target.value) } : it)),
-                    )
-                  }
-                  className="font-mono-tabular w-20 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-                />
-                {selectedItems.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedItems((prev) => prev.filter((_, i) => i !== idx))}
-                    className="rounded-lg border border-rose-200 p-2 text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-400 dark:hover:bg-rose-950/50"
+          <FormStepper
+            steps={ATK_STEPS}
+            currentStep={formStep}
+            maxUnlockedStep={maxStep}
+            onStepChange={setFormStep}
+          />
+
+          {atkDraft.restoredAt && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-200">
+              <span>Draf offline tersimpan otomatis dipulihkan.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  atkDraft.clearDraft();
+                  const first = snapshot.atkMaster[0];
+                  setSelectedItems(
+                    first ? [{ atkId: first.atkId, namaBarang: first.namaBarang, satuan: first.satuan, jumlah: 1 }] : [],
+                  );
+                  setKeperluan('');
+                  setFormStep(0);
+                  setMaxStep(0);
+                }}
+                className="inline-flex shrink-0 items-center gap-1 font-semibold hover:underline"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Buang Draf
+              </button>
+            </div>
+          )}
+
+          {formStep === 0 && (
+            <div className="space-y-3">
+              {selectedItems.map((row, idx) => (
+                <div key={idx} className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={row.atkId}
+                    onChange={(e) => {
+                      const m = snapshot.atkMaster.find((x) => x.atkId === e.target.value);
+                      if (!m) return;
+                      setSelectedItems((prev) =>
+                        prev.map((it, i) =>
+                          i === idx
+                            ? { ...it, atkId: m.atkId, namaBarang: m.namaBarang, satuan: m.satuan }
+                            : it,
+                        ),
+                      );
+                    }}
+                    className={`${FORM_SELECT_CLASS} min-w-[180px] flex-1`}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
+                    {snapshot.atkMaster.map((m) => (
+                      <option key={m.atkId} value={m.atkId}>
+                        {m.namaBarang} (Sisa: {m.stokSaatIni} {m.satuan})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={row.jumlah}
+                    onChange={(e) =>
+                      setSelectedItems((prev) =>
+                        prev.map((it, i) => (i === idx ? { ...it, jumlah: Number(e.target.value) } : it)),
+                      )
+                    }
+                    className={`${FORM_INPUT_CLASS} font-mono-tabular w-20`}
+                  />
+                  {selectedItems.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedItems((prev) => prev.filter((_, i) => i !== idx))}
+                      className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 sm:min-h-[40px] sm:min-w-[40px] dark:border-rose-900 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                      aria-label="Hapus baris ATK"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={handleAddRow}
+                className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-pintu-ink hover:underline dark:text-pintu-accent-dark"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Tambah Baris ATK
+              </button>
+            </div>
+          )}
+
+          {formStep === 1 && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3 text-xs dark:border-[#1E3557] dark:bg-[#091830]">
+                <p className="mb-1.5 font-semibold text-slate-700 dark:text-slate-200">
+                  Ringkasan Permintaan ({selectedItems.filter((i) => i.atkId && Number(i.jumlah) > 0).length} item)
+                </p>
+                <ul className="space-y-1 text-slate-600 dark:text-slate-300">
+                  {selectedItems
+                    .filter((i) => i.atkId && Number(i.jumlah) > 0)
+                    .map((it, i) => (
+                      <li key={i} className="flex items-center justify-between gap-2">
+                        <span className="truncate">{it.namaBarang}</span>
+                        <span className="font-mono-tabular shrink-0 font-semibold">
+                          {it.jumlah} {it.satuan}
+                        </span>
+                      </li>
+                    ))}
+                </ul>
               </div>
-            ))}
-            <button
-              type="button"
-              onClick={handleAddRow}
-              className="text-xs font-semibold text-pintu-ink hover:underline dark:text-pintu-accent-dark"
-            >
-              + Tambah Baris ATK
-            </button>
-          </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Keperluan Penggunaan
-            </label>
-            <input
-              type="text"
-              required
-              value={keperluan}
-              onChange={(e) => setKeperluan(e.target.value)}
-              placeholder="Contoh: Operasional bulanan Bidang PPA I"
-              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-          </div>
+              <div>
+                <label className={FORM_LABEL_CLASS}>Keperluan Penggunaan</label>
+                <input
+                  type="text"
+                  required
+                  value={keperluan}
+                  onChange={(e) => setKeperluan(e.target.value)}
+                  placeholder="Contoh: Operasional bulanan Bidang PPA I"
+                  className={FORM_INPUT_CLASS}
+                />
+              </div>
+            </div>
+          )}
 
-          <div className="flex justify-end gap-2.5 border-t border-[#E5EAF1] pt-4 dark:border-[#1E3557]">
-            <button
-              type="button"
-              onClick={() => setFormOpen(false)}
-              className="rounded-lg border border-[#E5EAF1] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-lg bg-pintu-primary px-5 py-2 text-sm font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50"
-            >
-              {submitting ? 'Mengirim...' : 'Kirim Permintaan'}
-            </button>
+          <div className="flex items-center justify-between gap-2.5 border-t border-[#E5EAF1] pt-4 dark:border-[#1E3557]">
+            {formStep === 0 ? (
+              <button
+                type="button"
+                onClick={() => setFormOpen(false)}
+                className="min-h-[44px] rounded-xl border border-[#E5EAF1] px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-[40px] dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Batal
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setFormStep(0)}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E5EAF1] px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-[40px] dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Kembali
+              </button>
+            )}
+
+            {formStep === 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const hasValid = selectedItems.some((it) => Boolean(it.atkId) && Number(it.jumlah) > 0);
+                  if (!hasValid) {
+                    notify('error', 'Pilih minimal 1 item ATK dengan jumlah valid.');
+                    return;
+                  }
+                  setMaxStep(1);
+                  setFormStep(1);
+                }}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-pintu-primary px-5 text-sm font-semibold text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-[40px]"
+              >
+                Lanjut
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={submitting}
+                className="min-h-[44px] rounded-xl bg-pintu-primary px-5 text-sm font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-[40px]"
+              >
+                {submitting ? 'Mengirim...' : 'Kirim Permintaan'}
+              </button>
+            )}
           </div>
         </form>
       </ModalShell>

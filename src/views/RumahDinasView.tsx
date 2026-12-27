@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Building2,
   CheckCircle2,
   ClipboardPlus,
@@ -16,12 +18,25 @@ import {
   Users,
 } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
+import {
+  FORM_INPUT_CLASS,
+  FORM_LABEL_CLASS,
+  FORM_SELECT_CLASS,
+  FormStepper,
+  type FormStepItem,
+} from '../components/FormStepper';
 import { PegawaiSelectField } from '../components/PegawaiSelectField';
 import { usePintu } from '../context/PintuContext';
+import { useFormDraft } from '../hooks/useFormDraft';
 import { callPintuApi } from '../services/pintuApi';
 import type { HunianRumdin } from '../types/pintu';
 import { addDaysIso, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
 import { canApproveTransactions, hasRole } from '../utils/rbac';
+
+const RUMDIN_REQUEST_STEPS: FormStepItem[] = [
+  { id: 'unit', label: 'Unit & Jadwal Huni', shortLabel: 'Unit & Jadwal' },
+  { id: 'reason', label: 'Keperluan & Konfirmasi', shortLabel: 'Keperluan' },
+];
 
 const MAX_SIP_FILE_BYTES = 3 * 1024 * 1024;
 
@@ -39,10 +54,31 @@ export const RumahDinasView: React.FC = () => {
 
   // Form Permohonan Penghunian (Pegawai)
   const [formOpen, setFormOpen] = useState(false);
+  const [formStep, setFormStep] = useState(0);
+  const [maxStep, setMaxStep] = useState(0);
   const [rumdinId, setRumdinId] = useState(snapshot.rumahDinas[3]?.rumdinId || snapshot.rumahDinas[0]?.rumdinId || '');
   const [tanggalMasuk, setTanggalMasuk] = useState(today);
   const [tanggalKeluar, setTanggalKeluar] = useState(addDaysIso(today, 365));
   const [keperluan, setKeperluan] = useState('');
+
+  const rumdinDraft = useFormDraft<{
+    rumdinId: string;
+    tanggalMasuk: string;
+    tanggalKeluar: string;
+    keperluan: string;
+  }>({
+    formKey: 'permohonan-rumdin',
+    userId: currentUser?.userId,
+    enabled: formOpen,
+    value: { rumdinId, tanggalMasuk, tanggalKeluar, keperluan },
+    hasContent: (val) => Boolean(val.keperluan.trim()),
+    onRestore: (draft) => {
+      if (draft.rumdinId) setRumdinId(draft.rumdinId);
+      if (draft.tanggalMasuk) setTanggalMasuk(draft.tanggalMasuk);
+      if (draft.tanggalKeluar) setTanggalKeluar(draft.tanggalKeluar);
+      if (typeof draft.keperluan === 'string') setKeperluan(draft.keperluan);
+    },
+  });
 
   // Form Rekam / Ubah Riwayat & Permohonan Penghunian Rumah Dinas (Khusus Pelaksana TURT & Admin)
   const [historyFormOpen, setHistoryFormOpen] = useState(false);
@@ -260,7 +296,10 @@ export const RumahDinasView: React.FC = () => {
         keperluan,
       });
       notify('success', `Permohonan penghunian ${rd.namaRumah} berhasil dikirim.`);
+      rumdinDraft.clearDraft();
       setFormOpen(false);
+      setFormStep(0);
+      setMaxStep(0);
       setKeperluan('');
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal mengajukan penghunian.');
@@ -957,82 +996,158 @@ export const RumahDinasView: React.FC = () => {
       <ModalShell
         open={formOpen}
         onClose={() => setFormOpen(false)}
-        title="Permohonan Penghunian Rumah Dinas (< 10 Detik)"
+        title="Permohonan Penghunian Rumah Dinas"
         subtitle="Sistem memvalidasi unit tidak sedang dihuni aktif pada rentang tanggal yang diajukan"
         maxWidthClass="max-w-lg"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Pilih Rumah Dinas
-            </label>
-            <select
-              value={rumdinId}
-              onChange={(e) => setRumdinId(e.target.value)}
-              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            >
-              {snapshot.rumahDinas.map((rd) => (
-                <option key={rd.rumdinId} value={rd.rumdinId}>
-                  {rd.kodeRumah} — {rd.namaRumah} ({rd.statusKondisi})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Tanggal Masuk
-              </label>
-              <input
-                type="date"
-                required
-                value={tanggalMasuk}
-                onChange={(e) => setTanggalMasuk(e.target.value)}
-                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              />
+          <FormStepper
+            steps={RUMDIN_REQUEST_STEPS}
+            currentStep={formStep}
+            maxUnlockedStep={maxStep}
+            onStepChange={setFormStep}
+          />
+
+          {rumdinDraft.restoredAt && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-200">
+              <span>Draf offline tersimpan otomatis dipulihkan.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  rumdinDraft.clearDraft();
+                  setTanggalMasuk(today);
+                  setTanggalKeluar(addDaysIso(today, 365));
+                  setKeperluan('');
+                  setFormStep(0);
+                  setMaxStep(0);
+                }}
+                className="inline-flex shrink-0 items-center gap-1 font-semibold hover:underline"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Buang Draf
+              </button>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Estimasi Tanggal Keluar
-              </label>
-              <input
-                type="date"
-                required
-                min={tanggalMasuk}
-                value={tanggalKeluar}
-                onChange={(e) => setTanggalKeluar(e.target.value)}
-                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              />
+          )}
+
+          {formStep === 0 && (
+            <div className="space-y-3.5">
+              <div>
+                <label className={FORM_LABEL_CLASS}>Pilih Rumah Dinas</label>
+                <select
+                  value={rumdinId}
+                  onChange={(e) => setRumdinId(e.target.value)}
+                  className={FORM_SELECT_CLASS}
+                >
+                  {snapshot.rumahDinas.map((rd) => (
+                    <option key={rd.rumdinId} value={rd.rumdinId}>
+                      {rd.kodeRumah} — {rd.namaRumah} ({rd.statusKondisi})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className={FORM_LABEL_CLASS}>Tanggal Masuk</label>
+                  <input
+                    type="date"
+                    required
+                    value={tanggalMasuk}
+                    onChange={(e) => {
+                      setTanggalMasuk(e.target.value);
+                      if (tanggalKeluar < e.target.value) setTanggalKeluar(e.target.value);
+                    }}
+                    className={`${FORM_INPUT_CLASS} font-mono-tabular`}
+                  />
+                </div>
+                <div>
+                  <label className={FORM_LABEL_CLASS}>Estimasi Tanggal Keluar</label>
+                  <input
+                    type="date"
+                    required
+                    min={tanggalMasuk}
+                    value={tanggalKeluar}
+                    onChange={(e) => setTanggalKeluar(e.target.value)}
+                    className={`${FORM_INPUT_CLASS} font-mono-tabular`}
+                  />
+                </div>
+              </div>
             </div>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Alasan / Keperluan Penempatan
-            </label>
-            <input
-              type="text"
-              required
-              value={keperluan}
-              onChange={(e) => setKeperluan(e.target.value)}
-              placeholder="Contoh: Penempatan pegawai mutasi baru dari KPPN"
-              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-          </div>
-          <div className="flex justify-end gap-2.5 border-t border-[#E5EAF1] pt-4 dark:border-[#1E3557]">
-            <button
-              type="button"
-              onClick={() => setFormOpen(false)}
-              className="min-h-[44px] rounded-lg border border-[#E5EAF1] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-0 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="min-h-[44px] rounded-lg bg-pintu-primary px-5 py-2 text-sm font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-0"
-            >
-              {submitting ? 'Mengirim...' : 'Kirim Permohonan'}
-            </button>
+          )}
+
+          {formStep === 1 && (
+            <div className="space-y-4">
+              {(() => {
+                const chosen = snapshot.rumahDinas.find((r) => r.rumdinId === rumdinId);
+                return (
+                  <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3 text-xs dark:border-[#1E3557] dark:bg-[#091830]">
+                    <p className="font-semibold text-slate-800 dark:text-white">
+                      {chosen ? `${chosen.kodeRumah} — ${chosen.namaRumah}` : 'Unit Rumah Dinas'}
+                    </p>
+                    <p className="font-mono-tabular mt-0.5 text-slate-600 dark:text-slate-300">
+                      {formatTanggalIndo(tanggalMasuk)} s.d. {formatTanggalIndo(tanggalKeluar)}
+                    </p>
+                  </div>
+                );
+              })()}
+              <div>
+                <label className={FORM_LABEL_CLASS}>Alasan / Keperluan Penempatan</label>
+                <input
+                  type="text"
+                  required
+                  value={keperluan}
+                  onChange={(e) => setKeperluan(e.target.value)}
+                  placeholder="Contoh: Penempatan pegawai mutasi baru dari KPPN"
+                  className={FORM_INPUT_CLASS}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-2.5 border-t border-[#E5EAF1] pt-4 dark:border-[#1E3557]">
+            {formStep === 0 ? (
+              <button
+                type="button"
+                onClick={() => setFormOpen(false)}
+                className="min-h-[44px] rounded-xl border border-[#E5EAF1] px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-[40px] dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Batal
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setFormStep(0)}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E5EAF1] px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-[40px] dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Kembali
+              </button>
+            )}
+
+            {formStep === 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!rumdinId) {
+                    notify('error', 'Pilih unit rumah dinas terlebih dahulu.');
+                    return;
+                  }
+                  setMaxStep(1);
+                  setFormStep(1);
+                }}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-pintu-primary px-5 text-sm font-semibold text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-[40px]"
+              >
+                Lanjut
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={submitting}
+                className="min-h-[44px] rounded-xl bg-pintu-primary px-5 text-sm font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-[40px]"
+              >
+                {submitting ? 'Mengirim...' : 'Kirim Permohonan'}
+              </button>
+            )}
           </div>
         </form>
       </ModalShell>

@@ -5,6 +5,12 @@ const webPush =
   (webPushNamespace as unknown as { default?: typeof webPushNamespace }).default ||
   webPushNamespace;
 
+export interface PushCategoryPrefs {
+  agenda: boolean;
+  usulan: boolean;
+  pengumuman: boolean;
+}
+
 export interface StoredPushSubscription {
   subId: string;
   userId: string;
@@ -14,6 +20,7 @@ export interface StoredPushSubscription {
   p256dh: string;
   auth: string;
   deviceLabel?: string;
+  prefs?: Partial<PushCategoryPrefs>;
   isActive: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -109,6 +116,60 @@ function normalizePushRole(rawRole: unknown): string {
   return trimmed;
 }
 
+export function classifyPushCategory(
+  item: Pick<PushDispatchItem, 'title' | 'message' | 'targetTab' | 'tag'>,
+): 'agenda' | 'usulan' | 'pengumuman' | 'other' {
+  const titleLower = String(item.title || '').toLowerCase();
+  const tagLower = String(item.tag || '').toLowerCase();
+  const tabLower = String(item.targetTab || '').toLowerCase();
+
+  // Never mute explicit test notifications or account/security admin notices
+  if (
+    titleLower.includes('uji coba') ||
+    titleLower.includes('tes notifikasi') ||
+    tagLower.startsWith('test-') ||
+    titleLower.includes('reset kata sandi') ||
+    titleLower.includes('pendaftaran akun')
+  ) {
+    return 'other';
+  }
+  if (titleLower.includes('pengumuman') || titleLower.includes('himbauan') || tagLower.includes('pengumuman')) {
+    return 'pengumuman';
+  }
+  if (
+    tabLower === 'dashboard' ||
+    tabLower === 'kalender' ||
+    tabLower === 'rekam-agenda' ||
+    tagLower.startsWith('agenda-') ||
+    titleLower.includes('agenda')
+  ) {
+    return 'agenda';
+  }
+  if (
+    tabLower === 'peminjaman' ||
+    tabLower === 'atk' ||
+    tabLower === 'rumah-dinas' ||
+    tabLower === 'helpdesk' ||
+    tabLower === 'kehadiran' ||
+    tabLower === 'usulan-konten' ||
+    tabLower === 'analisis-media' ||
+    tabLower === 'ruang-pimpinan'
+  ) {
+    return 'usulan';
+  }
+  return 'other';
+}
+
+export function isCategoryEnabledForSubscription(
+  sub: StoredPushSubscription,
+  item: PushDispatchItem,
+): boolean {
+  const category = classifyPushCategory(item);
+  if (category === 'other') return true;
+  if (!sub.prefs || typeof sub.prefs !== 'object') return true;
+  return sub.prefs[category] !== false;
+}
+
 export function matchesSubscriptionTarget(
   sub: StoredPushSubscription,
   item: PushDispatchItem,
@@ -117,6 +178,9 @@ export function matchesSubscriptionTarget(
   if (!sub.endpoint || !sub.p256dh || !sub.auth) return false;
   if (!isValidPushEndpointUrl(sub.endpoint)) return false;
   if (item.excludeUserId && String(sub.userId) === String(item.excludeUserId)) {
+    return false;
+  }
+  if (!isCategoryEnabledForSubscription(sub, item)) {
     return false;
   }
 

@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Car,
   CheckCircle2,
   ClipboardCheck,
@@ -22,8 +24,17 @@ import {
 } from 'lucide-react';
 import { FormAssetAvailabilityStrip, RealTimeAvailabilityWidget } from '../components/AvailabilityWidget';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
+import {
+  FORM_INPUT_CLASS,
+  FORM_LABEL_CLASS,
+  FORM_SELECT_CLASS,
+  FormStepper,
+  SegmentedChoice,
+  type FormStepItem,
+} from '../components/FormStepper';
 import { PegawaiSelectField } from '../components/PegawaiSelectField';
 import { usePintu } from '../context/PintuContext';
+import { clearStoredDraft, useFormDraft } from '../hooks/useFormDraft';
 import { callPintuApi } from '../services/pintuApi';
 import type {
   Kendaraan,
@@ -55,6 +66,12 @@ const JENIS_PEMELIHARAAN_OPTIONS: PemeliharaanJenis[] = [
 
 const JENIS_BBM_OPTIONS = ['Pertamax', 'Pertamax Turbo', 'Pertalite', 'Dexlite', 'Pertamina Dex', 'Solar / Biosolar'];
 
+const LOAN_STEPS: FormStepItem[] = [
+  { id: 'asset', label: 'Pilih Fasilitas', shortLabel: 'Fasilitas' },
+  { id: 'schedule', label: 'Jadwal & Ketersediaan', shortLabel: 'Jadwal' },
+  { id: 'details', label: 'Tujuan & Keperluan', shortLabel: 'Tujuan' },
+];
+
 export const PeminjamanView: React.FC = () => {
   const { snapshot, currentUser, token, performAction, notify, setActiveMenu, peminjamanPrefill, setPeminjamanPrefill } =
     usePintu();
@@ -66,6 +83,8 @@ export const PeminjamanView: React.FC = () => {
   const [approvalTarget, setApprovalTarget] = useState<PeminjamanAset | null>(null);
 
   // Form Pengajuan
+  const [formStep, setFormStep] = useState(0);
+  const [maxStep, setMaxStep] = useState(0);
   const [jenisAset, setJenisAset] = useState<'Kendaraan' | 'Peralatan'>('Kendaraan');
   const [asetId, setAsetId] = useState<string>(snapshot.kendaraan[0]?.kendaraanId || '');
   const [selectedEquipmentIds, setSelectedEquipmentIds] = useState<string[]>([]);
@@ -78,6 +97,54 @@ export const PeminjamanView: React.FC = () => {
   const [penumpang, setPenumpang] = useState(3);
   const [perluSupir, setPerluSupir] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+
+  const loanDraft = useFormDraft<{
+    jenisAset: 'Kendaraan' | 'Peralatan';
+    asetId: string;
+    selectedEquipmentIds: string[];
+    tanggalMulai: string;
+    tanggalSelesai: string;
+    jamMulai: string;
+    jamSelesai: string;
+    tujuan: string;
+    keperluan: string;
+    penumpang: number;
+    perluSupir: boolean;
+  }>({
+    formKey: 'peminjaman-aset',
+    userId: currentUser?.userId,
+    enabled: formOpen,
+    value: {
+      jenisAset,
+      asetId,
+      selectedEquipmentIds,
+      tanggalMulai,
+      tanggalSelesai,
+      jamMulai,
+      jamSelesai,
+      tujuan,
+      keperluan,
+      penumpang,
+      perluSupir,
+    },
+    hasContent: (val) =>
+      Boolean(val.tujuan.trim()) ||
+      Boolean(val.keperluan.trim()) ||
+      val.selectedEquipmentIds.length > 0,
+    onRestore: (draft) => {
+      if (draft.jenisAset) setJenisAset(draft.jenisAset);
+      if (draft.asetId) setAsetId(draft.asetId);
+      if (Array.isArray(draft.selectedEquipmentIds)) setSelectedEquipmentIds(draft.selectedEquipmentIds);
+      if (draft.tanggalMulai) setTanggalMulai(draft.tanggalMulai);
+      if (draft.tanggalSelesai) setTanggalSelesai(draft.tanggalSelesai);
+      if (draft.jamMulai) setJamMulai(draft.jamMulai);
+      if (draft.jamSelesai) setJamSelesai(draft.jamSelesai);
+      if (typeof draft.tujuan === 'string') setTujuan(draft.tujuan);
+      if (typeof draft.keperluan === 'string') setKeperluan(draft.keperluan);
+      if (typeof draft.penumpang === 'number') setPenumpang(draft.penumpang);
+      if (typeof draft.perluSupir === 'boolean') setPerluSupir(draft.perluSupir);
+    },
+  });
 
   // Approval state
   const [driverId, setDriverId] = useState(snapshot.drivers[0]?.driverId || '');
@@ -175,6 +242,9 @@ export const PeminjamanView: React.FC = () => {
     if (peminjamanPrefill.tujuan !== undefined) setTujuan(peminjamanPrefill.tujuan);
     if (peminjamanPrefill.keperluan !== undefined) setKeperluan(peminjamanPrefill.keperluan);
     if (peminjamanPrefill.openForm !== false && canRequest) {
+      clearStoredDraft('peminjaman-aset', currentUser?.userId);
+      setFormStep(0);
+      setMaxStep(0);
       setFormOpen(true);
     }
     setPeminjamanPrefill(null);
@@ -182,6 +252,7 @@ export const PeminjamanView: React.FC = () => {
     peminjamanPrefill,
     setPeminjamanPrefill,
     canRequest,
+    currentUser?.userId,
     snapshot.kendaraan,
     snapshot.peralatan,
   ]);
@@ -367,7 +438,10 @@ export const PeminjamanView: React.FC = () => {
         });
         notify('success', `Permohonan ${created.namaAset} berhasil dikirim.`);
       }
+      loanDraft.clearDraft();
       setFormOpen(false);
+      setFormStep(0);
+      setMaxStep(0);
       setSelectedEquipmentIds([]);
       setPerluSupir(true);
       setTujuan('');
@@ -2005,7 +2079,7 @@ export const PeminjamanView: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Form Pengajuan (< 10 detik) */}
+      {/* Modal Form Pengajuan Multi-Step + Draft Offline PWA */}
       <ModalShell
         open={formOpen}
         onClose={() => setFormOpen(false)}
@@ -2014,272 +2088,346 @@ export const PeminjamanView: React.FC = () => {
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={handleSubmitLoan} className="space-y-4">
-          <div className={`grid gap-3 ${jenisAset === 'Peralatan' ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Jenis Fasilitas</label>
-              <select
-                value={jenisAset}
-                onChange={(e) => {
-                  const j = e.target.value as 'Kendaraan' | 'Peralatan';
-                  setJenisAset(j);
-                  if (j === 'Kendaraan') {
-                    setAsetId(snapshot.kendaraan[0]?.kendaraanId || '');
-                    setPerluSupir(true);
-                  } else {
-                    setAsetId(snapshot.peralatan[0]?.alatId || '');
-                  }
+          <FormStepper
+            steps={LOAN_STEPS}
+            currentStep={formStep}
+            maxUnlockedStep={maxStep}
+            onStepChange={setFormStep}
+          />
+
+          {loanDraft.restoredAt && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-200">
+              <span>Draf offline tersimpan otomatis dipulihkan.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  loanDraft.clearDraft();
+                  setSelectedEquipmentIds([]);
+                  setTanggalMulai(today);
+                  setTanggalSelesai(today);
+                  setJamMulai('08:00');
+                  setJamSelesai('17:00');
+                  setTujuan('');
+                  setKeperluan('');
+                  setPenumpang(3);
+                  setPerluSupir(true);
+                  setFormStep(0);
+                  setMaxStep(0);
                 }}
-                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                className="inline-flex shrink-0 items-center gap-1 font-semibold hover:underline"
               >
-                <option value="Kendaraan">Kendaraan Dinas</option>
-                <option value="Peralatan">Peralatan Elektronik (Laptop/Kamera/Proyektor)</option>
-              </select>
+                <RotateCcw className="h-3 w-3" />
+                Buang Draf
+              </button>
             </div>
-            {jenisAset === 'Kendaraan' ? (
+          )}
+
+          {formStep === 0 && (
+            <div className="space-y-4">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Pilih Unit</label>
-                <select
-                  value={asetId}
-                  onChange={(e) => setAsetId(e.target.value)}
-                  className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-                >
-                  {assetOptions.length === 0 && (
-                    <option value="">Belum ada master kendaraan</option>
-                  )}
-                  {assetOptions.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                <label className={FORM_LABEL_CLASS}>Jenis Fasilitas</label>
+                <SegmentedChoice
+                  ariaLabel="Jenis Fasilitas"
+                  value={jenisAset}
+                  onChange={(j) => {
+                    setJenisAset(j);
+                    if (j === 'Kendaraan') {
+                      setAsetId(snapshot.kendaraan[0]?.kendaraanId || '');
+                      setPerluSupir(true);
+                    } else {
+                      setAsetId(snapshot.peralatan[0]?.alatId || '');
+                    }
+                  }}
+                  options={[
+                    { value: 'Kendaraan', label: 'Kendaraan Dinas', hint: 'Armada operasional' },
+                    { value: 'Peralatan', label: 'Peralatan', hint: 'Laptop, kamera, dll.' },
+                  ]}
+                />
               </div>
-            ) : (
-              <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Peralatan Dipilih ({selectedEquipmentIds.length})
-                  </label>
-                  {selectedEquipmentIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedEquipmentIds([])}
-                      className="text-[11px] font-medium text-rose-600 hover:underline dark:text-rose-400"
+
+              {jenisAset === 'Kendaraan' ? (
+                <div className="space-y-3.5">
+                  <div>
+                    <label className={FORM_LABEL_CLASS}>Pilih Unit Kendaraan</label>
+                    <select
+                      value={asetId}
+                      onChange={(e) => setAsetId(e.target.value)}
+                      className={FORM_SELECT_CLASS}
                     >
-                      Kosongkan pilihan
-                    </button>
-                  )}
+                      {assetOptions.length === 0 && (
+                        <option value="">Belum ada master kendaraan</option>
+                      )}
+                      {assetOptions.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className={FORM_LABEL_CLASS}>Kebutuhan Supir</label>
+                    <SegmentedChoice
+                      ariaLabel="Kebutuhan Supir"
+                      value={perluSupir ? 'dengan' : 'tanpa'}
+                      onChange={(v) => setPerluSupir(v === 'dengan')}
+                      options={[
+                        { value: 'dengan', label: 'Dengan Supir', hint: 'Penugasan driver TURT' },
+                        { value: 'tanpa', label: 'Tanpa Supir', hint: 'Dikemudikan sendiri' },
+                      ]}
+                    />
+                  </div>
                 </div>
-                {selectedEquipmentIds.length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-400">
-                    Centang 1 atau lebih peralatan (mis. 1 laptop dan 1 kamera) pada daftar ketersediaan di bawah.
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] p-2 dark:border-[#1E3557] dark:bg-[#091830]">
-                    {selectedEquipmentIds.map((id) => {
-                      const opt = assetOptions.find((o) => o.id === id);
-                      return (
-                        <span
-                          key={id}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-pintu-primary/30 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 dark:border-pintu-accent/40 dark:bg-[#0C1E3A] dark:text-slate-100"
-                        >
-                          <span>{opt?.label || id}</span>
-                          <button
-                            type="button"
-                            onClick={() => toggleEquipmentId(id)}
-                            aria-label={`Hapus ${opt?.label || id}`}
-                            className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
+              ) : (
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      Peralatan Dipilih ({selectedEquipmentIds.length})
+                    </label>
+                    {selectedEquipmentIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEquipmentIds([])}
+                        className="text-[11px] font-medium text-rose-600 hover:underline dark:text-rose-400"
+                      >
+                        Kosongkan pilihan
+                      </button>
+                    )}
+                  </div>
+                  {selectedEquipmentIds.length > 0 && (
+                    <div className="mb-2 flex flex-wrap gap-1.5 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-2 dark:border-[#1E3557] dark:bg-[#091830]">
+                      {selectedEquipmentIds.map((id) => {
+                        const opt = assetOptions.find((o) => o.id === id);
+                        return (
+                          <span
+                            key={id}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-pintu-primary/30 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 dark:border-pintu-accent/40 dark:bg-[#0C1E3A] dark:text-slate-100"
                           >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </span>
+                            <span>{opt?.label || id}</span>
+                            <button
+                              type="button"
+                              onClick={() => toggleEquipmentId(id)}
+                              aria-label={`Hapus ${opt?.label || id}`}
+                              className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <p className="rounded-xl border border-dashed border-[#DCE3EE] bg-[#F8FAFC] px-3 py-2 text-xs text-slate-500 dark:border-[#243B61] dark:bg-[#091830] dark:text-slate-400">
+                    Centang 1 atau lebih peralatan pada langkah Jadwal &amp; Ketersediaan berikutnya, atau langsung pilih di sini:
+                  </p>
+                  <div className="mt-2 grid max-h-44 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                    {assetOptions.map((o) => {
+                      const checked = selectedEquipmentIds.includes(o.id);
+                      return (
+                        <button
+                          key={o.id}
+                          type="button"
+                          onClick={() => toggleEquipmentId(o.id)}
+                          className={`flex min-h-[40px] items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
+                            checked
+                              ? 'border-pintu-primary bg-pintu-primary/8 text-pintu-ink dark:border-pintu-accent dark:bg-pintu-accent/15 dark:text-pintu-accent-dark'
+                              : 'border-[#E5EAF1] bg-white text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0A162B] dark:text-slate-200'
+                          }`}
+                        >
+                          <Laptop className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">{o.label}</span>
+                        </button>
                       );
                     })}
                   </div>
-                )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {formStep === 1 && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div>
+                  <label className={FORM_LABEL_CLASS}>Tgl Mulai</label>
+                  <input
+                    type="date"
+                    required
+                    value={tanggalMulai}
+                    onChange={(e) => {
+                      setTanggalMulai(e.target.value);
+                      if (tanggalSelesai < e.target.value) setTanggalSelesai(e.target.value);
+                    }}
+                    className={`${FORM_INPUT_CLASS} font-mono-tabular px-2.5 text-xs`}
+                  />
+                </div>
+                <div>
+                  <label className={FORM_LABEL_CLASS}>Tgl Selesai</label>
+                  <input
+                    type="date"
+                    required
+                    min={tanggalMulai}
+                    value={tanggalSelesai}
+                    onChange={(e) => setTanggalSelesai(e.target.value)}
+                    className={`${FORM_INPUT_CLASS} font-mono-tabular px-2.5 text-xs`}
+                  />
+                </div>
+                <div>
+                  <label className={FORM_LABEL_CLASS}>Jam Mulai</label>
+                  <input
+                    type="time"
+                    required
+                    value={jamMulai}
+                    onChange={(e) => setJamMulai(e.target.value)}
+                    className={`${FORM_INPUT_CLASS} font-mono-tabular px-2.5 text-xs`}
+                  />
+                </div>
+                <div>
+                  <label className={FORM_LABEL_CLASS}>Jam Selesai</label>
+                  <input
+                    type="time"
+                    required
+                    value={jamSelesai}
+                    onChange={(e) => setJamSelesai(e.target.value)}
+                    className={`${FORM_INPUT_CLASS} font-mono-tabular px-2.5 text-xs`}
+                  />
+                </div>
               </div>
-            )}
-          </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Tgl Mulai</label>
-              <input
-                type="date"
-                required
-                value={tanggalMulai}
-                onChange={(e) => {
-                  setTanggalMulai(e.target.value);
-                  if (tanggalSelesai < e.target.value) setTanggalSelesai(e.target.value);
-                }}
-                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+              <FormAssetAvailabilityStrip
+                jenisAset={jenisAset}
+                selectedAsetId={asetId}
+                multiSelect={jenisAset === 'Peralatan'}
+                selectedAsetIds={selectedEquipmentIds}
+                tanggalMulai={tanggalMulai}
+                tanggalSelesai={tanggalSelesai}
+                jamMulai={jamMulai}
+                jamSelesai={jamSelesai}
+                onSelectAsetId={(id) => setAsetId(id)}
+                onToggleAsetId={toggleEquipmentId}
               />
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Tgl Selesai</label>
-              <input
-                type="date"
-                required
-                min={tanggalMulai}
-                value={tanggalSelesai}
-                onChange={(e) => setTanggalSelesai(e.target.value)}
-                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Jam Mulai</label>
-              <input
-                type="time"
-                required
-                value={jamMulai}
-                onChange={(e) => setJamMulai(e.target.value)}
-                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Jam Selesai</label>
-              <input
-                type="time"
-                required
-                value={jamSelesai}
-                onChange={(e) => setJamSelesai(e.target.value)}
-                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              />
-            </div>
-          </div>
+          )}
 
-          <FormAssetAvailabilityStrip
-            jenisAset={jenisAset}
-            selectedAsetId={asetId}
-            multiSelect={jenisAset === 'Peralatan'}
-            selectedAsetIds={selectedEquipmentIds}
-            tanggalMulai={tanggalMulai}
-            tanggalSelesai={tanggalSelesai}
-            jamMulai={jamMulai}
-            jamSelesai={jamSelesai}
-            onSelectAsetId={(id) => setAsetId(id)}
-            onToggleAsetId={toggleEquipmentId}
-          />
+          {formStep === 2 && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3 text-xs dark:border-[#1E3557] dark:bg-[#091830]">
+                <p className="font-semibold text-slate-800 dark:text-white">
+                  {jenisAset === 'Kendaraan'
+                    ? assetOptions.find((o) => o.id === asetId)?.label || 'Kendaraan Dinas'
+                    : `${selectedEquipmentIds.length} Peralatan dipilih`}
+                  {jenisAset === 'Kendaraan' ? ` · ${perluSupir ? 'Dengan Supir' : 'Tanpa Supir'}` : ''}
+                </p>
+                <p className="font-mono-tabular mt-0.5 text-slate-600 dark:text-slate-300">
+                  {formatTanggalIndo(tanggalMulai)}
+                  {tanggalSelesai !== tanggalMulai ? ` s.d. ${formatTanggalIndo(tanggalSelesai)}` : ''} · {jamMulai}–{jamSelesai} WIB
+                </p>
+              </div>
 
-          {jenisAset === 'Kendaraan' && (
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Kebutuhan Supir
-              </label>
-              <div role="radiogroup" aria-label="Kebutuhan Supir" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={perluSupir}
-                  onClick={() => setPerluSupir(true)}
-                  className={`flex min-h-[44px] items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors ${
-                    perluSupir
-                      ? 'border-pintu-primary bg-pintu-primary/[0.06] ring-1 ring-pintu-primary/30 dark:border-pintu-accent dark:bg-pintu-accent/15 dark:ring-pintu-accent/40'
-                      : 'border-[#E5EAF1] bg-white hover:bg-slate-50 dark:border-[#243B61] dark:bg-[#0A162B] dark:hover:bg-[#152A4A]'
-                  }`}
-                >
-                  <UserCheck
-                    className={`mt-0.5 h-4 w-4 shrink-0 ${
-                      perluSupir ? 'text-pintu-primary dark:text-pintu-accent' : 'text-slate-400'
-                    }`}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label className={FORM_LABEL_CLASS}>Tujuan / Lokasi Penggunaan</label>
+                  <input
+                    type="text"
+                    required
+                    value={tujuan}
+                    onChange={(e) => setTujuan(e.target.value)}
+                    placeholder="Contoh: KPPN Kotabumi / Aula Kanwil"
+                    className={FORM_INPUT_CLASS}
                   />
-                  <span className="min-w-0">
-                    <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      Dengan Supir
-                    </span>
-                    <span className="mt-0.5 block text-[11px] leading-snug text-slate-500 dark:text-slate-300">
-                      Memerlukan penugasan driver dari TURT
-                    </span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={!perluSupir}
-                  onClick={() => setPerluSupir(false)}
-                  className={`flex min-h-[44px] items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors ${
-                    !perluSupir
-                      ? 'border-pintu-primary bg-pintu-primary/[0.06] ring-1 ring-pintu-primary/30 dark:border-pintu-accent dark:bg-pintu-accent/15 dark:ring-pintu-accent/40'
-                      : 'border-[#E5EAF1] bg-white hover:bg-slate-50 dark:border-[#243B61] dark:bg-[#0A162B] dark:hover:bg-[#152A4A]'
-                  }`}
-                >
-                  <Car
-                    className={`mt-0.5 h-4 w-4 shrink-0 ${
-                      !perluSupir ? 'text-pintu-primary dark:text-pintu-accent' : 'text-slate-400'
-                    }`}
+                </div>
+                <div>
+                  <label className={FORM_LABEL_CLASS}>Jml Penumpang</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={penumpang}
+                    onChange={(e) => setPenumpang(Number(e.target.value))}
+                    className={`${FORM_INPUT_CLASS} font-mono-tabular`}
                   />
-                  <span className="min-w-0">
-                    <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      Tanpa Supir
-                    </span>
-                    <span className="mt-0.5 block text-[11px] leading-snug text-slate-500 dark:text-slate-300">
-                      Dikemudikan sendiri tanpa driver TURT
-                    </span>
-                  </span>
-                </button>
+                </div>
+              </div>
+
+              <div>
+                <label className={FORM_LABEL_CLASS}>Keperluan Dinas</label>
+                <input
+                  type="text"
+                  required
+                  value={keperluan}
+                  onChange={(e) => setKeperluan(e.target.value)}
+                  placeholder="Contoh: Monev Penyaluran Dana Desa & Dokumentasi"
+                  className={FORM_INPUT_CLASS}
+                />
               </div>
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Tujuan / Lokasi Penggunaan
-              </label>
-              <input
-                type="text"
-                required
-                value={tujuan}
-                onChange={(e) => setTujuan(e.target.value)}
-                placeholder="Contoh: KPPN Kotabumi / Aula Kanwil"
-                className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Jml Penumpang/Pengguna
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={20}
-                value={penumpang}
-                onChange={(e) => setPenumpang(Number(e.target.value))}
-                className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-              />
-            </div>
-          </div>
+          <div className="flex items-center justify-between gap-2.5 border-t border-[#E5EAF1] pt-4 dark:border-[#1E3557]">
+            {formStep === 0 ? (
+              <button
+                type="button"
+                onClick={() => setFormOpen(false)}
+                className="min-h-[44px] rounded-xl border border-[#E5EAF1] px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-[40px] dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Batal
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setFormStep((s) => Math.max(0, s - 1))}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E5EAF1] px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-[40px] dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Kembali
+              </button>
+            )}
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Keperluan Dinas</label>
-            <input
-              type="text"
-              required
-              value={keperluan}
-              onChange={(e) => setKeperluan(e.target.value)}
-              placeholder="Contoh: Monev Penyaluran Dana Desa & Dokumentasi"
-              className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2.5 border-t border-[#E5EAF1] pt-4 dark:border-[#1E3557]">
-            <button
-              type="button"
-              onClick={() => setFormOpen(false)}
-              className="rounded-lg border border-[#E5EAF1] px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={submitting || (jenisAset === 'Peralatan' && selectedEquipmentIds.length === 0)}
-              className="rounded-lg bg-pintu-primary px-5 py-2 text-sm font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50"
-            >
-              {submitting
-                ? 'Mengajukan...'
-                : jenisAset === 'Peralatan' && selectedEquipmentIds.length > 1
-                  ? `Kirim Permohonan (${selectedEquipmentIds.length} Peralatan)`
-                  : 'Kirim Permohonan'}
-            </button>
+            {formStep < 2 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (formStep === 0) {
+                    if (jenisAset === 'Kendaraan' && !asetId) {
+                      notify('error', 'Pilih unit kendaraan terlebih dahulu.');
+                      return;
+                    }
+                    setMaxStep((m) => Math.max(m, 1));
+                    setFormStep(1);
+                    return;
+                  }
+                  if (jenisAset === 'Peralatan' && selectedEquipmentIds.length === 0) {
+                    notify('error', 'Pilih minimal 1 peralatan sebelum melanjutkan.');
+                    return;
+                  }
+                  if (!tanggalMulai || !tanggalSelesai || tanggalSelesai < tanggalMulai) {
+                    notify('error', 'Periksa rentang tanggal peminjaman.');
+                    return;
+                  }
+                  if (jamSelesai <= jamMulai) {
+                    notify('error', 'Jam selesai harus lebih akhir dari jam mulai.');
+                    return;
+                  }
+                  setMaxStep(2);
+                  setFormStep(2);
+                }}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-pintu-primary px-5 text-sm font-semibold text-pintu-on-primary hover:bg-pintu-secondary sm:min-h-[40px]"
+              >
+                Lanjut
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={submitting || (jenisAset === 'Peralatan' && selectedEquipmentIds.length === 0)}
+                className="min-h-[44px] rounded-xl bg-pintu-primary px-5 text-sm font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-[40px]"
+              >
+                {submitting
+                  ? 'Mengajukan...'
+                  : jenisAset === 'Peralatan' && selectedEquipmentIds.length > 1
+                    ? `Kirim (${selectedEquipmentIds.length} Peralatan)`
+                    : 'Kirim Permohonan'}
+              </button>
+            )}
           </div>
         </form>
       </ModalShell>

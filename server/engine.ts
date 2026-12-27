@@ -625,6 +625,19 @@ export class PintuEngine {
     if (!Array.isArray(this.state.pushSubscriptions)) {
       this.state.pushSubscriptions = [];
     }
+    const rawPrefs =
+      payload.prefs && typeof payload.prefs === 'object'
+        ? (payload.prefs as Record<string, unknown>)
+        : null;
+    const sanitizePrefs = (
+      input: Record<string, unknown>,
+      fallback?: { agenda?: boolean; usulan?: boolean; pengumuman?: boolean },
+    ) => ({
+      agenda: typeof input.agenda === 'boolean' ? input.agenda : fallback?.agenda ?? true,
+      usulan: typeof input.usulan === 'boolean' ? input.usulan : fallback?.usulan ?? true,
+      pengumuman:
+        typeof input.pengumuman === 'boolean' ? input.pengumuman : fallback?.pengumuman ?? true,
+    });
     const existing = this.state.pushSubscriptions.find((s) => s.endpoint === endpoint);
     if (existing) {
       existing.userId = actor.userId;
@@ -633,6 +646,11 @@ export class PintuEngine {
       existing.p256dh = p256dh;
       existing.auth = auth;
       existing.deviceLabel = deviceLabel;
+      if (rawPrefs) {
+        existing.prefs = sanitizePrefs(rawPrefs, existing.prefs);
+      } else if (!existing.prefs) {
+        existing.prefs = { agenda: true, usulan: true, pengumuman: true };
+      }
       existing.isActive = true;
       existing.updatedAt = nowIso;
       this.saveToDisk(this.state);
@@ -641,10 +659,14 @@ export class PintuEngine {
         userId: existing.userId,
         roles: [...existing.roles],
         activeRole,
+        prefs: existing.prefs,
         isActive: true,
         updatedAt: nowIso,
       };
     }
+    const nextPrefs = rawPrefs
+      ? sanitizePrefs(rawPrefs)
+      : { agenda: true, usulan: true, pengumuman: true };
     const rec: StoredPushSubscription = {
       subId: `PSUB-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       userId: actor.userId,
@@ -654,6 +676,7 @@ export class PintuEngine {
       p256dh,
       auth,
       deviceLabel,
+      prefs: nextPrefs,
       isActive: true,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -665,6 +688,7 @@ export class PintuEngine {
       userId: rec.userId,
       roles: [...rec.roles],
       activeRole,
+      prefs: rec.prefs,
       isActive: true,
       updatedAt: nowIso,
     };

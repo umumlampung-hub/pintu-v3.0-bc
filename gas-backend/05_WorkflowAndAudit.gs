@@ -436,6 +436,19 @@ function readActivePushSubscriptions_() {
     var parsedRoles = typeof normalizeRolesList_ === 'function'
       ? normalizeRolesList_(r.rolesJson, [])
       : (function () { try { return JSON.parse(r.rolesJson || '[]'); } catch (e) { return []; } })();
+    var parsedPrefs = { agenda: true, usulan: true, pengumuman: true };
+    if (r.prefsJson) {
+      try {
+        var rawP = JSON.parse(String(r.prefsJson));
+        if (rawP && typeof rawP === 'object') {
+          parsedPrefs = {
+            agenda: typeof rawP.agenda === 'boolean' ? rawP.agenda : true,
+            usulan: typeof rawP.usulan === 'boolean' ? rawP.usulan : true,
+            pengumuman: typeof rawP.pengumuman === 'boolean' ? rawP.pengumuman : true
+          };
+        }
+      } catch (ePrefs) {}
+    }
     result.push({
       subId: String(r.subId || ''),
       userId: String(r.userId || ''),
@@ -445,6 +458,7 @@ function readActivePushSubscriptions_() {
       p256dh: String(r.p256dh || ''),
       auth: String(r.auth || ''),
       deviceLabel: String(r.deviceLabel || ''),
+      prefs: parsedPrefs,
       isActive: true,
       createdAt: String(r.createdAt || ''),
       updatedAt: String(r.updatedAt || '')
@@ -475,7 +489,7 @@ function savePushSubscription_(actor, payload) {
     }
   }
   if (existing) {
-    var upd = updateRecordById_('DB_AUDIT', 'PushSubscriptions', 'subId', existing.subId, {
+    var updPatch = {
       userId: actor.userId,
       unitId: actor.unitId || '',
       rolesJson: JSON.stringify(activeRoles),
@@ -484,7 +498,15 @@ function savePushSubscription_(actor, payload) {
       deviceLabel: deviceLabel,
       isActive: true,
       updatedAt: nowIso
-    });
+    };
+    if (payload && payload.prefs && typeof payload.prefs === 'object') {
+      updPatch.prefsJson = JSON.stringify({
+        agenda: payload.prefs.agenda !== false,
+        usulan: payload.prefs.usulan !== false,
+        pengumuman: payload.prefs.pengumuman !== false
+      });
+    }
+    var upd = updateRecordById_('DB_AUDIT', 'PushSubscriptions', 'subId', existing.subId, updPatch);
     return {
       subId: upd.subId,
       userId: upd.userId,

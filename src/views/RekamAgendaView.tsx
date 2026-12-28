@@ -22,6 +22,7 @@ import {
 } from '../components/FormStepper';
 import { usePintu } from '../context/PintuContext';
 import type { AgendaPrioritas } from '../types/pintu';
+import { isFlexibleExternalRoom } from '../utils/availability';
 import { formatTanggalIndo, getTodayWib } from '../utils/formatters';
 import { isAgendaInUserUnit, isSekpim2AgendaScopedToUnit } from '../utils/rbac';
 
@@ -109,6 +110,7 @@ export const RekamAgendaView: React.FC = () => {
   const [loanKeperluan, setLoanKeperluan] = useState('');
 
   const selectedRoom = snapshot.ruangan.find((r) => r.ruanganId === ruanganId);
+  const isFlexibleRoom = !ruanganId || isFlexibleExternalRoom(selectedRoom);
   const effectiveLokasi = lokasiCustom || selectedRoom?.namaRuangan || '';
   const isVirtual =
     Boolean(selectedRoom?.isVirtualDefault) ||
@@ -138,12 +140,14 @@ export const RekamAgendaView: React.FC = () => {
         return `Bentrok jadwal pimpinan pada ${ag.tanggal} (${ag.jamMulai}–${ag.jamSelesai}): "${ag.judul}"`;
       }
       const agVirt = ag.isVirtual || /virtual|zoom|teams/i.test(ag.lokasi);
-      if (!isVirtual && !agVirt && ag.ruanganId === ruanganId) {
+      const agRoom = snapshot.ruangan.find((r) => r.ruanganId === ag.ruanganId);
+      const agFlexible = !ag.ruanganId || isFlexibleExternalRoom(agRoom);
+      if (!isVirtual && !agVirt && !isFlexibleRoom && !agFlexible && ag.ruanganId === ruanganId) {
         return `Bentrok ruang rapat "${ag.lokasi}" pada ${ag.tanggal} (${ag.jamMulai}–${ag.jamSelesai})`;
       }
     }
     return null;
-  }, [snapshot.agenda, editingAgenda, tanggalMulai, tanggalSelesai, isMultiDay, jamMulai, jamSelesai, pimpinanId, ruanganId, isVirtual]);
+  }, [snapshot.agenda, snapshot.ruangan, editingAgenda, tanggalMulai, tanggalSelesai, isMultiDay, jamMulai, jamSelesai, pimpinanId, ruanganId, isVirtual, isFlexibleRoom]);
 
   const scheduleConflict = useMemo(() => {
     if (toMins(jamSelesai) <= toMins(jamMulai)) {

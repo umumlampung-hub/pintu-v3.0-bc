@@ -40,6 +40,11 @@ function isVirtualLocation_(lokasi) {
   return low.indexOf('virtual') !== -1 || low.indexOf('zoom') !== -1 || low.indexOf('teams') !== -1;
 }
 
+function isFlexibleExternalRoom_(room) {
+  if (!room) return false;
+  return /\blainnya\b|luar\s*kantor|eksternal/i.test(String(room.namaRuangan || ''));
+}
+
 function sanitizeOptionalHttpUrl_(rawUrl, fieldLabel) {
   if (rawUrl === undefined || rawUrl === null) return '';
   var trimmed = String(rawUrl).replace(/^\s+|\s+$/g, '');
@@ -66,6 +71,11 @@ function saveAgendaWithValidation_(actor, payload) {
     var existingAgendas = readTable_('DB_OPERATIONAL', 'Agenda');
     var existingLoans = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
     var vehicles = readTable_('DB_CORE', 'Kendaraan');
+    var ruanganRows = readTable_('DB_CORE', 'Ruangan');
+    var ruanganById = {};
+    for (var ri = 0; ri < ruanganRows.length; ri++) {
+      ruanganById[String(ruanganRows[ri].ruanganId)] = ruanganRows[ri];
+    }
     var actorRolesAg = actor && Array.isArray(actor.roles) ? actor.roles : [];
     var isScopedSekpim2Ag =
       actorRolesAg.indexOf('Sekretaris Pimpinan Tingkat 2') !== -1 &&
@@ -116,6 +126,8 @@ function saveAgendaWithValidation_(actor, payload) {
     }
 
     var isVirt = Boolean(payload.isVirtual) || isVirtualLocation_(payload.lokasi);
+    var reqRoomId = String(payload.ruanganId || '').trim();
+    var isFlexibleSelected = !reqRoomId || isFlexibleExternalRoom_(ruanganById[reqRoomId]);
 
     // 1. Cek konflik seluruh hari terlebih dahulu sebelum menulis data
     for (var d = 0; d < dates.length; d++) {
@@ -130,7 +142,15 @@ function saveAgendaWithValidation_(actor, payload) {
           if (a.pimpinanId === payload.pimpinanId) {
             throw new Error('Bentrok Pimpinan pada ' + tgl + ' (' + a.jamMulai + '-' + a.jamSelesai + '): ' + a.judul);
           }
-          if (!isVirt && !isVirtualLocation_(a.lokasi) && a.ruanganId === payload.ruanganId) {
+          var exRoomId = String(a.ruanganId || '').trim();
+          var isFlexibleExisting = !exRoomId || isFlexibleExternalRoom_(ruanganById[exRoomId]);
+          if (
+            !isVirt &&
+            !isVirtualLocation_(a.lokasi) &&
+            !isFlexibleSelected &&
+            !isFlexibleExisting &&
+            exRoomId === reqRoomId
+          ) {
             throw new Error('Bentrok Ruangan pada ' + tgl + ' (' + a.jamMulai + '-' + a.jamSelesai + '): ' + a.lokasi);
           }
         }

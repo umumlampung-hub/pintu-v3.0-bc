@@ -178,6 +178,11 @@ function isVirtualLocation(lokasi: string): boolean {
   return low.includes('virtual') || low.includes('zoom') || low.includes('teams');
 }
 
+function isFlexibleExternalRoom(room?: { namaRuangan?: string } | null): boolean {
+  if (!room) return false;
+  return /\blainnya\b|luar\s*kantor|eksternal/i.test(String(room.namaRuangan || ''));
+}
+
 function normalizeUserRoleValue(rawRole: unknown): UserRole {
   const trimmed = String(rawRole || '').trim();
   if (trimmed === 'Pelaksana SDM') {
@@ -2030,6 +2035,9 @@ export class PintuEngine {
           }
         }
 
+        const selectedRoomObj = this.state.snapshot.ruangan.find((r) => r.ruanganId === ruanganId);
+        const isFlexibleSelected = !ruanganId || isFlexibleExternalRoom(selectedRoomObj);
+
         for (const tgl of dates) {
           for (const existing of this.state.snapshot.agenda) {
             if (editingId && existing.agendaId === editingId) continue;
@@ -2041,7 +2049,18 @@ export class PintuEngine {
                   `Bentrok jadwal pimpinan pada ${tgl} (${existing.jamMulai}–${existing.jamSelesai}): "${existing.judul}"`,
                 );
               }
-              if (!isVirt && !isVirtualLocation(existing.lokasi) && existing.ruanganId === ruanganId) {
+              const existingRoomObj = this.state.snapshot.ruangan.find(
+                (r) => r.ruanganId === existing.ruanganId,
+              );
+              const isFlexibleExisting =
+                !existing.ruanganId || isFlexibleExternalRoom(existingRoomObj);
+              if (
+                !isVirt &&
+                !isVirtualLocation(existing.lokasi) &&
+                !isFlexibleSelected &&
+                !isFlexibleExisting &&
+                existing.ruanganId === ruanganId
+              ) {
                 throw new Error(
                   `Bentrok penggunaan ruangan ${existing.lokasi} pada ${tgl} (${existing.jamMulai}–${existing.jamSelesai})`,
                 );

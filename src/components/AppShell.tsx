@@ -195,7 +195,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     }
     const today = getTodayWib();
     const nowWindow = getQuickAvailabilityWindow('now');
-    const physicalRooms = getRoomAvailability(snapshot, nowWindow).filter((r) => r.status !== 'Virtual');
+    const physicalRooms = getRoomAvailability(snapshot, nowWindow).filter((r) => r.status !== 'Virtual' && r.status !== 'Fleksibel');
     const vehicles = getVehicleAvailability(snapshot, nowWindow);
     const activeKinerjaLinks = (snapshot.config.kinerjaLinks || []).filter((k) => k && k.aktif !== false);
     const countSub = (sub: string) =>

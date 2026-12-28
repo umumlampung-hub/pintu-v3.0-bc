@@ -20,8 +20,15 @@ export interface AvailabilityRange {
 
 export interface RoomAvailabilityItem {
   room: Ruangan;
-  status: 'Tersedia' | 'Terpakai' | 'Virtual';
+  status: 'Tersedia' | 'Terpakai' | 'Virtual' | 'Fleksibel';
   conflicts: AgendaItem[];
+}
+
+export function isFlexibleExternalRoom(
+  room?: Pick<Ruangan, 'namaRuangan'> | null,
+): boolean {
+  if (!room) return false;
+  return /\blainnya\b|luar\s*kantor|eksternal/i.test(String(room.namaRuangan || ''));
 }
 
 export interface VehicleAvailabilityItem {
@@ -124,6 +131,9 @@ export function getRoomAvailability(
     const isVirtualRoom = room.isVirtualDefault || /virtual|zoom|teams/i.test(room.namaRuangan);
     if (isVirtualRoom) {
       return { room, status: 'Virtual', conflicts: [] };
+    }
+    if (isFlexibleExternalRoom(room)) {
+      return { room, status: 'Fleksibel', conflicts: [] };
     }
     const conflicts = activeAgendas.filter((ag) => ag.ruanganId === room.ruanganId);
     return {

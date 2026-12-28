@@ -107,7 +107,7 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
     [snapshot, activeRange],
   );
 
-  const physicalRooms = rooms.filter((r) => r.status !== 'Virtual');
+  const physicalRooms = rooms.filter((r) => r.status !== 'Virtual' && r.status !== 'Fleksibel');
   const freePhysicalRoomsCount = physicalRooms.filter((r) => r.status === 'Tersedia').length;
   const freeVehiclesCount = vehicles.filter((v) => v.status === 'Tersedia').length;
   const freeEquipmentCount = equipments.filter((e) => e.status === 'Tersedia').length;
@@ -480,7 +480,7 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                     <div className="space-y-2">
                       {(isCompactAllPreview ? rooms.slice(0, 4) : pagedRooms.rows).map((item) => {
                         const conflict = item.conflicts[0];
-                        const canBookThisRoom = (item.status === 'Tersedia' || item.status === 'Virtual') && canBookAgenda && onPickRoom;
+                        const canBookThisRoom = (item.status === 'Tersedia' || item.status === 'Virtual' || item.status === 'Fleksibel') && canBookAgenda && onPickRoom;
                         return (
                           <div
                             key={item.room.ruanganId}
@@ -693,7 +693,7 @@ export const FormRoomAvailabilityPanel: React.FC<FormRoomAvailabilityPanelProps>
   if (rooms.length === 0) return null;
 
   const freeCount = rooms.filter((r) => r.status === 'Tersedia').length;
-  const physicalCount = rooms.filter((r) => r.status !== 'Virtual').length;
+  const physicalCount = rooms.filter((r) => r.status !== 'Virtual' && r.status !== 'Fleksibel').length;
 
   return (
     <div className="rounded-xl border border-[#E5EAF1] bg-[#F3F5F9]/80 p-3.5 dark:border-[#243B61] dark:bg-[#0A162B]">

@@ -334,10 +334,13 @@ function doPost(e) {
       case 'updateAgendaStatus':
         requireRoles(['Admin', 'Sekretaris Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 2', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2']);
         var updAgScope = getSekpim2ScopedUnitId(['Admin', 'Sekretaris Pimpinan Tingkat 1', 'Pimpinan Tingkat 1', 'Pimpinan Tingkat 2']);
+        var vehActionGas = String(payload.vehicleAction || 'keep').trim();
+        var isDelUpdGas = Boolean(payload.updates && ('delegasiUnitId' in payload.updates || 'delegasiNama' in payload.updates));
+        var needAgRowGas = Boolean(updAgScope || (payload.updates && 'status' in payload.updates) || isDelUpdGas || vehActionGas === 'change' || vehActionGas === 'cancel');
+        var agRowsUpd = needAgRowGas ? readTable_('DB_OPERATIONAL', 'Agenda') : [];
+        var agTargetUpd = null;
         var prevAgStatus = '';
-        if (updAgScope || (payload.updates && 'status' in payload.updates)) {
-          var agRowsUpd = readTable_('DB_OPERATIONAL', 'Agenda');
-          var agTargetUpd = null;
+        if (needAgRowGas) {
           for (var uai = 0; uai < agRowsUpd.length; uai++) {
             if (String(agRowsUpd[uai].agendaId) === String(payload.agendaId)) { agTargetUpd = agRowsUpd[uai]; break; }
           }
@@ -347,9 +350,207 @@ function doPost(e) {
           }
           prevAgStatus = String(agTargetUpd.status || '');
         }
-        if (payload.updates && ('delegasiUnitId' in payload.updates || 'delegasiNama' in payload.updates)) {
+        if (isDelUpdGas || vehActionGas === 'change' || vehActionGas === 'cancel') {
           requireRoles(['Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 1', 'Admin']);
+          var allUnitsTier = readTable_('DB_CORE', 'UnitKerja');
+          var allUsersTier = readTable_('DB_CORE', 'Users');
+          var tier1UnitMap = {};
+          var tier1UserMap = {};
+          var tier1NameMap = {};
+          for (var t1u = 0; t1u < allUnitsTier.length; t1u++) {
+            if (Number(allUnitsTier[t1u].tingkatPimpinan) === 1) {
+              tier1UnitMap[String(allUnitsTier[t1u].unitId)] = true;
+              tier1NameMap[String(allUnitsTier[t1u].namaPimpinan || '').trim().toLowerCase()] = true;
+            }
+          }
+          for (var t1p = 0; t1p < allUsersTier.length; t1p++) {
+            var pRoles = [];
+            try { pRoles = JSON.parse(allUsersTier[t1p].rolesJson || '[]'); } catch (e) {}
+            if (pRoles.indexOf('Pimpinan Tingkat 1') !== -1) {
+              tier1UserMap[String(allUsersTier[t1p].userId)] = true;
+              tier1NameMap[String(allUsersTier[t1p].nama || '').trim().toLowerCase()] = true;
+            }
+          }
+          var isTier1AgGas = Boolean(
+            tier1UnitMap[String(agTargetUpd.pimpinanId)] ||
+            tier1UserMap[String(agTargetUpd.pimpinanId)] ||
+            tier1NameMap[String(agTargetUpd.namaPimpinan || '').trim().toLowerCase()]
+          );
+          if (!isTier1AgGas) {
+            throw new Error('Delegasi hanya dapat dilakukan pada agenda yang dipimpin langsung oleh Pimpinan Tingkat 1.');
+          }
         }
+
+        var vehSummaryGas = '';
+        var vehNoteGas = String(payload.vehicleNote || '').trim();
+        var noteSuffixGas = vehNoteGas ? (' (Catatan: ' + vehNoteGas + ')') : '';
+        var delLabelGas = String(
+          (payload.updates && (payload.updates.delegasiNama || payload.updates.delegasiUnitId)) ||
+          (agTargetUpd && (agTargetUpd.delegasiNama || agTargetUpd.delegasiUnitId)) ||
+          'Pimpinan Tingkat 2'
+        ).trim();
+
+        var syncVehStatusGas = function (vehIdTarget, loansList) {
+          if (!vehIdTarget) return;
+          try {
+            var hasActV = loansList.some(function (ln) {
+              return ln.jenisAset === 'Kendaraan' &&
+                String(ln.asetId) === String(vehIdTarget) &&
+                (ln.status === 'Disetujui' || ln.status === 'Digunakan');
+            });
+            var kRows = readTable_('DB_CORE', 'Kendaraan');
+            for (var ki = 0; ki < kRows.length; ki++) {
+              if (String(kRows[ki].kendaraanId) === String(vehIdTarget) && kRows[ki].status !== 'Perawatan') {
+                var nextVSt = hasActV ? 'Digunakan' : 'Tersedia';
+                if (kRows[ki].status !== nextVSt) {
+                  updateRecordById_('DB_CORE', 'Kendaraan', 'kendaraanId', kRows[ki].kendaraanId, { status: nextVSt });
+                }
+                break;
+              }
+            }
+          } catch (eSyncV) {}
+        };
+
+        var syncDrvStatusGas = function (drvIdTarget, loansList) {
+          if (!drvIdTarget) return;
+          try {
+            var hasActD = loansList.some(function (ln) {
+              return String(ln.driverId || '') === String(drvIdTarget) &&
+                (ln.status === 'Disetujui' || ln.status === 'Digunakan');
+            });
+            var dRows = readTable_('DB_CORE', 'Drivers');
+            for (var di2 = 0; di2 < dRows.length; di2++) {
+              if (String(dRows[di2].driverId) === String(drvIdTarget) && dRows[di2].status !== 'Izin') {
+                var nextDSt = hasActD ? 'Bertugas' : 'Siaga';
+                if (dRows[di2].status !== nextDSt) {
+                  updateRecordById_('DB_CORE', 'Drivers', 'driverId', dRows[di2].driverId, { status: nextDSt });
+                }
+                break;
+              }
+            }
+          } catch (eSyncD) {}
+        };
+
+        if (vehActionGas === 'cancel' || vehActionGas === 'change') {
+          var linkedPinjamId = String((agTargetUpd && agTargetUpd.peminjamanMobilId) || '').trim();
+          if (!linkedPinjamId) {
+            throw new Error('Agenda ini tidak memiliki peminjaman kendaraan terkait.');
+          }
+          var allLoansGas = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
+          var linkedLoanGas = null;
+          for (var lgi = 0; lgi < allLoansGas.length; lgi++) {
+            if (String(allLoansGas[lgi].pinjamId) === linkedPinjamId && allLoansGas[lgi].jenisAset === 'Kendaraan') {
+              linkedLoanGas = allLoansGas[lgi];
+              break;
+            }
+          }
+          if (!linkedLoanGas) {
+            throw new Error('Data peminjaman kendaraan terkait tidak ditemukan.');
+          }
+          if (linkedLoanGas.status === 'Ditolak' || linkedLoanGas.status === 'Dibatalkan' || linkedLoanGas.status === 'Selesai') {
+            throw new Error('Peminjaman kendaraan sudah berstatus ' + linkedLoanGas.status + ' dan tidak dapat diubah.');
+          }
+
+          if (vehActionGas === 'cancel') {
+            var oldVIdC = String(linkedLoanGas.asetId || '');
+            var oldVNameC = String(linkedLoanGas.namaAset || '');
+            var oldDIdC = String(linkedLoanGas.driverId || '');
+            var oldDNameC = String(linkedLoanGas.namaDriver || '');
+            var cancelNoteGas = 'Dibatalkan oleh ' + actor.nama + ' saat delegasi agenda "' + agTargetUpd.judul + '" ke ' + delLabelGas + noteSuffixGas + '.';
+            var nextCatC = linkedLoanGas.catatanApprover ? (linkedLoanGas.catatanApprover + ' | ' + cancelNoteGas) : cancelNoteGas;
+
+            updateRecordById_('DB_OPERATIONAL', 'PeminjamanAset', 'pinjamId', linkedPinjamId, {
+              status: 'Dibatalkan',
+              driverId: '',
+              namaDriver: '',
+              catatanApprover: nextCatC
+            });
+
+            for (var sgi = 0; sgi < agRowsUpd.length; sgi++) {
+              if (String(agRowsUpd[sgi].peminjamanMobilId || '') === linkedPinjamId) {
+                updateRecordById_('DB_OPERATIONAL', 'Agenda', 'agendaId', agRowsUpd[sgi].agendaId, {
+                  butuhMobil: false,
+                  peminjamanMobilId: ''
+                });
+              }
+            }
+
+            var loansAfterC = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
+            syncVehStatusGas(oldVIdC, loansAfterC);
+            syncDrvStatusGas(oldDIdC, loansAfterC);
+
+            var drvTagGas = oldDNameC ? (' (supir sebelumnya: ' + oldDNameC + ')') : '';
+            createNotification_(
+              ['Pelaksana TURT', 'Admin'],
+              '',
+              'Pembatalan Kendaraan (Delegasi)',
+              actor.nama + ' membatalkan peminjaman ' + oldVNameC + drvTagGas + ' pada ' + linkedLoanGas.tanggalMulai + ' (' + linkedLoanGas.jamMulai + '–' + linkedLoanGas.jamSelesai + ' WIB) karena agenda "' + agTargetUpd.judul + '" didelegasikan ke ' + delLabelGas + noteSuffixGas + '.',
+              'peminjaman',
+              linkedPinjamId
+            );
+            recordAudit_(actor.userId, actor.nama, 'PeminjamanAset', 'UPDATE', linkedPinjamId, 'Batalkan ' + oldVNameC + ' saat delegasi agenda ' + agTargetUpd.judul + ' ke ' + delLabelGas);
+            vehSummaryGas = ' | Batal kendaraan: ' + oldVNameC;
+          } else {
+            var newKIdGas = String(payload.newKendaraanId || '').trim();
+            if (!newKIdGas) {
+              throw new Error('Pilih kendaraan dinas pengganti.');
+            }
+            if (newKIdGas === String(linkedLoanGas.asetId)) {
+              throw new Error('Kendaraan pengganti sama dengan kendaraan saat ini.');
+            }
+            var vehRowsSwap = readTable_('DB_CORE', 'Kendaraan');
+            var newVehGas = null;
+            for (var vsw = 0; vsw < vehRowsSwap.length; vsw++) {
+              if (String(vehRowsSwap[vsw].kendaraanId) === newKIdGas) {
+                newVehGas = vehRowsSwap[vsw];
+                break;
+              }
+            }
+            if (!newVehGas) {
+              throw new Error('Kendaraan pengganti tidak ditemukan.');
+            }
+            if (newVehGas.status === 'Perawatan') {
+              throw new Error(newVehGas.merkJenis + ' (' + newVehGas.nopol + ') sedang dalam status Perawatan.');
+            }
+            for (var ov = 0; ov < allLoansGas.length; ov++) {
+              var lnChk = allLoansGas[ov];
+              if (String(lnChk.pinjamId) === linkedPinjamId) continue;
+              if (lnChk.jenisAset !== 'Kendaraan' || String(lnChk.asetId) !== newKIdGas) continue;
+              if (lnChk.status === 'Ditolak' || lnChk.status === 'Dibatalkan' || lnChk.status === 'Selesai') continue;
+              var dOv = linkedLoanGas.tanggalMulai <= lnChk.tanggalSelesai && linkedLoanGas.tanggalSelesai >= lnChk.tanggalMulai;
+              if (dOv && timeOverlaps_(linkedLoanGas.jamMulai, linkedLoanGas.jamSelesai, lnChk.jamMulai, lnChk.jamSelesai)) {
+                throw new Error(newVehGas.merkJenis + ' (' + newVehGas.nopol + ') bentrok jadwal peminjaman (' + lnChk.tanggalMulai + ' ' + lnChk.jamMulai + '–' + lnChk.jamSelesai + ').');
+              }
+            }
+            var oldVIdS = String(linkedLoanGas.asetId || '');
+            var oldVNameS = String(linkedLoanGas.namaAset || '');
+            var newVNameS = newVehGas.merkJenis + ' (' + newVehGas.nopol + ')';
+            var swapNoteGas = 'Unit diganti dari ' + oldVNameS + ' ke ' + newVNameS + ' oleh ' + actor.nama + ' saat delegasi agenda "' + agTargetUpd.judul + '" ke ' + delLabelGas + noteSuffixGas + '.';
+            var nextCatS = linkedLoanGas.catatanApprover ? (linkedLoanGas.catatanApprover + ' | ' + swapNoteGas) : swapNoteGas;
+
+            updateRecordById_('DB_OPERATIONAL', 'PeminjamanAset', 'pinjamId', linkedPinjamId, {
+              asetId: newVehGas.kendaraanId,
+              namaAset: newVNameS,
+              catatanApprover: nextCatS
+            });
+
+            var loansAfterS = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
+            syncVehStatusGas(oldVIdS, loansAfterS);
+            syncVehStatusGas(newVehGas.kendaraanId, loansAfterS);
+
+            createNotification_(
+              ['Pelaksana TURT', 'Admin'],
+              '',
+              'Penggantian Kendaraan (Delegasi)',
+              actor.nama + ' mengganti kendaraan agenda "' + agTargetUpd.judul + '" (' + linkedLoanGas.tanggalMulai + ', ' + linkedLoanGas.jamMulai + '–' + linkedLoanGas.jamSelesai + ' WIB) dari ' + oldVNameS + ' ke ' + newVNameS + ' karena delegasi ke ' + delLabelGas + noteSuffixGas + '. Mohon penyesuaian supir bila diperlukan.',
+              'peminjaman',
+              linkedPinjamId
+            );
+            recordAudit_(actor.userId, actor.nama, 'PeminjamanAset', 'UPDATE', linkedPinjamId, 'Ganti kendaraan dari ' + oldVNameS + ' ke ' + newVNameS + ' saat delegasi agenda ' + agTargetUpd.judul + ' ke ' + delLabelGas);
+            vehSummaryGas = ' | Ganti kendaraan: ' + oldVNameS + ' → ' + newVNameS;
+          }
+        }
+
         var updatedAgd = updateRecordById_('DB_OPERATIONAL', 'Agenda', 'agendaId', payload.agendaId, payload.updates);
         if (payload.updates && 'status' in payload.updates && updatedAgd && updatedAgd.status && String(updatedAgd.status) !== prevAgStatus) {
           var stAgTitle = 'Status Agenda: ' + updatedAgd.status;
@@ -365,7 +566,7 @@ function doPost(e) {
           }
           var allUsers = readTable_('DB_CORE', 'Users');
           var delTitle = 'Delegasi Kehadiran Agenda';
-          var delMsg = actor.nama + ' mendelegasikan agenda "' + (updatedAgd.judul || payload.agendaId) + '" (' + (updatedAgd.tanggal || '') + ', ' + (updatedAgd.jamMulai || '') + '–' + (updatedAgd.jamSelesai || '') + ' WIB) kepada ' + (updatedAgd.delegasiNama || delUnitId) + '.';
+          var delMsg = actor.nama + ' mendelegasikan agenda "' + (updatedAgd.judul || payload.agendaId) + '" (' + (updatedAgd.tanggal || '') + ', ' + (updatedAgd.jamMulai || '') + '–' + (updatedAgd.jamSelesai || '') + ' WIB) kepada ' + (updatedAgd.delegasiNama || delUnitId) + '.' + vehSummaryGas;
           var matchedRecipients = allUsers.filter(function (u) {
             var uRoles = [];
             try { uRoles = JSON.parse(u.rolesJson || '[]'); } catch (e) {}
@@ -380,7 +581,7 @@ function doPost(e) {
             createNotification_(['Pimpinan Tingkat 2'], '', delTitle, delMsg, 'dashboard', updatedAgd.agendaId);
           }
         }
-        recordAudit_(actor.userId, actor.nama, 'Agenda', 'UPDATE', payload.agendaId, 'Pembaruan agenda');
+        recordAudit_(actor.userId, actor.nama, 'Agenda', 'UPDATE', payload.agendaId, 'Pembaruan agenda' + vehSummaryGas);
         return jsonResponse_(true, updatedAgd);
 
       case 'deleteAgenda':

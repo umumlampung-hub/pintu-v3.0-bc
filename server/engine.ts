@@ -2270,7 +2270,9 @@ export class PintuEngine {
         if (scopedStatusUnitId && !this.isAgendaInUnit(target, scopedStatusUnitId)) {
           throw new Error('Akses ditolak: Anda hanya dapat memperbarui agenda bagian/bidang Anda sendiri.');
         }
-        if ('delegasiUnitId' in updates || 'delegasiNama' in updates) {
+        const vehicleAction = String(payload.vehicleAction || 'keep').trim();
+        const isDelegationUpdate = 'delegasiUnitId' in updates || 'delegasiNama' in updates;
+        if (isDelegationUpdate || vehicleAction === 'change' || vehicleAction === 'cancel') {
           this.requireRoles(actor, ['Pimpinan Tingkat 1', 'Sekretaris Pimpinan Tingkat 1', 'Admin']);
           const tier1UnitIds = new Set(
             this.state.snapshot.unitKerja.filter((u) => u.tingkatPimpinan === 1).map((u) => u.unitId),
@@ -2291,6 +2293,166 @@ export class PintuEngine {
             throw new Error('Delegasi hanya dapat dilakukan pada agenda yang dipimpin langsung oleh Pimpinan Tingkat 1.');
           }
         }
+
+        const vehicleNoteRaw = String(payload.vehicleNote || '').trim();
+        const noteSuffix = vehicleNoteRaw ? ` (Catatan: ${vehicleNoteRaw})` : '';
+        const delegasiLabelForLoan =
+          String(updates.delegasiNama || target.delegasiNama || '').trim() ||
+          String(updates.delegasiUnitId || target.delegasiUnitId || '').trim() ||
+          'Pimpinan Tingkat 2';
+        let vehicleSummaryForAudit = '';
+
+        const syncVehicleStatusLocal = (kendaraanId?: string) => {
+          if (!kendaraanId) return;
+          const veh = this.state.snapshot.kendaraan.find((k) => k.kendaraanId === kendaraanId);
+          if (veh && veh.status !== 'Perawatan') {
+            const hasActive = this.state.snapshot.peminjaman.some(
+              (ln) =>
+                ln.jenisAset === 'Kendaraan' &&
+                ln.asetId === kendaraanId &&
+                (ln.status === 'Disetujui' || ln.status === 'Digunakan'),
+            );
+            veh.status = hasActive ? 'Digunakan' : 'Tersedia';
+          }
+        };
+
+        const syncDriverStatusLocal = (driverId?: string) => {
+          if (!driverId) return;
+          const drv = this.state.snapshot.drivers.find((d) => d.driverId === driverId);
+          if (drv && drv.status !== 'Izin') {
+            const hasActive = this.state.snapshot.peminjaman.some(
+              (ln) =>
+                ln.driverId === driverId &&
+                (ln.status === 'Disetujui' || ln.status === 'Digunakan'),
+            );
+            drv.status = hasActive ? 'Bertugas' : 'Siaga';
+          }
+        };
+
+        if (vehicleAction === 'cancel') {
+          if (!target.peminjamanMobilId) {
+            throw new Error('Agenda ini tidak memiliki peminjaman kendaraan terkait.');
+          }
+          const linkedLoan = this.state.snapshot.peminjaman.find(
+            (ln) => ln.pinjamId === target.peminjamanMobilId && ln.jenisAset === 'Kendaraan',
+          );
+          if (!linkedLoan) {
+            throw new Error('Data peminjaman kendaraan terkait tidak ditemukan.');
+          }
+          if (['Ditolak', 'Dibatalkan', 'Selesai'].includes(linkedLoan.status)) {
+            throw new Error(`Peminjaman kendaraan sudah berstatus ${linkedLoan.status} dan tidak dapat dibatalkan.`);
+          }
+          const oldVehicleId = linkedLoan.asetId;
+          const oldDriverId = linkedLoan.driverId;
+          const oldDriverName = linkedLoan.namaDriver;
+          const oldVehicleName = linkedLoan.namaAset;
+
+          linkedLoan.status = 'Dibatalkan';
+          linkedLoan.driverId = undefined;
+          linkedLoan.namaDriver = undefined;
+          const cancelNote = `Dibatalkan oleh ${user.nama} saat delegasi agenda "${target.judul}" ke ${delegasiLabelForLoan}${noteSuffix}.`;
+          linkedLoan.catatanApprover = linkedLoan.catatanApprover
+            ? `${linkedLoan.catatanApprover} | ${cancelNote}`
+            : cancelNote;
+
+          for (const ag of this.state.snapshot.agenda) {
+            if (ag.peminjamanMobilId === linkedLoan.pinjamId) {
+              ag.butuhMobil = false;
+              ag.peminjamanMobilId = undefined;
+            }
+          }
+
+          syncVehicleStatusLocal(oldVehicleId);
+          syncDriverStatusLocal(oldDriverId);
+
+          const driverInfo = oldDriverName ? ` (supir sebelumnya: ${oldDriverName})` : '';
+          this.addNotification(
+            ['Pelaksana TURT', 'Admin'],
+            'Pembatalan Kendaraan (Delegasi)',
+            `${user.nama} membatalkan peminjaman ${oldVehicleName}${driverInfo} pada ${linkedLoan.tanggalMulai} (${linkedLoan.jamMulai}–${linkedLoan.jamSelesai} WIB) karena agenda "${target.judul}" didelegasikan ke ${delegasiLabelForLoan}${noteSuffix}.`,
+            'peminjaman',
+            linkedLoan.pinjamId,
+          );
+          this.addAudit(
+            user,
+            'PeminjamanAset',
+            'UPDATE',
+            linkedLoan.pinjamId,
+            `Batalkan ${oldVehicleName} saat delegasi agenda "${target.judul}" ke ${delegasiLabelForLoan}`,
+          );
+          vehicleSummaryForAudit = ` | Batal kendaraan: ${oldVehicleName}`;
+        } else if (vehicleAction === 'change') {
+          if (!target.peminjamanMobilId) {
+            throw new Error('Agenda ini tidak memiliki peminjaman kendaraan terkait.');
+          }
+          const linkedLoan = this.state.snapshot.peminjaman.find(
+            (ln) => ln.pinjamId === target.peminjamanMobilId && ln.jenisAset === 'Kendaraan',
+          );
+          if (!linkedLoan) {
+            throw new Error('Data peminjaman kendaraan terkait tidak ditemukan.');
+          }
+          if (['Ditolak', 'Dibatalkan', 'Selesai'].includes(linkedLoan.status)) {
+            throw new Error(`Peminjaman kendaraan sudah berstatus ${linkedLoan.status} dan tidak dapat diganti.`);
+          }
+          const newKendaraanId = String(payload.newKendaraanId || '').trim();
+          if (!newKendaraanId) {
+            throw new Error('Pilih kendaraan dinas pengganti.');
+          }
+          if (newKendaraanId === linkedLoan.asetId) {
+            throw new Error('Kendaraan pengganti sama dengan kendaraan saat ini.');
+          }
+          const newVehicle = this.state.snapshot.kendaraan.find((k) => k.kendaraanId === newKendaraanId);
+          if (!newVehicle) {
+            throw new Error('Kendaraan pengganti tidak ditemukan.');
+          }
+          if (newVehicle.status === 'Perawatan') {
+            throw new Error(`${newVehicle.merkJenis} (${newVehicle.nopol}) sedang dalam status Perawatan.`);
+          }
+          const overlap = this.state.snapshot.peminjaman.find((ln) => {
+            if (ln.pinjamId === linkedLoan.pinjamId) return false;
+            if (ln.jenisAset !== 'Kendaraan' || ln.asetId !== newKendaraanId) return false;
+            if (['Ditolak', 'Dibatalkan', 'Selesai'].includes(ln.status)) return false;
+            const dOverlap =
+              linkedLoan.tanggalMulai <= ln.tanggalSelesai && linkedLoan.tanggalSelesai >= ln.tanggalMulai;
+            return dOverlap && timeOverlaps(linkedLoan.jamMulai, linkedLoan.jamSelesai, ln.jamMulai, ln.jamSelesai);
+          });
+          if (overlap) {
+            throw new Error(
+              `${newVehicle.merkJenis} (${newVehicle.nopol}) bentrok jadwal peminjaman (${overlap.tanggalMulai} ${overlap.jamMulai}–${overlap.jamSelesai}).`,
+            );
+          }
+
+          const oldVehicleId = linkedLoan.asetId;
+          const oldVehicleName = linkedLoan.namaAset;
+          const newVehicleName = `${newVehicle.merkJenis} (${newVehicle.nopol})`;
+
+          linkedLoan.asetId = newVehicle.kendaraanId;
+          linkedLoan.namaAset = newVehicleName;
+          const swapNote = `Unit diganti dari ${oldVehicleName} ke ${newVehicleName} oleh ${user.nama} saat delegasi agenda "${target.judul}" ke ${delegasiLabelForLoan}${noteSuffix}.`;
+          linkedLoan.catatanApprover = linkedLoan.catatanApprover
+            ? `${linkedLoan.catatanApprover} | ${swapNote}`
+            : swapNote;
+
+          syncVehicleStatusLocal(oldVehicleId);
+          syncVehicleStatusLocal(newVehicle.kendaraanId);
+
+          this.addNotification(
+            ['Pelaksana TURT', 'Admin'],
+            'Penggantian Kendaraan (Delegasi)',
+            `${user.nama} mengganti kendaraan agenda "${target.judul}" (${linkedLoan.tanggalMulai}, ${linkedLoan.jamMulai}–${linkedLoan.jamSelesai} WIB) dari ${oldVehicleName} ke ${newVehicleName} karena delegasi ke ${delegasiLabelForLoan}${noteSuffix}. Mohon penyesuaian supir bila diperlukan.`,
+            'peminjaman',
+            linkedLoan.pinjamId,
+          );
+          this.addAudit(
+            user,
+            'PeminjamanAset',
+            'UPDATE',
+            linkedLoan.pinjamId,
+            `Ganti kendaraan dari ${oldVehicleName} ke ${newVehicleName} saat delegasi agenda "${target.judul}" ke ${delegasiLabelForLoan}`,
+          );
+          vehicleSummaryForAudit = ` | Ganti kendaraan: ${oldVehicleName} → ${newVehicleName}`;
+        }
+
         const prevStatus = target.status;
         Object.assign(target, updates);
         if ('status' in updates && target.status && target.status !== prevStatus) {
@@ -2313,7 +2475,7 @@ export class PintuEngine {
                   (unit ? u.nama.trim().toLowerCase() === unit.namaPimpinan.trim().toLowerCase() : false)),
             );
             const title = 'Delegasi Kehadiran Agenda';
-            const message = `${user.nama} mendelegasikan agenda "${target.judul}" (${target.tanggal}, ${target.jamMulai}–${target.jamSelesai} WIB) kepada ${target.delegasiNama || unit?.jabatanPimpinan || nextUnitId}.`;
+            const message = `${user.nama} mendelegasikan agenda "${target.judul}" (${target.tanggal}, ${target.jamMulai}–${target.jamSelesai} WIB) kepada ${target.delegasiNama || unit?.jabatanPimpinan || nextUnitId}.${vehicleSummaryForAudit}`;
             if (recipients.length > 0) {
               for (const rec of recipients) {
                 this.addNotification([], title, message, 'dashboard', target.agendaId, rec.userId);
@@ -2323,7 +2485,13 @@ export class PintuEngine {
             }
           }
         }
-        this.addAudit(user, 'Agenda', 'UPDATE', target.agendaId, `Perbarui agenda "${target.judul}"`);
+        this.addAudit(
+          user,
+          'Agenda',
+          'UPDATE',
+          target.agendaId,
+          `Perbarui agenda "${target.judul}"${vehicleSummaryForAudit}`,
+        );
         this.persist();
         return target;
       }

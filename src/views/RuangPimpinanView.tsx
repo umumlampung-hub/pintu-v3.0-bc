@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Check, CheckSquare, ChevronDown, ChevronUp, Copy, Crown, Forward, NotebookPen, Send } from 'lucide-react';
+import { Car, Check, CheckSquare, ChevronDown, ChevronUp, Copy, Crown, Forward, NotebookPen, Send } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { MediaExecutiveDashboard } from '../components/MediaExecutiveDashboard';
 import { MtlExecutiveDashboard } from '../components/MtlExecutiveDashboard';
 import { usePintu } from '../context/PintuContext';
-import type { AgendaItem } from '../types/pintu';
+import type { AgendaItem, PeminjamanAset } from '../types/pintu';
+import { getVehicleAvailability } from '../utils/availability';
 import { computeExpiryAlerts } from '../utils/expiryRadar';
 import {
   addDaysIso,
@@ -31,6 +32,9 @@ export const RuangPimpinanView: React.FC = () => {
 
   const [delegateAgenda, setDelegateAgenda] = useState<AgendaItem | null>(null);
   const [delegasiUnitId, setDelegasiUnitId] = useState('UNIT-UMUM');
+  const [vehicleAction, setVehicleAction] = useState<'keep' | 'change' | 'cancel'>('keep');
+  const [newKendaraanId, setNewKendaraanId] = useState('');
+  const [vehicleNote, setVehicleNote] = useState('');
   const [notesAgenda, setNotesAgenda] = useState<AgendaItem | null>(null);
   const [notulensi, setNotulensi] = useState('');
   const [tindakLanjut, setTindakLanjut] = useState('');
@@ -132,10 +136,53 @@ export const RuangPimpinanView: React.FC = () => {
     }
   };
 
+  const getActiveLinkedLoan = (ag: AgendaItem | null): PeminjamanAset | null => {
+    if (!ag?.peminjamanMobilId) return null;
+    const found = snapshot.peminjaman.find(
+      (ln) => ln.pinjamId === ag.peminjamanMobilId && ln.jenisAset === 'Kendaraan',
+    );
+    if (!found || ['Ditolak', 'Dibatalkan', 'Selesai'].includes(found.status)) return null;
+    return found;
+  };
+
+  const delegateLinkedLoan = useMemo(
+    () => getActiveLinkedLoan(delegateAgenda),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [delegateAgenda, snapshot.peminjaman],
+  );
+
+  const sharedLoanAgendaCount = useMemo(() => {
+    if (!delegateLinkedLoan) return 0;
+    return snapshot.agenda.filter((a) => a.peminjamanMobilId === delegateLinkedLoan.pinjamId).length;
+  }, [delegateLinkedLoan, snapshot.agenda]);
+
+  const delegateVehicleOptions = useMemo(() => {
+    if (!delegateLinkedLoan) return [];
+    return getVehicleAvailability(snapshot, {
+      tanggalMulai: delegateLinkedLoan.tanggalMulai,
+      tanggalSelesai: delegateLinkedLoan.tanggalSelesai,
+      jamMulai: delegateLinkedLoan.jamMulai,
+      jamSelesai: delegateLinkedLoan.jamSelesai,
+    });
+  }, [delegateLinkedLoan, snapshot]);
+
+  const hasAvailableReplacementVehicle = useMemo(
+    () =>
+      delegateVehicleOptions.some(
+        (item) => item.vehicle.kendaraanId !== delegateLinkedLoan?.asetId && item.status === 'Tersedia',
+      ),
+    [delegateVehicleOptions, delegateLinkedLoan],
+  );
+
   const handleSaveDelegation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!delegateAgenda) return;
+    if (delegateLinkedLoan && vehicleAction === 'change' && !newKendaraanId) {
+      notify('error', 'Pilih unit kendaraan pengganti terlebih dahulu.');
+      return;
+    }
     const unit = snapshot.unitKerja.find((u) => u.unitId === delegasiUnitId);
+    const effectiveAction = delegateLinkedLoan ? vehicleAction : 'keep';
     try {
       await performAction('updateAgendaStatus', {
         agendaId: delegateAgenda.agendaId,
@@ -143,8 +190,21 @@ export const RuangPimpinanView: React.FC = () => {
           delegasiUnitId,
           delegasiNama: unit ? `${unit.jabatanPimpinan} (${unit.namaPimpinan})` : delegasiUnitId,
         },
+        vehicleAction: effectiveAction,
+        newKendaraanId: effectiveAction === 'change' ? newKendaraanId : undefined,
+        vehicleNote: effectiveAction !== 'keep' ? vehicleNote.trim() : undefined,
       });
-      notify('success', 'Delegasi kehadiran pimpinan berhasil ditetapkan.');
+      if (effectiveAction === 'cancel') {
+        notify('success', 'Delegasi ditetapkan dan peminjaman kendaraan berhasil dibatalkan.');
+      } else if (effectiveAction === 'change') {
+        const pickedVeh = snapshot.kendaraan.find((k) => k.kendaraanId === newKendaraanId);
+        notify(
+          'success',
+          `Delegasi ditetapkan dan kendaraan diganti ke ${pickedVeh ? `${pickedVeh.merkJenis} (${pickedVeh.nopol})` : newKendaraanId}.`,
+        );
+      } else {
+        notify('success', 'Delegasi kehadiran pimpinan berhasil ditetapkan.');
+      }
       setDelegateAgenda(null);
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal menetapkan delegasi.');
@@ -387,6 +447,19 @@ export const RuangPimpinanView: React.FC = () => {
                       Disposisi Hadir: {ag.delegasiNama}
                     </p>
                   )}
+                  {(() => {
+                    const activeLoan = getActiveLinkedLoan(ag);
+                    if (!activeLoan) return null;
+                    return (
+                      <p className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                        <Car className="h-3.5 w-3.5 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                        <span>
+                          Mobil dinas: <strong className="font-semibold text-slate-800 dark:text-slate-100">{activeLoan.namaAset}</strong>
+                          {activeLoan.namaDriver ? ` · Supir: ${activeLoan.namaDriver}` : ''}
+                        </span>
+                      </p>
+                    );
+                  })()}
                   {ag.catatanDisposisi && (
                     <p className="text-xs text-slate-600 dark:text-slate-300">
                       <span className="font-semibold text-slate-800 dark:text-slate-200">Catatan / Disposisi:</span>{' '}
@@ -402,6 +475,9 @@ export const RuangPimpinanView: React.FC = () => {
                       onClick={() => {
                         setDelegateAgenda(ag);
                         setDelegasiUnitId(ag.delegasiUnitId || 'UNIT-UMUM');
+                        setVehicleAction('keep');
+                        setNewKendaraanId('');
+                        setVehicleNote('');
                       }}
                       className="inline-flex items-center gap-1 rounded-lg border border-pintu-primary px-3 py-1.5 text-xs font-medium text-pintu-ink hover:bg-slate-50 dark:border-pintu-accent dark:text-pintu-accent-dark dark:hover:bg-slate-800/40"
                     >
@@ -503,7 +579,7 @@ export const RuangPimpinanView: React.FC = () => {
         onClose={() => setDelegateAgenda(null)}
         title="Delegasi Hadir Kegiatan Pimpinan"
         subtitle={delegateAgenda?.judul}
-        maxWidthClass="max-w-md"
+        maxWidthClass="max-w-lg"
       >
         <form onSubmit={handleSaveDelegation} className="space-y-4">
           <div>
@@ -524,6 +600,144 @@ export const RuangPimpinanView: React.FC = () => {
                 ))}
             </select>
           </div>
+
+          {delegateLinkedLoan && (
+            <div className="space-y-3 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="space-y-0.5">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                    <Car className="h-3.5 w-3.5 shrink-0 text-pintu-ink dark:text-pintu-accent-dark" />
+                    Fasilitas Kendaraan Terkait
+                  </p>
+                  <p className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                    {delegateLinkedLoan.namaAset}
+                  </p>
+                  <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                    {delegateLinkedLoan.tanggalMulai === delegateLinkedLoan.tanggalSelesai
+                      ? formatTanggalIndo(delegateLinkedLoan.tanggalMulai)
+                      : `${formatTanggalIndo(delegateLinkedLoan.tanggalMulai)} – ${formatTanggalIndo(delegateLinkedLoan.tanggalSelesai)}`}{' '}
+                    · {formatRentangJamWib(delegateLinkedLoan.jamMulai, delegateLinkedLoan.jamSelesai)}
+                    {delegateLinkedLoan.namaDriver ? ` · Supir: ${delegateLinkedLoan.namaDriver}` : ''}
+                  </p>
+                </div>
+                <StatusLabel status={delegateLinkedLoan.status} />
+              </div>
+
+              {sharedLoanAgendaCount > 1 && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+                  Peminjaman kendaraan ini terhubung ke {sharedLoanAgendaCount} agenda (multi-hari). Perubahan akan berlaku untuk seluruh agenda terkait.
+                </p>
+              )}
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {[
+                  {
+                    value: 'keep' as const,
+                    label: 'Tetap pakai',
+                    desc: 'Pertahankan unit saat ini',
+                  },
+                  {
+                    value: 'change' as const,
+                    label: 'Ganti unit',
+                    desc: 'Pindah ke mobil tersedia',
+                  },
+                  {
+                    value: 'cancel' as const,
+                    label: 'Batalkan',
+                    desc: 'Lepas pinjaman mobil',
+                  },
+                ].map((opt) => {
+                  const active = vehicleAction === opt.value;
+                  return (
+                    <label
+                      key={opt.value}
+                      className={`flex cursor-pointer flex-col rounded-lg border px-2.5 py-2 text-xs transition ${
+                        active
+                          ? opt.value === 'cancel'
+                            ? 'border-rose-500 bg-rose-50 text-rose-900 dark:border-rose-500 dark:bg-rose-950/40 dark:text-rose-100'
+                            : 'border-pintu-primary bg-white text-pintu-ink shadow-sm dark:border-pintu-accent dark:bg-[#0C1E3A] dark:text-pintu-accent-dark'
+                          : 'border-[#E5EAF1] bg-white text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-300'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 font-semibold">
+                        <input
+                          type="radio"
+                          name="delegateVehicleAction"
+                          value={opt.value}
+                          checked={active}
+                          onChange={() => {
+                            setVehicleAction(opt.value);
+                            if (opt.value !== 'change') setNewKendaraanId('');
+                          }}
+                          className="h-3.5 w-3.5 accent-pintu-primary"
+                        />
+                        {opt.label}
+                      </span>
+                      <span className="mt-0.5 pl-5 text-[11px] opacity-80">{opt.desc}</span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              {vehicleAction === 'change' && (
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Pilih Kendaraan Dinas Pengganti
+                  </label>
+                  <select
+                    required
+                    value={newKendaraanId}
+                    onChange={(e) => setNewKendaraanId(e.target.value)}
+                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                  >
+                    <option value="">-- Pilih mobil dinas pengganti --</option>
+                    {delegateVehicleOptions.map((item) => {
+                      const isCurrent = item.vehicle.kendaraanId === delegateLinkedLoan.asetId;
+                      const isAvailable = !isCurrent && item.status === 'Tersedia';
+                      return (
+                        <option
+                          key={item.vehicle.kendaraanId}
+                          value={item.vehicle.kendaraanId}
+                          disabled={!isAvailable}
+                        >
+                          {item.vehicle.merkJenis} ({item.vehicle.nopol}) —{' '}
+                          {isCurrent ? 'Unit saat ini' : item.status}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  {!hasAvailableReplacementVehicle && (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                      Tidak ada kendaraan lain yang tersedia pada jadwal tersebut. Anda dapat memilih Tetap pakai atau Batalkan.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {vehicleAction !== 'keep' && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Catatan untuk Pelaksana TURT (opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={vehicleNote}
+                    onChange={(e) => setVehicleNote(e.target.value)}
+                    placeholder={
+                      vehicleAction === 'cancel'
+                        ? 'Mis. Pimpinan Tk. 2 menggunakan kendaraan dinas sendiri'
+                        : 'Mis. Penyesuaian kapasitas penumpang / supir'
+                    }
+                    className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    Notifikasi perubahan akan otomatis dikirim ke Pelaksana TURT dan Admin.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex justify-end gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
             <button
               type="button"
@@ -534,9 +748,14 @@ export const RuangPimpinanView: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
+              disabled={Boolean(delegateLinkedLoan && vehicleAction === 'change' && !newKendaraanId)}
+              className="rounded-lg bg-pintu-primary px-4 py-2 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Tetapkan Delegasi
+              {delegateLinkedLoan && vehicleAction === 'cancel'
+                ? 'Delegasikan & Batalkan Mobil'
+                : delegateLinkedLoan && vehicleAction === 'change'
+                  ? 'Delegasikan & Ganti Mobil'
+                  : 'Tetapkan Delegasi'}
             </button>
           </div>
         </form>

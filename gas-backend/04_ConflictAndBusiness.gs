@@ -199,6 +199,46 @@ function saveAgendaWithValidation_(actor, payload) {
           var lTglSelesai = ld.tanggalSelesai || lTglMulai;
           var lJamMulai = ld.jamMulai || payload.jamMulai;
           var lJamSelesai = ld.jamSelesai || payload.jamSelesai;
+          if (toMinutes_(lJamSelesai) <= toMinutes_(lJamMulai)) {
+            throw new Error('Jam selesai peminjaman harus lebih besar dari jam mulai.');
+          }
+          if (lTglSelesai < lTglMulai) {
+            throw new Error('Tanggal selesai peminjaman tidak boleh sebelum tanggal mulai.');
+          }
+          if (lJenis === 'Kendaraan') {
+            var chosenVehGas = null;
+            for (var cv = 0; cv < vehicles.length; cv++) {
+              if (String(vehicles[cv].kendaraanId) === String(ld.asetId)) { chosenVehGas = vehicles[cv]; break; }
+            }
+            if (!chosenVehGas) throw new Error('Unit kendaraan dinas yang dipilih tidak ditemukan.');
+            if (chosenVehGas.status === 'Perawatan') {
+              throw new Error(chosenVehGas.merkJenis + ' (' + chosenVehGas.nopol + ') sedang dalam status Perawatan.');
+            }
+          } else {
+            var eqRowsGas = readTable_('DB_CORE', 'Peralatan');
+            var chosenEqGas = null;
+            for (var ce = 0; ce < eqRowsGas.length; ce++) {
+              if (String(eqRowsGas[ce].alatId) === String(ld.asetId)) { chosenEqGas = eqRowsGas[ce]; break; }
+            }
+            if (!chosenEqGas) throw new Error('Unit peralatan yang dipilih tidak ditemukan.');
+            if (chosenEqGas.kondisi === 'Perbaikan') {
+              throw new Error(chosenEqGas.namaAlat + ' sedang dalam kondisi Perbaikan.');
+            }
+            try {
+              var sipRowsGas = readTable_('DB_OPERATIONAL', 'SipLaptop');
+              for (var si = 0; si < sipRowsGas.length; si++) {
+                var sipItem = sipRowsGas[si];
+                if (String(sipItem.alatId) !== String(ld.asetId) || sipItem.status !== 'Aktif') continue;
+                var sipStart = sipItem.tanggalMulai || '1900-01-01';
+                var sipEnd = sipItem.tanggalBerakhir || '9999-12-31';
+                if (lTglMulai <= sipEnd && lTglSelesai >= sipStart) {
+                  throw new Error(chosenEqGas.namaAlat + ' sedang dipinjam melalui SIP Laptop aktif oleh ' + sipItem.namaPeminjam + '.');
+                }
+              }
+            } catch (eSipChk) {
+              if (eSipChk && String(eSipChk.message || '').indexOf('SIP Laptop aktif') !== -1) throw eSipChk;
+            }
+          }
           var ldConflict = false;
           for (var lc = 0; lc < existingLoans.length; lc++) {
             var ln0 = existingLoans[lc];
@@ -228,13 +268,20 @@ function saveAgendaWithValidation_(actor, payload) {
             jamSelesai: lJamSelesai,
             tujuan: ld.tujuan || payload.lokasi,
             keperluan: ld.keperluan || ('Alokasi Agenda Pimpinan: ' + payload.judul),
-            penumpang: Number(ld.penumpang || 3),
+            penumpang: Math.max(1, Number(ld.penumpang || 3)),
             status: 'Disetujui',
             approverId: actor.userId,
             createdAt: new Date().toISOString()
           };
           appendRecord_('DB_OPERATIONAL', 'PeminjamanAset', customLoanRecord);
           existingLoans.push(customLoanRecord);
+          try {
+            if (lJenis === 'Kendaraan') {
+              updateRecordById_('DB_CORE', 'Kendaraan', 'kendaraanId', ld.asetId, { status: 'Digunakan' });
+            } else {
+              syncGasEquipmentStatus_(ld.asetId);
+            }
+          } catch (eSyncAsset) {}
         } else if (ld && ld.asetId && d2 > 0) {
           pinjamMobilId = createdItems[0] ? createdItems[0].peminjamanMobilId : '';
         } else {

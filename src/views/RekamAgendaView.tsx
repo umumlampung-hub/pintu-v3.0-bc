@@ -22,7 +22,11 @@ import {
 } from '../components/FormStepper';
 import { usePintu } from '../context/PintuContext';
 import type { AgendaPrioritas } from '../types/pintu';
-import { isFlexibleExternalRoom } from '../utils/availability';
+import {
+  getEquipmentAvailability,
+  getVehicleAvailability,
+  isFlexibleExternalRoom,
+} from '../utils/availability';
 import { formatTanggalIndo, getTodayWib } from '../utils/formatters';
 import { isAgendaInUserUnit, isSekpim2AgendaScopedToUnit } from '../utils/rbac';
 
@@ -180,6 +184,10 @@ export const RekamAgendaView: React.FC = () => {
         notify('error', 'Judul / Nama Kegiatan wajib diisi terlebih dahulu.');
         return;
       }
+      if (!tanggalMulai || (isMultiDay && !tanggalSelesai) || !jamMulai || !jamSelesai) {
+        notify('error', 'Tanggal dan jam kegiatan wajib diisi lengkap.');
+        return;
+      }
       if (scheduleConflict) {
         notify('error', scheduleConflict);
         return;
@@ -189,8 +197,8 @@ export const RekamAgendaView: React.FC = () => {
       return;
     }
     if (currentStep === 1) {
-      if (!effectiveLokasi.trim()) {
-        notify('error', 'Pilih ruangan atau isi lokasi kegiatan terlebih dahulu.');
+      if (!lokasiCustom.trim()) {
+        notify('error', 'Pilih ruangan atau isi detail lokasi kegiatan terlebih dahulu.');
         return;
       }
       if (liveConflict) {
@@ -200,6 +208,28 @@ export const RekamAgendaView: React.FC = () => {
       setCurrentStep(2);
       setMaxUnlockedStep((prev) => Math.max(prev, 2));
     }
+  };
+
+  const findFirstAvailableAssetId = (
+    jenis: 'Kendaraan' | 'Peralatan',
+    range: { tanggalMulai: string; tanggalSelesai: string; jamMulai: string; jamSelesai: string },
+  ): string => {
+    if (jenis === 'Kendaraan') {
+      const list = getVehicleAvailability(snapshot, range);
+      return (
+        list.find((v) => v.status === 'Tersedia')?.vehicle.kendaraanId ||
+        list.find((v) => v.status !== 'Perawatan')?.vehicle.kendaraanId ||
+        snapshot.kendaraan[0]?.kendaraanId ||
+        ''
+      );
+    }
+    const list = getEquipmentAvailability(snapshot, range);
+    return (
+      list.find((e) => e.status === 'Tersedia')?.equipment.alatId ||
+      list.find((e) => e.status !== 'Perbaikan')?.equipment.alatId ||
+      snapshot.peralatan[0]?.alatId ||
+      ''
+    );
   };
 
   const loanAssetOptions = useMemo(() => {
@@ -217,26 +247,96 @@ export const RekamAgendaView: React.FC = () => {
     }));
   }, [loanJenisAset, snapshot.kendaraan, snapshot.peralatan]);
 
-  const loanConflict = useMemo(() => {
-    if (!loanModalOpen) return null;
-    if (toMins(loanJamSelesai) <= toMins(loanJamMulai)) {
+  const checkLoanDraftConflict = (draft: {
+    jenisAset: 'Kendaraan' | 'Peralatan';
+    asetId: string;
+    tanggalMulai: string;
+    tanggalSelesai: string;
+    jamMulai: string;
+    jamSelesai: string;
+  }): string | null => {
+    if (!draft.asetId) {
+      return `Pilih unit ${draft.jenisAset === 'Kendaraan' ? 'kendaraan dinas' : 'peralatan'} terlebih dahulu.`;
+    }
+    if (!draft.tanggalMulai || !draft.tanggalSelesai || !draft.jamMulai || !draft.jamSelesai) {
+      return 'Tanggal dan jam peminjaman wajib diisi lengkap.';
+    }
+    if (toMins(draft.jamSelesai) <= toMins(draft.jamMulai)) {
       return 'Jam selesai peminjaman harus lebih besar dari jam mulai.';
     }
-    if (loanTglSelesai < loanTglMulai) {
+    if (draft.tanggalSelesai < draft.tanggalMulai) {
       return 'Tanggal selesai peminjaman tidak boleh sebelum tanggal mulai.';
     }
+    if (draft.jenisAset === 'Kendaraan') {
+      const veh = snapshot.kendaraan.find((k) => k.kendaraanId === draft.asetId);
+      if (!veh) return 'Unit kendaraan yang dipilih tidak ditemukan.';
+      if (veh.status === 'Perawatan') {
+        return `${veh.merkJenis} (${veh.nopol}) sedang dalam status Perawatan dan tidak dapat dipilih.`;
+      }
+    } else {
+      const eq = snapshot.peralatan.find((e) => e.alatId === draft.asetId);
+      if (!eq) return 'Unit peralatan yang dipilih tidak ditemukan.';
+      if (eq.kondisi === 'Perbaikan') {
+        return `${eq.namaAlat} sedang dalam kondisi Perbaikan dan tidak dapat dipilih.`;
+      }
+      const sipConflict = (snapshot.sipLaptop || []).find((s) => {
+        if (s.alatId !== draft.asetId || s.status !== 'Aktif') return false;
+        const sipStart = s.tanggalMulai || '1900-01-01';
+        const sipEnd = s.tanggalBerakhir || '9999-12-31';
+        return draft.tanggalMulai <= sipEnd && draft.tanggalSelesai >= sipStart;
+      });
+      if (sipConflict) {
+        return `${eq.namaAlat} sedang dipinjam melalui SIP Laptop aktif oleh ${sipConflict.namaPeminjam}${sipConflict.nomorSip ? ` (${sipConflict.nomorSip})` : ''}.`;
+      }
+    }
     const conflict = snapshot.peminjaman.find((ln) => {
-      if (ln.jenisAset !== loanJenisAset || ln.asetId !== loanAsetId) return false;
+      if (ln.jenisAset !== draft.jenisAset || ln.asetId !== draft.asetId) return false;
       if (['Ditolak', 'Dibatalkan', 'Selesai'].includes(ln.status)) return false;
-      const dateOverlap = loanTglMulai <= ln.tanggalSelesai && loanTglSelesai >= ln.tanggalMulai;
+      const dateOverlap = draft.tanggalMulai <= ln.tanggalSelesai && draft.tanggalSelesai >= ln.tanggalMulai;
       if (!dateOverlap) return false;
-      return toMins(loanJamMulai) < toMins(ln.jamSelesai) && toMins(ln.jamMulai) < toMins(loanJamSelesai);
+      return toMins(draft.jamMulai) < toMins(ln.jamSelesai) && toMins(ln.jamMulai) < toMins(draft.jamSelesai);
     });
     if (conflict) {
       return `Bentrok dengan peminjaman "${conflict.keperluan}" oleh ${conflict.namaPemohon} (${conflict.tanggalMulai} ${conflict.jamMulai}–${conflict.jamSelesai}).`;
     }
     return null;
-  }, [loanModalOpen, loanJenisAset, loanAsetId, loanTglMulai, loanTglSelesai, loanJamMulai, loanJamSelesai, snapshot.peminjaman]);
+  };
+
+  const loanConflict = useMemo(() => {
+    if (!loanModalOpen) return null;
+    return checkLoanDraftConflict({
+      jenisAset: loanJenisAset,
+      asetId: loanAsetId,
+      tanggalMulai: loanTglMulai,
+      tanggalSelesai: loanTglSelesai,
+      jamMulai: loanJamMulai,
+      jamSelesai: loanJamSelesai,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    loanModalOpen,
+    loanJenisAset,
+    loanAsetId,
+    loanTglMulai,
+    loanTglSelesai,
+    loanJamMulai,
+    loanJamSelesai,
+    snapshot.kendaraan,
+    snapshot.peralatan,
+    snapshot.sipLaptop,
+    snapshot.peminjaman,
+  ]);
+
+  const loanDraftMismatch = useMemo(() => {
+    if (!loanDraft) return false;
+    const endDate = isMultiDay ? tanggalSelesai : tanggalMulai;
+    return (
+      loanDraft.tanggalMulai !== tanggalMulai ||
+      loanDraft.tanggalSelesai !== endDate ||
+      loanDraft.jamMulai !== jamMulai ||
+      loanDraft.jamSelesai !== jamSelesai
+    );
+  }, [loanDraft, tanggalMulai, tanggalSelesai, isMultiDay, jamMulai, jamSelesai]);
 
   const openLoanModalWithPrefill = () => {
     if (loanDraft) {
@@ -250,10 +350,17 @@ export const RekamAgendaView: React.FC = () => {
       setLoanPenumpang(loanDraft.penumpang);
       setLoanKeperluan(loanDraft.keperluan);
     } else {
+      const endDate = isMultiDay ? tanggalSelesai : tanggalMulai;
+      const defaultId = findFirstAvailableAssetId('Kendaraan', {
+        tanggalMulai,
+        tanggalSelesai: endDate,
+        jamMulai,
+        jamSelesai,
+      });
       setLoanJenisAset('Kendaraan');
-      setLoanAsetId(snapshot.kendaraan[0]?.kendaraanId || '');
+      setLoanAsetId(defaultId);
       setLoanTglMulai(tanggalMulai);
-      setLoanTglSelesai(isMultiDay ? tanggalSelesai : tanggalMulai);
+      setLoanTglSelesai(endDate);
       setLoanJamMulai(jamMulai);
       setLoanJamSelesai(jamSelesai);
       setLoanTujuan(effectiveLokasi || '');
@@ -272,8 +379,13 @@ export const RekamAgendaView: React.FC = () => {
 
   const handleSaveLoanDraft = (e: React.FormEvent) => {
     e.preventDefault();
+    e.stopPropagation();
     if (loanConflict) {
       notify('error', loanConflict);
+      return;
+    }
+    if (!loanAsetId) {
+      notify('error', 'Pilih unit kendaraan atau peralatan terlebih dahulu.');
       return;
     }
     const chosen = loanAssetOptions.find((o) => o.id === loanAsetId);
@@ -285,9 +397,9 @@ export const RekamAgendaView: React.FC = () => {
       tanggalSelesai: loanTglSelesai,
       jamMulai: loanJamMulai,
       jamSelesai: loanJamSelesai,
-      tujuan: loanTujuan,
-      penumpang: loanPenumpang,
-      keperluan: loanKeperluan,
+      tujuan: loanTujuan.trim(),
+      penumpang: Math.max(1, Number(loanPenumpang) || 1),
+      keperluan: loanKeperluan.trim(),
     });
     setButuhMobil(true);
     setLoanModalOpen(false);
@@ -299,15 +411,38 @@ export const RekamAgendaView: React.FC = () => {
     setActiveMenu('dashboard');
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitAgenda = async () => {
+    if (submitting) return;
+    if (!judul.trim()) {
+      setCurrentStep(0);
+      notify('error', 'Judul / Nama Kegiatan wajib diisi terlebih dahulu.');
+      return;
+    }
+    if (!tanggalMulai || (isMultiDay && !tanggalSelesai) || !jamMulai || !jamSelesai) {
+      setCurrentStep(0);
+      notify('error', 'Tanggal dan jam kegiatan wajib diisi lengkap.');
+      return;
+    }
+    if (!lokasiCustom.trim()) {
+      setCurrentStep(1);
+      notify('error', 'Pilih ruangan atau isi detail lokasi kegiatan terlebih dahulu.');
+      return;
+    }
     if (liveConflict) {
       notify('error', liveConflict);
       return;
     }
-    if (butuhMobil && !loanDraft && !editingAgenda) {
-      openLoanModalWithPrefill();
-      return;
+    if (butuhMobil && !editingAgenda) {
+      if (!loanDraft) {
+        openLoanModalWithPrefill();
+        return;
+      }
+      const draftErr = checkLoanDraftConflict(loanDraft);
+      if (draftErr) {
+        notify('error', draftErr);
+        openLoanModalWithPrefill();
+        return;
+      }
     }
     if (isAgendaScopedToUnit && (!scopedUnitId || allowedUnitOptions.length === 0)) {
       notify('error', 'Akun Sekretaris Pimpinan Tingkat 2 belum terhubung ke unit kerja yang valid.');
@@ -323,7 +458,7 @@ export const RekamAgendaView: React.FC = () => {
     try {
       await performAction('saveAgenda', {
         agendaId: editingAgenda?.agendaId,
-        judul,
+        judul: judul.trim(),
         tanggal: tanggalMulai,
         tanggalMulai,
         tanggalSelesai: isMultiDay ? tanggalSelesai : tanggalMulai,
@@ -334,7 +469,7 @@ export const RekamAgendaView: React.FC = () => {
         namaPimpinan: unit?.namaPimpinan || 'Pimpinan Kanwil',
         unitId: unit?.unitId || effectivePimpinanId || 'UNIT-KANWIL',
         ruanganId,
-        lokasi: effectiveLokasi,
+        lokasi: effectiveLokasi.trim(),
         isVirtual,
         linkMeeting,
         linkBahan,
@@ -348,7 +483,7 @@ export const RekamAgendaView: React.FC = () => {
         editingAgenda
           ? 'Agenda berhasil diperbarui.'
           : butuhMobil
-            ? 'Agenda & Alokasi Mobil Dinas Disetujui berhasil direkam.'
+            ? `Agenda & Alokasi ${loanDraft?.jenisAset === 'Peralatan' ? 'Peralatan' : 'Mobil Dinas'} berhasil direkam.`
             : 'Agenda berhasil direkam.',
       );
       setEditingAgenda(null);
@@ -358,6 +493,15 @@ export const RekamAgendaView: React.FC = () => {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (currentStep < 2) {
+      handleNextStep();
+      return;
+    }
+    await submitAgenda();
   };
 
   if (isForeignEditBlocked || (isAgendaScopedToUnit && allowedUnitOptions.length === 0)) {
@@ -750,27 +894,34 @@ export const RekamAgendaView: React.FC = () => {
                 </label>
 
                 {butuhMobil && loanDraft && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs dark:bg-[#0C1E3A]">
-                    <div className="min-w-0">
-                      <p className="font-semibold text-pintu-ink dark:text-pintu-accent-dark">
-                        {loanDraft.jenisAset}: {loanDraft.namaAset}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {loanDraft.tanggalMulai}
-                        {loanDraft.tanggalSelesai !== loanDraft.tanggalMulai
-                          ? ` s.d. ${loanDraft.tanggalSelesai}`
-                          : ''}{' '}
-                        · {loanDraft.jamMulai}–{loanDraft.jamSelesai} · Tujuan: {loanDraft.tujuan}
-                      </p>
+                  <div className="space-y-2 rounded-lg bg-white px-3 py-2 text-xs dark:bg-[#0C1E3A]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                          {loanDraft.jenisAset}: {loanDraft.namaAset}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {loanDraft.tanggalMulai}
+                          {loanDraft.tanggalSelesai !== loanDraft.tanggalMulai
+                            ? ` s.d. ${loanDraft.tanggalSelesai}`
+                            : ''}{' '}
+                          · {loanDraft.jamMulai}–{loanDraft.jamSelesai} · Tujuan: {loanDraft.tujuan}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={openLoanModalWithPrefill}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <Edit3 className="h-3 w-3" />
+                        Ubah Pengajuan
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={openLoanModalWithPrefill}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#E5EAF1] px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
-                    >
-                      <Edit3 className="h-3 w-3" />
-                      Ubah Pengajuan
-                    </button>
+                    {loanDraftMismatch && (
+                      <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+                        Jadwal peminjaman berbeda dengan jadwal agenda saat ini. Klik <strong>Ubah Pengajuan</strong> bila ingin menyesuaikan.
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -833,7 +984,9 @@ export const RekamAgendaView: React.FC = () => {
           <div className="flex items-center gap-2">
             {editingAgenda && currentStep < 2 && (
               <button
-                type="submit"
+                key="btn-quick-save-edit"
+                type="button"
+                onClick={() => void submitAgenda()}
                 disabled={submitting || Boolean(liveConflict)}
                 className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-pintu-primary/30 bg-pintu-primary/8 px-3.5 text-xs font-semibold text-pintu-ink transition hover:bg-pintu-primary/15 disabled:opacity-50 sm:min-h-[38px] dark:border-pintu-accent/40 dark:bg-pintu-accent/15 dark:text-pintu-accent-dark"
               >
@@ -843,6 +996,7 @@ export const RekamAgendaView: React.FC = () => {
 
             {currentStep < 2 ? (
               <button
+                key="btn-next-step"
                 type="button"
                 onClick={handleNextStep}
                 className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-pintu-primary px-5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary sm:min-h-[38px]"
@@ -852,6 +1006,7 @@ export const RekamAgendaView: React.FC = () => {
               </button>
             ) : (
               <button
+                key="btn-submit-agenda"
                 type="submit"
                 disabled={submitting || Boolean(liveConflict)}
                 className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-pintu-primary px-5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50 sm:min-h-[38px]"
@@ -895,9 +1050,12 @@ export const RekamAgendaView: React.FC = () => {
                   const j = e.target.value as 'Kendaraan' | 'Peralatan';
                   setLoanJenisAset(j);
                   setLoanAsetId(
-                    j === 'Kendaraan'
-                      ? snapshot.kendaraan[0]?.kendaraanId || ''
-                      : snapshot.peralatan[0]?.alatId || '',
+                    findFirstAvailableAssetId(j, {
+                      tanggalMulai: loanTglMulai,
+                      tanggalSelesai: loanTglSelesai,
+                      jamMulai: loanJamMulai,
+                      jamSelesai: loanJamSelesai,
+                    }),
                   );
                 }}
                 className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
@@ -1004,7 +1162,7 @@ export const RekamAgendaView: React.FC = () => {
                 min={1}
                 max={20}
                 value={loanPenumpang}
-                onChange={(e) => setLoanPenumpang(Number(e.target.value))}
+                onChange={(e) => setLoanPenumpang(Math.max(1, Number(e.target.value) || 1))}
                 className="font-mono-tabular w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-sm text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
               />
             </div>

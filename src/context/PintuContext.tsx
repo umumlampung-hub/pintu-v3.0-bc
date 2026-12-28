@@ -2315,6 +2315,10 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (!noBgRefreshActions.has(action)) {
           const immediateSync =
             action === 'importPokBelanja' ||
+            (action === 'saveAgenda' && Boolean(payload.butuhMobil)) ||
+            (action === 'updateAgendaStatus' &&
+              payload.vehicleAction !== undefined &&
+              String(payload.vehicleAction) !== 'keep') ||
             (action === 'updateConfig' &&
               (payload.modeKoneksi !== undefined || payload.gasWebAppUrl !== undefined));
           scheduleBackgroundRefresh(immediateSync ? 120 : 1500);

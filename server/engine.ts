@@ -2129,6 +2129,42 @@ export class PintuEngine {
               const lJamMulai = String(loanDetails.jamMulai || jamMulai);
               const lJamSelesai = String(loanDetails.jamSelesai || jamSelesai);
 
+              if (toMinutes(lJamSelesai) <= toMinutes(lJamMulai)) {
+                throw new Error('Jam selesai peminjaman harus lebih besar dari jam mulai.');
+              }
+              if (lTglSelesai < lTglMulai) {
+                throw new Error('Tanggal selesai peminjaman tidak boleh sebelum tanggal mulai.');
+              }
+
+              if (lJenis === 'Kendaraan') {
+                const chosenVeh = this.state.snapshot.kendaraan.find((k) => k.kendaraanId === loanDetails.asetId);
+                if (!chosenVeh) {
+                  throw new Error('Unit kendaraan dinas yang dipilih tidak ditemukan.');
+                }
+                if (chosenVeh.status === 'Perawatan') {
+                  throw new Error(`${chosenVeh.merkJenis} (${chosenVeh.nopol}) sedang dalam status Perawatan.`);
+                }
+              } else {
+                const chosenEq = this.state.snapshot.peralatan.find((e) => e.alatId === loanDetails.asetId);
+                if (!chosenEq) {
+                  throw new Error('Unit peralatan yang dipilih tidak ditemukan.');
+                }
+                if (chosenEq.kondisi === 'Perbaikan') {
+                  throw new Error(`${chosenEq.namaAlat} sedang dalam kondisi Perbaikan.`);
+                }
+                const sipConflict = (this.state.snapshot.sipLaptop || []).find((s) => {
+                  if (s.alatId !== loanDetails.asetId || s.status !== 'Aktif') return false;
+                  const sipStart = s.tanggalMulai || '1900-01-01';
+                  const sipEnd = s.tanggalBerakhir || '9999-12-31';
+                  return lTglMulai <= sipEnd && lTglSelesai >= sipStart;
+                });
+                if (sipConflict) {
+                  throw new Error(
+                    `${chosenEq.namaAlat} sedang dipinjam melalui SIP Laptop aktif oleh ${sipConflict.namaPeminjam}.`,
+                  );
+                }
+              }
+
               const overlap = this.state.snapshot.peminjaman.find((ln) => {
                 if (ln.jenisAset !== lJenis || ln.asetId !== loanDetails.asetId) return false;
                 if (['Ditolak', 'Dibatalkan', 'Selesai'].includes(ln.status)) return false;
@@ -2157,12 +2193,19 @@ export class PintuEngine {
                 jamSelesai: lJamSelesai,
                 tujuan: String(loanDetails.tujuan || lokasi),
                 keperluan: String(loanDetails.keperluan || `Alokasi Agenda: ${String(payload.judul)}`),
-                penumpang: Number(loanDetails.penumpang || 3),
+                penumpang: Math.max(1, Number(loanDetails.penumpang || 3)),
                 status: 'Disetujui',
                 approverId: user.userId,
                 createdAt: new Date().toISOString(),
               };
               this.state.snapshot.peminjaman.unshift(loan);
+
+              if (lJenis === 'Kendaraan') {
+                const chosenVeh = this.state.snapshot.kendaraan.find((k) => k.kendaraanId === loanDetails.asetId);
+                if (chosenVeh && chosenVeh.status !== 'Perawatan') chosenVeh.status = 'Digunakan';
+              } else {
+                this.syncEquipmentStatus(loanDetails.asetId);
+              }
             } else if (loanDetails && loanDetails.asetId && idx > 0) {
               pinjamMobilId = created[0]?.peminjamanMobilId;
             } else {
@@ -2206,6 +2249,7 @@ export class PintuEngine {
                 createdAt: new Date().toISOString(),
               };
               this.state.snapshot.peminjaman.unshift(loan);
+              availVehicle.status = 'Digunakan';
             }
           }
 

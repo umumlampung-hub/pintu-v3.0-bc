@@ -968,6 +968,7 @@ interface FormAssetAvailabilityStripProps {
   selectedAsetId: string;
   selectedAsetIds?: string[];
   multiSelect?: boolean;
+  onlyAvailable?: boolean;
   tanggalMulai: string;
   tanggalSelesai: string;
   jamMulai: string;
@@ -981,6 +982,7 @@ export const FormAssetAvailabilityStrip: React.FC<FormAssetAvailabilityStripProp
   selectedAsetId,
   selectedAsetIds = [],
   multiSelect = false,
+  onlyAvailable = false,
   tanggalMulai,
   tanggalSelesai,
   jamMulai,
@@ -1013,11 +1015,16 @@ export const FormAssetAvailabilityStrip: React.FC<FormAssetAvailabilityStripProp
     }));
   }, [jenisAset, snapshot, tanggalMulai, tanggalSelesai, jamMulai, jamSelesai]);
 
+  const poolItems = useMemo(() => {
+    if (onlyAvailable) return items.filter((x) => x.status === 'Tersedia');
+    return items;
+  }, [onlyAvailable, items]);
+
   const equipmentCategories = useMemo(() => {
     if (jenisAset !== 'Peralatan') return [];
-    const cats = Array.from(new Set(items.map((x) => x.kategori).filter(Boolean)));
+    const cats = Array.from(new Set(poolItems.map((x) => x.kategori).filter(Boolean)));
     return cats;
-  }, [jenisAset, items]);
+  }, [jenisAset, poolItems]);
 
   const activeCategory =
     jenisAset === 'Peralatan' && kategoriFilter !== 'ALL' && equipmentCategories.includes(kategoriFilter)
@@ -1025,9 +1032,9 @@ export const FormAssetAvailabilityStrip: React.FC<FormAssetAvailabilityStripProp
       : 'ALL';
 
   const visibleItems = useMemo(() => {
-    if (jenisAset !== 'Peralatan' || activeCategory === 'ALL') return items;
-    return items.filter((x) => x.kategori === activeCategory);
-  }, [jenisAset, activeCategory, items]);
+    if (jenisAset !== 'Peralatan' || activeCategory === 'ALL') return poolItems;
+    return poolItems.filter((x) => x.kategori === activeCategory);
+  }, [jenisAset, activeCategory, poolItems]);
 
   const selectedItems = useMemo(() => {
     if (multiSelect) {
@@ -1066,7 +1073,7 @@ export const FormAssetAvailabilityStrip: React.FC<FormAssetAvailabilityStripProp
                   : 'border border-[#E5EAF1] bg-white text-slate-600 hover:bg-slate-50 dark:border-[#29436E] dark:bg-[#152A4A] dark:text-slate-200 dark:hover:bg-[#1B355C]'
               }`}
             >
-              {cat === 'ALL' ? `Semua (${items.length})` : cat}
+              {cat === 'ALL' ? `Semua (${poolItems.length})` : cat}
             </button>
           ))}
         </div>
@@ -1145,7 +1152,11 @@ export const FormAssetAvailabilityStrip: React.FC<FormAssetAvailabilityStripProp
         )
       )}
 
-      {visibleItems.length > 0 && (
+      {visibleItems.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-[#DCE3EE] bg-white px-3 py-4 text-center text-xs text-slate-500 dark:border-[#29436E] dark:bg-[#0F1F38] dark:text-slate-300">
+          Tidak ada {jenisAset === 'Kendaraan' ? 'kendaraan' : 'peralatan'} berstatus Tersedia pada jadwal yang dipilih.
+        </div>
+      ) : (
         <div className="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
           {visibleItems.map((item) => {
             const active = multiSelect ? selectedAsetIds.includes(item.id) : item.id === selectedAsetId;

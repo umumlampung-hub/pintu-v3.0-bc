@@ -44,6 +44,7 @@ import type {
   SipLaptopRecord,
   SipLaptopStatus,
 } from '../types/pintu';
+import { getEquipmentAvailability, getVehicleAvailability } from '../utils/availability';
 import {
   buildWhatsAppLink,
   formatRentangJamWib,
@@ -231,11 +232,11 @@ export const PeminjamanView: React.FC = () => {
     const nextJenis = peminjamanPrefill.jenisAset || 'Peralatan';
     setJenisAset(nextJenis);
     if (nextJenis === 'Kendaraan') {
-      setAsetId(peminjamanPrefill.asetId || snapshot.kendaraan[0]?.kendaraanId || '');
+      setAsetId(peminjamanPrefill.asetId || '');
       setPerluSupir(true);
     } else {
       setSelectedEquipmentIds(peminjamanPrefill.asetId ? [peminjamanPrefill.asetId] : []);
-      setAsetId(peminjamanPrefill.asetId || snapshot.peralatan[0]?.alatId || '');
+      setAsetId(peminjamanPrefill.asetId || '');
     }
     if (peminjamanPrefill.tanggalMulai) setTanggalMulai(peminjamanPrefill.tanggalMulai);
     if (peminjamanPrefill.tanggalSelesai) setTanggalSelesai(peminjamanPrefill.tanggalSelesai);
@@ -322,12 +323,106 @@ export const PeminjamanView: React.FC = () => {
     };
   }, [sipLaptopLogs, laptopMasterList]);
 
+  const formSlotRange = useMemo(
+    () => ({ tanggalMulai, tanggalSelesai, jamMulai, jamSelesai }),
+    [tanggalMulai, tanggalSelesai, jamMulai, jamSelesai],
+  );
+
+  const availableVehicles = useMemo(
+    () => getVehicleAvailability(snapshot, formSlotRange).filter((v) => v.status === 'Tersedia'),
+    [snapshot, formSlotRange],
+  );
+
+  const availableEquipment = useMemo(
+    () => getEquipmentAvailability(snapshot, formSlotRange).filter((e) => e.status === 'Tersedia'),
+    [snapshot, formSlotRange],
+  );
+
   const assetOptions = useMemo(() => {
     if (jenisAset === 'Kendaraan') {
-      return snapshot.kendaraan.map((k) => ({ id: k.kendaraanId, label: `${k.merkJenis} (${k.nopol})` }));
+      return availableVehicles.map(({ vehicle: k }) => ({
+        id: k.kendaraanId,
+        label: `${k.merkJenis} (${k.nopol})`,
+      }));
     }
-    return snapshot.peralatan.map((a) => ({ id: a.alatId, label: `${a.namaAlat} [${a.kategori}]` }));
-  }, [jenisAset, snapshot.kendaraan, snapshot.peralatan]);
+    return availableEquipment.map(({ equipment: a }) => ({
+      id: a.alatId,
+      label: `${a.namaAlat} [${a.kategori}]`,
+    }));
+  }, [jenisAset, availableVehicles, availableEquipment]);
+
+  useEffect(() => {
+    if (!formOpen) return;
+    if (jenisAset === 'Kendaraan') {
+      const valid = assetOptions.some((o) => o.id === asetId);
+      if (!valid) {
+        const nextId = assetOptions[0]?.id || '';
+        if (nextId !== asetId) setAsetId(nextId);
+      }
+      return;
+    }
+    const validIds = new Set(assetOptions.map((o) => o.id));
+    setSelectedEquipmentIds((prev) => {
+      const filtered = prev.filter((id) => validIds.has(id));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+  }, [formOpen, jenisAset, assetOptions, asetId]);
+
+  const kendaraanById = useMemo(() => {
+    const map = new Map<string, Kendaraan>();
+    for (const k of snapshot.kendaraan) {
+      map.set(k.kendaraanId, k);
+    }
+    return map;
+  }, [snapshot.kendaraan]);
+
+  const peralatanById = useMemo(() => {
+    const map = new Map<string, (typeof snapshot.peralatan)[number]>();
+    for (const a of snapshot.peralatan) {
+      map.set(a.alatId, a);
+    }
+    return map;
+  }, [snapshot.peralatan]);
+
+  const sipByAlatId = useMemo(() => {
+    const map = new Map<string, SipLaptopRecord>();
+    for (const s of sipLaptopLogs) {
+      if (s.alatId && !map.has(s.alatId)) {
+        map.set(s.alatId, s);
+      }
+    }
+    return map;
+  }, [sipLaptopLogs]);
+
+  const formatNupLabel = (raw: string): string => {
+    const clean = raw.trim();
+    if (!clean) return '';
+    return /^nup\b/i.test(clean) ? clean : `NUP: ${clean}`;
+  };
+
+  const resolveLoanNupLabel = (ln: PeminjamanAset): string => {
+    if (ln.jenisAset === 'Kendaraan') {
+      const kode = String(kendaraanById.get(ln.asetId)?.kode ?? '').trim();
+      return kode ? formatNupLabel(kode) : '';
+    }
+    const eq = peralatanById.get(ln.asetId);
+    const sip = sipByAlatId.get(ln.asetId);
+    const kode = String(eq?.kode ?? sip?.kodeAset ?? '').trim();
+    const specRaw = String(sip?.spesifikasiAtauSn ?? '').trim();
+    const nupMatch = specRaw ? specRaw.match(/\bNUP\s*[:#-]?\s*[A-Za-z0-9./-]+/i) : null;
+    const sipNup = nupMatch ? nupMatch[0].trim() : '';
+
+    if (sipNup && kode) {
+      const normKode = kode.toLowerCase();
+      const normSip = sipNup.toLowerCase();
+      if (normSip.includes(normKode) || normKode.includes(normSip)) {
+        return formatNupLabel(sipNup);
+      }
+      return `${formatNupLabel(sipNup)} · ${kode}`;
+    }
+    if (sipNup) return formatNupLabel(sipNup);
+    return kode ? formatNupLabel(kode) : '';
+  };
 
   const [kendaraanStatusPage, setKendaraanStatusPage] = useState(1);
   const [peralatanStatusPage, setPeralatanStatusPage] = useState(1);
@@ -1045,6 +1140,7 @@ export const PeminjamanView: React.FC = () => {
                 const showProcess = canApprove || canManageTurt;
                 const showWa = Boolean(turtWaContact);
                 const approverName = resolveApproverName(ln, snapshot.users, currentUser);
+                const assetNupLabel = resolveLoanNupLabel(ln);
                 return (
                   <div
                     key={ln.pinjamId}
@@ -1053,6 +1149,11 @@ export const PeminjamanView: React.FC = () => {
                     <div className="flex min-w-0 items-start justify-between gap-2.5">
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold break-words text-slate-900 dark:text-white">{ln.namaAset}</p>
+                        {assetNupLabel && (
+                          <p className="font-mono-tabular mt-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                            {assetNupLabel}
+                          </p>
+                        )}
                         <p className="font-mono-tabular mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                           {ln.pinjamId} · {ln.jenisAset}
                         </p>
@@ -1195,13 +1296,21 @@ export const PeminjamanView: React.FC = () => {
                 ) : (
                   paged.rows.map((ln) => {
                     const approverName = resolveApproverName(ln, snapshot.users, currentUser);
+                    const assetNupLabel = resolveLoanNupLabel(ln);
                     return (
                     <tr key={ln.pinjamId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                       <td className="py-3 pr-4">
                         <p className="font-mono-tabular font-semibold text-slate-900 dark:text-white">{ln.pinjamId}</p>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400">{ln.jenisAset}</p>
                       </td>
-                      <td className="py-3 pr-4 font-medium text-slate-900 dark:text-white">{ln.namaAset}</td>
+                      <td className="py-3 pr-4">
+                        <p className="font-medium text-slate-900 dark:text-white">{ln.namaAset}</p>
+                        {assetNupLabel && (
+                          <p className="font-mono-tabular mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            {assetNupLabel}
+                          </p>
+                        )}
+                      </td>
                       <td className="py-3 pr-4 text-slate-700 dark:text-slate-200">{ln.namaPemohon}</td>
                       <td className="font-mono-tabular whitespace-nowrap py-3 pr-4 text-slate-700 dark:text-slate-300">
                         {formatTanggalIndo(ln.tanggalMulai)}
@@ -2302,10 +2411,10 @@ export const PeminjamanView: React.FC = () => {
                   onChange={(j) => {
                     setJenisAset(j);
                     if (j === 'Kendaraan') {
-                      setAsetId(snapshot.kendaraan[0]?.kendaraanId || '');
+                      setAsetId(availableVehicles[0]?.vehicle.kendaraanId || '');
                       setPerluSupir(true);
                     } else {
-                      setAsetId(snapshot.peralatan[0]?.alatId || '');
+                      setAsetId(availableEquipment[0]?.equipment.alatId || '');
                     }
                   }}
                   options={[
@@ -2318,14 +2427,18 @@ export const PeminjamanView: React.FC = () => {
               {jenisAset === 'Kendaraan' ? (
                 <div className="space-y-3.5">
                   <div>
-                    <label className={FORM_LABEL_CLASS}>Pilih Unit Kendaraan</label>
+                    <label className={FORM_LABEL_CLASS}>Pilih Unit Kendaraan (Tersedia)</label>
                     <select
                       value={asetId}
                       onChange={(e) => setAsetId(e.target.value)}
                       className={FORM_SELECT_CLASS}
                     >
                       {assetOptions.length === 0 && (
-                        <option value="">Belum ada master kendaraan</option>
+                        <option value="">
+                          {snapshot.kendaraan.length === 0
+                            ? 'Belum ada master kendaraan'
+                            : 'Tidak ada kendaraan berstatus Tersedia'}
+                        </option>
                       )}
                       {assetOptions.map((o) => (
                         <option key={o.id} value={o.id}>
@@ -2333,6 +2446,11 @@ export const PeminjamanView: React.FC = () => {
                         </option>
                       ))}
                     </select>
+                    {snapshot.kendaraan.length > 0 && assetOptions.length === 0 && (
+                      <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                        Seluruh kendaraan sedang digunakan/dalam perawatan pada jadwal saat ini. Klik Lanjut untuk memilih tanggal atau jam lain.
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className={FORM_LABEL_CLASS}>Kebutuhan Supir</label>
@@ -2387,28 +2505,36 @@ export const PeminjamanView: React.FC = () => {
                     </div>
                   )}
                   <p className="rounded-xl border border-dashed border-[#DCE3EE] bg-[#F8FAFC] px-3 py-2 text-xs text-slate-500 dark:border-[#243B61] dark:bg-[#091830] dark:text-slate-400">
-                    Centang 1 atau lebih peralatan pada langkah Jadwal &amp; Ketersediaan berikutnya, atau langsung pilih di sini:
+                    Hanya peralatan berstatus Tersedia yang ditampilkan. Centang 1 atau lebih peralatan pada langkah Jadwal &amp; Ketersediaan berikutnya, atau langsung pilih di sini:
                   </p>
-                  <div className="mt-2 grid max-h-44 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
-                    {assetOptions.map((o) => {
-                      const checked = selectedEquipmentIds.includes(o.id);
-                      return (
-                        <button
-                          key={o.id}
-                          type="button"
-                          onClick={() => toggleEquipmentId(o.id)}
-                          className={`flex min-h-[40px] items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
-                            checked
-                              ? 'border-pintu-primary bg-pintu-primary/8 text-pintu-ink dark:border-pintu-accent dark:bg-pintu-accent/15 dark:text-pintu-accent-dark'
-                              : 'border-[#E5EAF1] bg-white text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0A162B] dark:text-slate-200'
-                          }`}
-                        >
-                          <Laptop className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate">{o.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {assetOptions.length === 0 ? (
+                    <div className="mt-2 rounded-xl border border-dashed border-[#DCE3EE] bg-[#F8FAFC] px-3 py-4 text-center text-xs text-slate-500 dark:border-[#243B61] dark:bg-[#091830] dark:text-slate-400">
+                      {snapshot.peralatan.length === 0
+                        ? 'Belum ada data peralatan elektronik.'
+                        : 'Tidak ada peralatan berstatus Tersedia pada jadwal saat ini. Klik Lanjut untuk memilih tanggal atau jam lain.'}
+                    </div>
+                  ) : (
+                    <div className="mt-2 grid max-h-44 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                      {assetOptions.map((o) => {
+                        const checked = selectedEquipmentIds.includes(o.id);
+                        return (
+                          <button
+                            key={o.id}
+                            type="button"
+                            onClick={() => toggleEquipmentId(o.id)}
+                            className={`flex min-h-[40px] items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
+                              checked
+                                ? 'border-pintu-primary bg-pintu-primary/8 text-pintu-ink dark:border-pintu-accent dark:bg-pintu-accent/15 dark:text-pintu-accent-dark'
+                                : 'border-[#E5EAF1] bg-white text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0A162B] dark:text-slate-200'
+                            }`}
+                          >
+                            <Laptop className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">{o.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -2467,6 +2593,7 @@ export const PeminjamanView: React.FC = () => {
                 jenisAset={jenisAset}
                 selectedAsetId={asetId}
                 multiSelect={jenisAset === 'Peralatan'}
+                onlyAvailable
                 selectedAsetIds={selectedEquipmentIds}
                 tanggalMulai={tanggalMulai}
                 tanggalSelesai={tanggalSelesai}
@@ -2557,7 +2684,7 @@ export const PeminjamanView: React.FC = () => {
                 type="button"
                 onClick={() => {
                   if (formStep === 0) {
-                    if (jenisAset === 'Kendaraan' && !asetId) {
+                    if (jenisAset === 'Kendaraan' && assetOptions.length > 0 && !asetId) {
                       notify('error', 'Pilih unit kendaraan terlebih dahulu.');
                       return;
                     }
@@ -2565,8 +2692,12 @@ export const PeminjamanView: React.FC = () => {
                     setFormStep(1);
                     return;
                   }
+                  if (jenisAset === 'Kendaraan' && (!asetId || !assetOptions.some((o) => o.id === asetId))) {
+                    notify('error', 'Tidak ada kendaraan berstatus Tersedia pada jadwal ini. Pilih jadwal lain.');
+                    return;
+                  }
                   if (jenisAset === 'Peralatan' && selectedEquipmentIds.length === 0) {
-                    notify('error', 'Pilih minimal 1 peralatan sebelum melanjutkan.');
+                    notify('error', 'Pilih minimal 1 peralatan berstatus Tersedia sebelum melanjutkan.');
                     return;
                   }
                   if (!tanggalMulai || !tanggalSelesai || tanggalSelesai < tanggalMulai) {

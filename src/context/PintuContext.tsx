@@ -1857,6 +1857,15 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }
           return prev;
         }
+        case 'bulkImportAtkMaster': {
+          const resObj = (result && typeof result === 'object' ? result : null) as {
+            atkMaster?: PintuDatabaseSnapshot['atkMaster'];
+          } | null;
+          if (resObj && Array.isArray(resObj.atkMaster)) {
+            return { ...prev, atkMaster: resObj.atkMaster, lastSyncedAt: nowIso };
+          }
+          return prev;
+        }
         case 'updateConfig': {
           const nextCfg =
             result && typeof result === 'object'

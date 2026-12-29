@@ -5739,6 +5739,114 @@ export class PintuEngine {
         return list;
       }
 
+      case 'bulkImportAtkMaster': {
+        const user = this.requireRoles(actor, ['Admin', 'Pelaksana TURT']);
+        const rawItems = Array.isArray(payload.items) ? payload.items : [];
+        if (rawItems.length === 0) {
+          throw new Error('Tidak ada baris data ATK untuk diimpor.');
+        }
+        if (rawItems.length > 500) {
+          throw new Error('Maksimal 500 baris item ATK per unggahan Excel.');
+        }
+        const stockMode: 'set' | 'add' = String(payload.stockMode || 'set') === 'add' ? 'add' : 'set';
+        const list = this.state.snapshot.atkMaster;
+        const byKode = new Map<string, number>();
+        const byNama = new Map<string, number>();
+        const usedCodes = new Set<string>();
+        list.forEach((m, idx) => {
+          const k = String(m.kode ?? '').trim().toLowerCase();
+          const n = String(m.namaBarang ?? '').trim().toLowerCase();
+          if (k) {
+            byKode.set(k, idx);
+            usedCodes.add(k);
+          }
+          if (n) byNama.set(n, idx);
+        });
+        for (const raw of rawItems) {
+          const explicitK = String((raw as Record<string, unknown>)?.kode ?? '').trim().toLowerCase();
+          if (explicitK) usedCodes.add(explicitK);
+        }
+
+        let addedCount = 0;
+        let updatedCount = 0;
+        let skippedCount = 0;
+        let nextKodeNum = list.length + 1;
+        const nowStamp = Date.now();
+
+        for (let i = 0; i < rawItems.length; i++) {
+          const raw = (rawItems[i] || {}) as Record<string, unknown>;
+          const namaBarang = String(raw.namaBarang ?? '').trim().slice(0, 200);
+          if (!namaBarang) {
+            skippedCount++;
+            continue;
+          }
+          const rawKode = String(raw.kode ?? '').trim().toUpperCase().slice(0, 60);
+          const satuan = String(raw.satuan ?? '').trim().slice(0, 40) || 'Pcs';
+          const parsedStok = Number(raw.stokSaatIni);
+          const stokVal = Number.isFinite(parsedStok) && parsedStok >= 0 ? Math.round(parsedStok) : 0;
+          const hasMin = raw.hasStokMinimal === true || (raw.stokMinimal !== undefined && raw.stokMinimal !== null && String(raw.stokMinimal).trim() !== '');
+          const parsedMin = Number(raw.stokMinimal);
+          const minVal = hasMin && Number.isFinite(parsedMin) && parsedMin >= 0 ? Math.round(parsedMin) : undefined;
+
+          const matchedIdx =
+            (rawKode && byKode.has(rawKode.toLowerCase()) ? byKode.get(rawKode.toLowerCase()) : undefined) ??
+            (!rawKode && byNama.has(namaBarang.toLowerCase()) ? byNama.get(namaBarang.toLowerCase()) : undefined);
+
+          if (matchedIdx !== undefined && list[matchedIdx]) {
+            const cur = list[matchedIdx];
+            const prevKode = String(cur.kode ?? '').trim().toLowerCase();
+            const prevNama = String(cur.namaBarang ?? '').trim().toLowerCase();
+            const nextStok =
+              stockMode === 'add'
+                ? Math.max(0, (Number(cur.stokSaatIni) || 0) + stokVal)
+                : Math.max(0, stokVal);
+            cur.namaBarang = namaBarang;
+            cur.satuan = satuan || cur.satuan || 'Pcs';
+            cur.stokSaatIni = nextStok;
+            if (minVal !== undefined) cur.stokMinimal = minVal;
+            if (prevKode) byKode.set(prevKode, matchedIdx);
+            if (prevNama && prevNama !== namaBarang.toLowerCase()) byNama.delete(prevNama);
+            byNama.set(namaBarang.toLowerCase(), matchedIdx);
+            updatedCount++;
+          } else {
+            let finalKode = rawKode;
+            if (!finalKode) {
+              while (nextKodeNum < list.length + 5000) {
+                const candidate = `ATK-${String(nextKodeNum++).padStart(3, '0')}`;
+                if (!usedCodes.has(candidate.toLowerCase())) {
+                  finalKode = candidate;
+                  break;
+                }
+              }
+              if (!finalKode) finalKode = `ATK-${nowStamp}-${i + 1}`;
+            }
+            usedCodes.add(finalKode.toLowerCase());
+            const newItem: ATKMasterItem = {
+              atkId: `ATK-${nowStamp}-${i + 1}`,
+              kode: finalKode,
+              namaBarang,
+              satuan,
+              stokSaatIni: stokVal,
+              stokMinimal: minVal ?? 0,
+            };
+            const newIdx = list.push(newItem) - 1;
+            byKode.set(finalKode.toLowerCase(), newIdx);
+            byNama.set(namaBarang.toLowerCase(), newIdx);
+            addedCount++;
+          }
+        }
+
+        this.addAudit(
+          user,
+          'atkMaster',
+          'BULK_IMPORT',
+          `ATK-EXCEL-${nowStamp}`,
+          `Impor Excel ATK (mode ${stockMode === 'add' ? 'Tambah' : 'Set Saldo'}): ${addedCount} baru, ${updatedCount} diperbarui, ${skippedCount} dilewati.`,
+        );
+        this.persist();
+        return { atkMaster: list, addedCount, updatedCount, skippedCount };
+      }
+
       case 'updateConfig': {
         const updateKeys = Object.keys(payload || {}).filter(
           (k) => payload[k] !== undefined && k !== 'action' && k !== 'token',

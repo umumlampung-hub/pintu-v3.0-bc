@@ -2953,6 +2953,148 @@ function doPost(e) {
         }
         return jsonResponse_(false, 'Operasi master tidak dikenal.');
 
+      case 'bulkImportAtkMaster':
+        requireRoles(['Admin', 'Pelaksana TURT']);
+        var atkImportItems = Array.isArray(payload.items) ? payload.items : [];
+        if (atkImportItems.length === 0) {
+          return jsonResponse_(false, 'Tidak ada baris data ATK untuk diimpor.');
+        }
+        if (atkImportItems.length > 500) {
+          return jsonResponse_(false, 'Maksimal 500 baris item ATK per unggahan Excel.');
+        }
+        var atkStockMode = String(payload.stockMode || 'set') === 'add' ? 'add' : 'set';
+        var existingAtkRows = readTable_('DB_SUPPORT', 'ATKMaster');
+        var atkByKode = {};
+        var atkByNama = {};
+        var atkUsedCodes = {};
+        for (var ai = 0; ai < existingAtkRows.length; ai++) {
+          var ek = String(existingAtkRows[ai].kode || '').trim().toLowerCase();
+          var en = String(existingAtkRows[ai].namaBarang || '').trim().toLowerCase();
+          if (ek) {
+            atkByKode[ek] = ai;
+            atkUsedCodes[ek] = true;
+          }
+          if (en) atkByNama[en] = ai;
+        }
+        for (var rk = 0; rk < atkImportItems.length; rk++) {
+          var explicitAtkKode = String((atkImportItems[rk] && atkImportItems[rk].kode) || '').trim().toLowerCase();
+          if (explicitAtkKode) atkUsedCodes[explicitAtkKode] = true;
+        }
+
+        var atkAddedList = [];
+        var atkUpdatedFlags = {};
+        var atkAddedCount = 0;
+        var atkUpdatedCount = 0;
+        var atkSkippedCount = 0;
+        var atkNextSeed = existingAtkRows.length + 1;
+        var atkNowStamp = Date.now();
+
+        for (var bi = 0; bi < atkImportItems.length; bi++) {
+          var rawAtk = atkImportItems[bi] || {};
+          var atkNamaVal = String(rawAtk.namaBarang || '').trim().slice(0, 200);
+          if (!atkNamaVal) {
+            atkSkippedCount++;
+            continue;
+          }
+          var atkRawKode = String(rawAtk.kode || '').trim().toUpperCase().slice(0, 60);
+          var atkSatuanVal = String(rawAtk.satuan || '').trim().slice(0, 40) || 'Pcs';
+          var atkParsedStok = Number(rawAtk.stokSaatIni);
+          var atkStokVal = isFinite(atkParsedStok) && atkParsedStok >= 0 ? Math.round(atkParsedStok) : 0;
+          var atkHasMin = rawAtk.hasStokMinimal === true || (rawAtk.stokMinimal !== undefined && rawAtk.stokMinimal !== null && String(rawAtk.stokMinimal).trim() !== '');
+          var atkParsedMin = Number(rawAtk.stokMinimal);
+          var atkMinVal = atkHasMin && isFinite(atkParsedMin) && atkParsedMin >= 0 ? Math.round(atkParsedMin) : null;
+
+          var matchedAtkIdx = -1;
+          if (atkRawKode && atkByKode.hasOwnProperty(atkRawKode.toLowerCase())) {
+            matchedAtkIdx = atkByKode[atkRawKode.toLowerCase()];
+          } else if (!atkRawKode && atkByNama.hasOwnProperty(atkNamaVal.toLowerCase())) {
+            matchedAtkIdx = atkByNama[atkNamaVal.toLowerCase()];
+          }
+
+          if (matchedAtkIdx >= 0 && existingAtkRows[matchedAtkIdx]) {
+            var curAtk = existingAtkRows[matchedAtkIdx];
+            var curAtkOldNama = String(curAtk.namaBarang || '').trim().toLowerCase();
+            var nextAtkStok = atkStockMode === 'add'
+              ? Math.max(0, (Number(curAtk.stokSaatIni) || 0) + atkStokVal)
+              : Math.max(0, atkStokVal);
+            curAtk.namaBarang = atkNamaVal;
+            curAtk.satuan = atkSatuanVal || curAtk.satuan || 'Pcs';
+            curAtk.stokSaatIni = nextAtkStok;
+            if (atkMinVal !== null) curAtk.stokMinimal = atkMinVal;
+            if (curAtkOldNama && curAtkOldNama !== atkNamaVal.toLowerCase()) {
+              delete atkByNama[curAtkOldNama];
+            }
+            atkByNama[atkNamaVal.toLowerCase()] = matchedAtkIdx;
+            atkUpdatedFlags[matchedAtkIdx] = true;
+            atkUpdatedCount++;
+          } else {
+            var finalAtkKode = atkRawKode;
+            if (!finalAtkKode) {
+              while (atkNextSeed < existingAtkRows.length + 5000) {
+                var seedStr = String(atkNextSeed++);
+                while (seedStr.length < 3) seedStr = '0' + seedStr;
+                var candidateKode = 'ATK-' + seedStr;
+                if (!atkUsedCodes[candidateKode.toLowerCase()]) {
+                  finalAtkKode = candidateKode;
+                  break;
+                }
+              }
+              if (!finalAtkKode) finalAtkKode = 'ATK-' + atkNowStamp + '-' + (bi + 1);
+            }
+            atkUsedCodes[finalAtkKode.toLowerCase()] = true;
+            var newAtkRec = {
+              atkId: 'ATK-' + atkNowStamp + '-' + (bi + 1),
+              kode: finalAtkKode,
+              namaBarang: atkNamaVal,
+              satuan: atkSatuanVal,
+              stokSaatIni: atkStokVal,
+              stokMinimal: atkMinVal !== null ? atkMinVal : 0
+            };
+            var pushIdx = existingAtkRows.length;
+            existingAtkRows.push(newAtkRec);
+            atkAddedList.push(newAtkRec);
+            atkByKode[finalAtkKode.toLowerCase()] = pushIdx;
+            atkByNama[atkNamaVal.toLowerCase()] = pushIdx;
+            atkAddedCount++;
+          }
+        }
+
+        // Write updated existing rows in a single sheet write if any changed
+        var updatedIndices = Object.keys(atkUpdatedFlags);
+        if (updatedIndices.length > 0) {
+          var atkSheet = getSheet_('DB_SUPPORT', 'ATKMaster');
+          var atkHeaders = getSheetHeaders_('DB_SUPPORT', 'ATKMaster', atkSheet);
+          var existingCountOnly = existingAtkRows.length - atkAddedList.length;
+          if (existingCountOnly > 0) {
+            var updateMatrix = [];
+            for (var ui = 0; ui < existingCountOnly; ui++) {
+              var uRowObj = existingAtkRows[ui];
+              updateMatrix.push(atkHeaders.map(function (h) {
+                return h ? formatWriteCellValue_(h, uRowObj[h]) : '';
+              }));
+            }
+            atkSheet.getRange(2, 1, updateMatrix.length, atkHeaders.length).setValues(updateMatrix);
+          }
+          invalidateTableCache_('DB_SUPPORT', 'ATKMaster');
+        }
+        if (atkAddedList.length > 0) {
+          appendRecordsBatch_('DB_SUPPORT', 'ATKMaster', atkAddedList);
+        }
+        recordAudit_(
+          actor.userId,
+          actor.nama,
+          'ATKMaster',
+          'BULK_IMPORT',
+          'ATK-EXCEL-' + atkNowStamp,
+          'Impor Excel ATK (mode ' + (atkStockMode === 'add' ? 'Tambah' : 'Set Saldo') + '): ' + atkAddedCount + ' baru, ' + atkUpdatedCount + ' diperbarui, ' + atkSkippedCount + ' dilewati.'
+        );
+        return jsonResponse_(true, {
+          atkMaster: readTable_('DB_SUPPORT', 'ATKMaster'),
+          addedCount: atkAddedCount,
+          updatedCount: atkUpdatedCount,
+          skippedCount: atkSkippedCount
+        });
+
       case 'updateConfig':
         var cfgUpdateKeys = Object.keys(payload || {}).filter(function (k) {
           return payload[k] !== undefined && k !== 'action' && k !== 'token';

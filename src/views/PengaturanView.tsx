@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Building2,
@@ -13,6 +14,7 @@ import {
   Database,
   Download,
   ExternalLink,
+  FileSpreadsheet,
   GripVertical,
   History,
   LayoutGrid,
@@ -28,6 +30,7 @@ import {
   Shield,
   Sun,
   Trash2,
+  Upload,
   UserCheck,
   UserPlus,
 } from 'lucide-react';
@@ -37,6 +40,13 @@ import { PegawaiSelectField } from '../components/PegawaiSelectField';
 import { PegawaiSyncPreviewModal } from '../components/PegawaiSyncPreviewModal';
 import { usePintu } from '../context/PintuContext';
 import { fetchGasScriptBundle, testGasEndpoint } from '../services/pintuApi';
+import {
+  downloadAtkTemplate,
+  exportAtkWorkbook,
+  parseAtkSpreadsheet,
+  type AtkStockImportMode,
+  type ParsedAtkWorkbookResult,
+} from '../utils/atkExcel';
 import type {
   ATKMasterItem,
   Driver,
@@ -201,6 +211,13 @@ export const PengaturanView: React.FC = () => {
   const [atkStokMin, setAtkStokMin] = useState(5);
   const [atkSubmitting, setAtkSubmitting] = useState(false);
   const [busyAtkStockId, setBusyAtkStockId] = useState<string | null>(null);
+  const [atkImportOpen, setAtkImportOpen] = useState(false);
+  const [atkImportMode, setAtkImportMode] = useState<AtkStockImportMode>('set');
+  const [atkImportFileName, setAtkImportFileName] = useState('');
+  const [atkImportResult, setAtkImportResult] = useState<ParsedAtkWorkbookResult | null>(null);
+  const [atkImportError, setAtkImportError] = useState('');
+  const [atkImportParsing, setAtkImportParsing] = useState(false);
+  const [atkImportSubmitting, setAtkImportSubmitting] = useState(false);
 
   const [editingRumdin, setEditingRumdin] = useState<RumahDinas | null>(null);
   const [rumdinKode, setRumdinKode] = useState('');
@@ -1108,6 +1125,72 @@ export const PengaturanView: React.FC = () => {
       notify('error', err instanceof Error ? err.message : 'Gagal menambah stok ATK.');
     } finally {
       setBusyAtkStockId(null);
+    }
+  };
+
+  const resetAtkImport = () => {
+    setAtkImportFileName('');
+    setAtkImportResult(null);
+    setAtkImportError('');
+    setAtkImportMode('set');
+  };
+
+  const handleAtkExcelFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAtkImportError('');
+    setAtkImportParsing(true);
+    try {
+      const parsed = await parseAtkSpreadsheet(file, snapshot.atkMaster);
+      if (parsed.rows.length === 0) {
+        setAtkImportResult(parsed);
+        setAtkImportError('Tidak ditemukan baris ATK yang valid untuk diimpor. Periksa peringatan di bawah atau gunakan template.');
+      } else {
+        setAtkImportFileName(file.name);
+        setAtkImportResult(parsed);
+      }
+    } catch (err) {
+      setAtkImportResult(null);
+      setAtkImportFileName('');
+      setAtkImportError(err instanceof Error ? err.message : 'Gagal membaca file Excel.');
+    } finally {
+      setAtkImportParsing(false);
+    }
+  };
+
+  const handleConfirmAtkBulkImport = async () => {
+    if (!atkImportResult || atkImportResult.rows.length === 0) return;
+    setAtkImportSubmitting(true);
+    try {
+      const res = await performAction<{
+        atkMaster?: ATKMasterItem[];
+        addedCount?: number;
+        updatedCount?: number;
+        skippedCount?: number;
+      }>('bulkImportAtkMaster', {
+        stockMode: atkImportMode,
+        items: atkImportResult.rows.map((r) => ({
+          kode: r.kode,
+          namaBarang: r.namaBarang,
+          satuan: r.satuan,
+          stokSaatIni: r.stokSaatIni,
+          stokMinimal: r.stokMinimal,
+          hasStokMinimal: r.hasStokMinimal,
+        })),
+      });
+      const added = Number(res?.addedCount ?? atkImportResult.addCount);
+      const updated = Number(res?.updatedCount ?? atkImportResult.updateCount);
+      notify(
+        'success',
+        `Impor Excel ATK selesai: ${added} item baru dan ${updated} item diperbarui.`,
+      );
+      setAtkImportOpen(false);
+      resetAtkImport();
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal menyimpan hasil impor Excel ATK.');
+    } finally {
+      setAtkImportSubmitting(false);
     }
   };
 
@@ -3416,9 +3499,40 @@ export const PengaturanView: React.FC = () => {
                 Rekam, ubah, perbarui saldo stok, atau hapus daftar barang alat tulis kantor.
               </p>
             </div>
-            <span className="font-mono-tabular rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-              {snapshot.atkMaster.length} Item
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={downloadAtkTemplate}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Template Excel
+              </button>
+              {snapshot.atkMaster.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => exportAtkWorkbook(snapshot.atkMaster)}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  Ekspor Excel
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  resetAtkImport();
+                  setAtkImportOpen(true);
+                }}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-pintu-primary px-3 py-1 text-[11px] font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Impor Massal Excel
+              </button>
+              <span className="font-mono-tabular rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                {snapshot.atkMaster.length} Item
+              </span>
+            </div>
           </div>
 
           {snapshot.atkMaster.length === 0 ? (
@@ -6010,6 +6124,253 @@ export const PengaturanView: React.FC = () => {
             </div>
           </div>
         )}
+      </ModalShell>
+
+      {/* Modal Impor Massal Stok ATK dari Excel */}
+      <ModalShell
+        open={atkImportOpen}
+        onClose={() => {
+          if (atkImportSubmitting) return;
+          setAtkImportOpen(false);
+          resetAtkImport();
+        }}
+        title="Impor Massal Stok ATK dari Excel"
+        subtitle="Unggah file .xlsx, .xls, atau .csv untuk menambah item baru atau memperbarui saldo stok ATK sekaligus."
+        maxWidthClass="max-w-3xl"
+      >
+        <div className="space-y-4 text-xs">
+          {/* Panduan & Unduh Template + Input File */}
+          <div className="flex flex-col gap-3 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E3557] dark:bg-[#091830]">
+            <div className="space-y-1">
+              <p className="font-semibold text-slate-900 dark:text-white">
+                Format Kolom Disarankan
+              </p>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                <span className="font-mono-tabular font-medium">Kode ATK</span>,{' '}
+                <span className="font-mono-tabular font-medium">Nama Barang ATK</span> (wajib),{' '}
+                <span className="font-mono-tabular font-medium">Satuan</span>,{' '}
+                <span className="font-mono-tabular font-medium">Stok Saat Ini</span>,{' '}
+                <span className="font-mono-tabular font-medium">Stok Minimal</span>.
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Jika Kode ATK kosong, sistem otomatis mencocokkan nama barang atau membuat kode baru.
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={downloadAtkTemplate}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Unduh Template
+              </button>
+              <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg bg-pintu-primary px-3 py-1.5 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary">
+                <Upload className="h-3.5 w-3.5" />
+                {atkImportParsing ? 'Membaca...' : atkImportFileName ? 'Ganti File Excel' : 'Pilih File Excel'}
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv,.tsv"
+                  disabled={atkImportParsing || atkImportSubmitting}
+                  onChange={handleAtkExcelFileChange}
+                  className="hidden"
+                />
+              </label>
+            </div>
+          </div>
+
+          {atkImportFileName && (
+            <p className="text-[11px] text-slate-600 dark:text-slate-300">
+              File dipilih: <span className="font-semibold text-slate-900 dark:text-white">{atkImportFileName}</span>
+              {atkImportResult ? ` (Sheet: ${atkImportResult.sheetName})` : ''}
+            </p>
+          )}
+
+          {atkImportError && (
+            <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <p>{atkImportError}</p>
+            </div>
+          )}
+
+          {atkImportResult && (
+            <>
+              {/* Mode Pembaruan Stok */}
+              <div className="space-y-2 rounded-xl border border-[#E5EAF1] p-3 dark:border-[#1E3557]">
+                <p className="font-semibold text-slate-900 dark:text-white">
+                  Mode Pembaruan untuk Item ATK yang Sudah Ada
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => setAtkImportMode('set')}
+                    className={`rounded-lg border p-2.5 text-left transition ${
+                      atkImportMode === 'set'
+                        ? 'border-pintu-primary bg-pintu-primary/5 ring-1 ring-pintu-primary/25 dark:border-pintu-accent dark:bg-pintu-accent/10'
+                        : 'border-[#E5EAF1] hover:bg-slate-50 dark:border-[#1E3557] dark:hover:bg-slate-800/40'
+                    }`}
+                  >
+                    <p className="font-semibold text-slate-900 dark:text-white">
+                      Ganti / Set Saldo Stok
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      Cocok untuk stok opname. Saldo diganti persis sesuai angka di file Excel.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAtkImportMode('add')}
+                    className={`rounded-lg border p-2.5 text-left transition ${
+                      atkImportMode === 'add'
+                        ? 'border-pintu-primary bg-pintu-primary/5 ring-1 ring-pintu-primary/25 dark:border-pintu-accent dark:bg-pintu-accent/10'
+                        : 'border-[#E5EAF1] hover:bg-slate-50 dark:border-[#1E3557] dark:hover:bg-slate-800/40'
+                    }`}
+                  >
+                    <p className="font-semibold text-slate-900 dark:text-white">
+                      Tambahkan ke Stok Saat Ini
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      Cocok untuk barang masuk. Angka di Excel ditambahkan ke saldo saat ini.
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              {/* Ringkasan */}
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 dark:border-emerald-900/50 dark:bg-emerald-950/35">
+                  <p className="text-[11px] text-emerald-700 dark:text-emerald-300">Item Baru</p>
+                  <p className="font-mono-tabular text-base font-bold text-emerald-800 dark:text-emerald-200">
+                    {atkImportResult.addCount}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 dark:border-sky-900/50 dark:bg-sky-950/35">
+                  <p className="text-[11px] text-sky-700 dark:text-sky-300">Perbarui Item</p>
+                  <p className="font-mono-tabular text-base font-bold text-sky-800 dark:text-sky-200">
+                    {atkImportResult.updateCount}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-900/50 dark:bg-amber-950/35">
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300">Dilewati</p>
+                  <p className="font-mono-tabular text-base font-bold text-amber-800 dark:text-amber-200">
+                    {atkImportResult.skipCount}
+                  </p>
+                </div>
+              </div>
+
+              {atkImportResult.warnings.length > 0 && (
+                <div className="max-h-28 space-y-1 overflow-y-auto rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/35 dark:text-amber-200">
+                  {atkImportResult.warnings.slice(0, 20).map((w, idx) => (
+                    <p key={idx}>• {w}</p>
+                  ))}
+                  {atkImportResult.warnings.length > 20 && (
+                    <p className="font-medium">...dan {atkImportResult.warnings.length - 20} catatan lainnya.</p>
+                  )}
+                </div>
+              )}
+
+              {/* Pratinjau Tabel */}
+              {atkImportResult.rows.length > 0 && (
+                <div className="max-h-72 overflow-auto rounded-xl border border-[#E5EAF1] dark:border-[#1E3557]">
+                  <table className="w-full text-left text-[11px]">
+                    <thead className="sticky top-0 bg-slate-50 text-slate-600 dark:bg-[#091830] dark:text-slate-300">
+                      <tr className="border-b border-[#E5EAF1] dark:border-[#1E3557]">
+                        <th className="px-2.5 py-2 font-semibold">Baris</th>
+                        <th className="px-2.5 py-2 font-semibold">Aksi</th>
+                        <th className="px-2.5 py-2 font-semibold">Kode</th>
+                        <th className="px-2.5 py-2 font-semibold">Nama Barang ATK</th>
+                        <th className="px-2.5 py-2 font-semibold">Satuan</th>
+                        <th className="px-2.5 py-2 text-right font-semibold">Stok</th>
+                        <th className="px-2.5 py-2 text-right font-semibold">Min</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
+                      {atkImportResult.rows.slice(0, 100).map((row) => {
+                        const finalStok =
+                          row.action === 'update' && atkImportMode === 'add'
+                            ? (row.existingStok || 0) + row.stokSaatIni
+                            : row.stokSaatIni;
+                        return (
+                          <tr key={`${row.rowNumber}-${row.kode}`} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                            <td className="font-mono-tabular px-2.5 py-2 text-slate-500">{row.rowNumber}</td>
+                            <td className="px-2.5 py-2">
+                              <span
+                                className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  row.action === 'add'
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                    : 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
+                                }`}
+                              >
+                                {row.action === 'add' ? 'Baru' : 'Update'}
+                              </span>
+                            </td>
+                            <td className="font-mono-tabular px-2.5 py-2 font-medium text-slate-700 dark:text-slate-200">
+                              {row.kode}
+                            </td>
+                            <td className="px-2.5 py-2 font-medium text-slate-900 dark:text-white">
+                              {row.namaBarang}
+                            </td>
+                            <td className="px-2.5 py-2 text-slate-600 dark:text-slate-300">{row.satuan}</td>
+                            <td className="font-mono-tabular whitespace-nowrap px-2.5 py-2 text-right font-semibold text-slate-900 dark:text-white">
+                              {row.action === 'update' ? (
+                                <span>
+                                  <span className="font-normal text-slate-400">{row.existingStok ?? 0} →</span>{' '}
+                                  {finalStok}
+                                </span>
+                              ) : (
+                                finalStok
+                              )}
+                            </td>
+                            <td className="font-mono-tabular px-2.5 py-2 text-right text-slate-600 dark:text-slate-300">
+                              {row.stokMinimal}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  {atkImportResult.rows.length > 100 && (
+                    <p className="border-t border-[#E5EAF1] bg-slate-50 px-3 py-2 text-center text-[11px] text-slate-500 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-400">
+                      Menampilkan 100 dari {atkImportResult.rows.length} baris. Seluruh baris tetap akan disimpan.
+                    </p>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2 border-t border-[#E5EAF1] pt-3 dark:border-[#1E3557]">
+            <button
+              type="button"
+              disabled={atkImportSubmitting}
+              onClick={() => {
+                setAtkImportOpen(false);
+                resetAtkImport();
+              }}
+              className="rounded-lg border border-[#E5EAF1] px-4 py-2 font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={
+                atkImportSubmitting ||
+                atkImportParsing ||
+                !atkImportResult ||
+                atkImportResult.rows.length === 0
+              }
+              onClick={handleConfirmAtkBulkImport}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-pintu-primary px-4 py-2 font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {atkImportSubmitting
+                ? 'Menyimpan...'
+                : atkImportResult && atkImportResult.rows.length > 0
+                  ? `Simpan ${atkImportResult.rows.length} Item ke Master ATK`
+                  : 'Simpan ke Master ATK'}
+            </button>
+          </div>
+        </div>
       </ModalShell>
     </div>
   );

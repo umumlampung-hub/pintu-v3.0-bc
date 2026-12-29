@@ -331,14 +331,68 @@ export const PeminjamanView: React.FC = () => {
 
   const [kendaraanStatusPage, setKendaraanStatusPage] = useState(1);
   const [peralatanStatusPage, setPeralatanStatusPage] = useState(1);
+  const [peralatanSearch, setPeralatanSearch] = useState('');
+  const [peralatanKategoriFilter, setPeralatanKategoriFilter] = useState<'ALL' | 'Laptop' | 'Kamera' | 'Proyektor' | 'Audio' | 'Lainnya'>('ALL');
+  const [peralatanStatusFilter, setPeralatanStatusFilter] = useState<'ALL' | 'Tersedia' | 'Dipinjam'>('ALL');
+  const [peralatanKondisiFilter, setPeralatanKondisiFilter] = useState<'ALL' | 'Baik' | 'Perbaikan'>('ALL');
 
   const sortedLoans = useMemo(() => {
     return [...snapshot.peminjaman].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [snapshot.peminjaman]);
 
+  const enrichedPeralatan = useMemo(() => {
+    return snapshot.peralatan.map((a) => {
+      const activeEqLoan = snapshot.peminjaman.find(
+        (ln) =>
+          ln.jenisAset === 'Peralatan' &&
+          ln.asetId === a.alatId &&
+          (ln.status === 'Digunakan' || ln.status === 'Disetujui'),
+      );
+      const activeSipEq = (snapshot.sipLaptop || []).find(
+        (s) => s.alatId === a.alatId && s.status === 'Aktif',
+      );
+      const resolvedEqStatus: 'Dipinjam' | 'Tersedia' =
+        a.status === 'Dipinjam' || Boolean(activeEqLoan) || Boolean(activeSipEq) ? 'Dipinjam' : 'Tersedia';
+      return { item: a, activeEqLoan, activeSipEq, resolvedEqStatus };
+    });
+  }, [snapshot.peralatan, snapshot.peminjaman, snapshot.sipLaptop]);
+
+  const hasPeralatanFilter =
+    peralatanSearch.trim().length > 0 ||
+    peralatanKategoriFilter !== 'ALL' ||
+    peralatanStatusFilter !== 'ALL' ||
+    peralatanKondisiFilter !== 'ALL';
+
+  const filteredPeralatanStatus = useMemo(() => {
+    const q = peralatanSearch.trim().toLowerCase();
+    return enrichedPeralatan.filter(({ item: a, activeSipEq, resolvedEqStatus }) => {
+      if (peralatanKategoriFilter !== 'ALL' && a.kategori !== peralatanKategoriFilter) return false;
+      if (peralatanStatusFilter !== 'ALL' && resolvedEqStatus !== peralatanStatusFilter) return false;
+      if (peralatanKondisiFilter !== 'ALL' && a.kondisi !== peralatanKondisiFilter) return false;
+      if (!q) return true;
+      return (
+        a.namaAlat.toLowerCase().includes(q) ||
+        a.kode.toLowerCase().includes(q) ||
+        a.kategori.toLowerCase().includes(q) ||
+        a.kondisi.toLowerCase().includes(q) ||
+        resolvedEqStatus.toLowerCase().includes(q) ||
+        Boolean(activeSipEq?.namaPeminjam?.toLowerCase().includes(q)) ||
+        Boolean(activeSipEq?.nomorSip?.toLowerCase().includes(q))
+      );
+    });
+  }, [enrichedPeralatan, peralatanSearch, peralatanKategoriFilter, peralatanStatusFilter, peralatanKondisiFilter]);
+
+  const resetPeralatanFilters = () => {
+    setPeralatanSearch('');
+    setPeralatanKategoriFilter('ALL');
+    setPeralatanStatusFilter('ALL');
+    setPeralatanKondisiFilter('ALL');
+    setPeralatanStatusPage(1);
+  };
+
   const paged = paginateList(sortedLoans, page, 10);
   const pagedKendaraanStatus = paginateList(snapshot.kendaraan, kendaraanStatusPage, 10);
-  const pagedPeralatanStatus = paginateList(snapshot.peralatan, peralatanStatusPage, 10);
+  const pagedPeralatanStatus = paginateList(filteredPeralatanStatus, peralatanStatusPage, 10);
 
   const kpiStats = useMemo(() => {
     const carActive = snapshot.peminjaman.filter(
@@ -1296,56 +1350,150 @@ export const PeminjamanView: React.FC = () => {
 
           <div className="flex flex-col justify-between gap-4 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
             <div>
-              <h2 className="mb-3 flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
-                <Laptop className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
-                Peralatan Elektronik
-              </h2>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
+                  <Laptop className="h-4 w-4 text-pintu-ink dark:text-pintu-accent-dark" />
+                  Peralatan Elektronik
+                </h2>
+                <span className="font-mono-tabular text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {hasPeralatanFilter
+                    ? `${filteredPeralatanStatus.length} / ${snapshot.peralatan.length} Alat`
+                    : `${snapshot.peralatan.length} Alat`}
+                </span>
+              </div>
+
+              {snapshot.peralatan.length > 0 && (
+                <div className="mb-3 space-y-2">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="search"
+                      value={peralatanSearch}
+                      onChange={(e) => {
+                        setPeralatanSearch(e.target.value);
+                        setPeralatanStatusPage(1);
+                      }}
+                      placeholder="Cari kode, nama alat, kategori, atau peminjam SIP..."
+                      className="h-9 w-full rounded-lg border border-[#E5EAF1] bg-[#F3F5F9] pr-8 pl-8 text-xs text-slate-900 outline-none focus:border-pintu-primary focus:bg-white dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:focus:border-pintu-accent"
+                    />
+                    {peralatanSearch && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPeralatanSearch('');
+                          setPeralatanStatusPage(1);
+                        }}
+                        aria-label="Hapus pencarian peralatan"
+                        className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <select
+                      aria-label="Filter kategori peralatan"
+                      value={peralatanKategoriFilter}
+                      onChange={(e) => {
+                        setPeralatanKategoriFilter(e.target.value as typeof peralatanKategoriFilter);
+                        setPeralatanStatusPage(1);
+                      }}
+                      className="h-9 w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-pintu-primary dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:focus:border-pintu-accent"
+                    >
+                      <option value="ALL">Semua Kategori</option>
+                      <option value="Laptop">Laptop</option>
+                      <option value="Kamera">Kamera</option>
+                      <option value="Proyektor">Proyektor</option>
+                      <option value="Audio">Audio</option>
+                      <option value="Lainnya">Lainnya</option>
+                    </select>
+                    <select
+                      aria-label="Filter status peralatan"
+                      value={peralatanStatusFilter}
+                      onChange={(e) => {
+                        setPeralatanStatusFilter(e.target.value as typeof peralatanStatusFilter);
+                        setPeralatanStatusPage(1);
+                      }}
+                      className="h-9 w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-pintu-primary dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:focus:border-pintu-accent"
+                    >
+                      <option value="ALL">Semua Status</option>
+                      <option value="Tersedia">Tersedia</option>
+                      <option value="Dipinjam">Dipinjam</option>
+                    </select>
+                    <select
+                      aria-label="Filter kondisi peralatan"
+                      value={peralatanKondisiFilter}
+                      onChange={(e) => {
+                        setPeralatanKondisiFilter(e.target.value as typeof peralatanKondisiFilter);
+                        setPeralatanStatusPage(1);
+                      }}
+                      className="h-9 w-full rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-pintu-primary dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:focus:border-pintu-accent"
+                    >
+                      <option value="ALL">Semua Kondisi</option>
+                      <option value="Baik">Baik</option>
+                      <option value="Perbaikan">Perbaikan</option>
+                    </select>
+                  </div>
+                  {hasPeralatanFilter && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={resetPeralatanFilters}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-pintu-ink hover:bg-slate-100 dark:text-pintu-accent-dark dark:hover:bg-slate-800/60"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Reset Filter
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {snapshot.peralatan.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-[#E5EAF1] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
                   Belum ada data peralatan elektronik.
                 </p>
+              ) : filteredPeralatanStatus.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-[#E5EAF1] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                  <p>Tidak ada peralatan elektronik yang sesuai dengan pencarian atau filter.</p>
+                  <button
+                    type="button"
+                    onClick={resetPeralatanFilters}
+                    className="mt-2 inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Tampilkan Semua
+                  </button>
+                </div>
               ) : (
                 <div className="space-y-2.5">
-                  {pagedPeralatanStatus.rows.map((a) => {
-                    const activeEqLoan = snapshot.peminjaman.find(
-                      (ln) =>
-                        ln.jenisAset === 'Peralatan' &&
-                        ln.asetId === a.alatId &&
-                        (ln.status === 'Digunakan' || ln.status === 'Disetujui'),
-                    );
-                    const activeSipEq = (snapshot.sipLaptop || []).find(
-                      (s) => s.alatId === a.alatId && s.status === 'Aktif',
-                    );
-                    const resolvedEqStatus =
-                      a.status === 'Dipinjam' || Boolean(activeEqLoan) || Boolean(activeSipEq) ? 'Dipinjam' : 'Tersedia';
-                    return (
-                      <div
-                        key={a.alatId}
-                        className="flex items-center justify-between gap-3 rounded-lg border border-[#E5EAF1] p-3 text-xs dark:border-[#1E3557]"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-semibold text-slate-900 dark:text-white">{a.namaAlat}</p>
-                          <p className="text-slate-500 dark:text-slate-400">
-                            {a.kode} · Kategori: {a.kategori} · Kondisi: {a.kondisi}
+                  {pagedPeralatanStatus.rows.map(({ item: a, activeSipEq, resolvedEqStatus }) => (
+                    <div
+                      key={a.alatId}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-[#E5EAF1] p-3 text-xs dark:border-[#1E3557]"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 dark:text-white">{a.namaAlat}</p>
+                        <p className="text-slate-500 dark:text-slate-400">
+                          {a.kode} · Kategori: {a.kategori} · Kondisi: {a.kondisi}
+                        </p>
+                        {activeSipEq && (
+                          <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-blue-300">
+                            SIP Jangka Panjang · {activeSipEq.namaPeminjam}
+                            {activeSipEq.nomorSip ? ` (${activeSipEq.nomorSip})` : ''}
                           </p>
-                          {activeSipEq && (
-                            <p className="mt-0.5 truncate text-[11px] text-blue-700 dark:text-blue-300">
-                              SIP Jangka Panjang · {activeSipEq.namaPeminjam}
-                              {activeSipEq.nomorSip ? ` (${activeSipEq.nomorSip})` : ''}
-                            </p>
-                          )}
-                        </div>
-                        <StatusLabel status={resolvedEqStatus} />
+                        )}
                       </div>
-                    );
-                  })}
+                      <StatusLabel status={resolvedEqStatus} />
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
             <PaginationControls
               page={pagedPeralatanStatus.safePage}
               totalPages={pagedPeralatanStatus.totalPages}
-              totalItems={snapshot.peralatan.length}
+              totalItems={filteredPeralatanStatus.length}
               onPageChange={setPeralatanStatusPage}
             />
           </div>

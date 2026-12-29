@@ -181,6 +181,10 @@ export const PengaturanView: React.FC = () => {
   const [alatStatus, setAlatStatus] = useState<PeralatanElektronik['status']>('Tersedia');
   const [alatSubmitting, setAlatSubmitting] = useState(false);
   const [alatPage, setAlatPage] = useState(1);
+  const [alatSearch, setAlatSearch] = useState('');
+  const [alatKategoriFilter, setAlatKategoriFilter] = useState<'ALL' | PeralatanElektronik['kategori']>('ALL');
+  const [alatKondisiFilter, setAlatKondisiFilter] = useState<'ALL' | PeralatanElektronik['kondisi']>('ALL');
+  const [alatStatusFilter, setAlatStatusFilter] = useState<'ALL' | PeralatanElektronik['status']>('ALL');
 
   const [editingDriver, setEditingDriver] = useState<Driver | null>(null);
   const [deleteTargetDriver, setDeleteTargetDriver] = useState<Driver | null>(null);
@@ -1584,9 +1588,40 @@ export const PengaturanView: React.FC = () => {
     });
   }, [snapshot.auditLogs, auditModuleFilter, auditSearch]);
 
+  const hasAlatFilter =
+    alatSearch.trim().length > 0 ||
+    alatKategoriFilter !== 'ALL' ||
+    alatKondisiFilter !== 'ALL' ||
+    alatStatusFilter !== 'ALL';
+
+  const filteredPeralatan = useMemo(() => {
+    const q = alatSearch.trim().toLowerCase();
+    return snapshot.peralatan.filter((a) => {
+      if (alatKategoriFilter !== 'ALL' && a.kategori !== alatKategoriFilter) return false;
+      if (alatKondisiFilter !== 'ALL' && a.kondisi !== alatKondisiFilter) return false;
+      if (alatStatusFilter !== 'ALL' && a.status !== alatStatusFilter) return false;
+      if (!q) return true;
+      return (
+        a.kode.toLowerCase().includes(q) ||
+        a.namaAlat.toLowerCase().includes(q) ||
+        a.kategori.toLowerCase().includes(q) ||
+        a.kondisi.toLowerCase().includes(q) ||
+        a.status.toLowerCase().includes(q)
+      );
+    });
+  }, [snapshot.peralatan, alatSearch, alatKategoriFilter, alatKondisiFilter, alatStatusFilter]);
+
+  const resetAlatFilters = () => {
+    setAlatSearch('');
+    setAlatKategoriFilter('ALL');
+    setAlatKondisiFilter('ALL');
+    setAlatStatusFilter('ALL');
+    setAlatPage(1);
+  };
+
   const pagedUsers = paginateList(filteredUsers, userPage, 10);
   const pagedAudit = paginateList(filteredAuditLogs, auditPage, 10);
-  const pagedPeralatan = paginateList(snapshot.peralatan, alatPage, 10);
+  const pagedPeralatan = paginateList(filteredPeralatan, alatPage, 10);
   const currentGasScript = gasBundle.find((f) => f.name === selectedGasFile);
 
   const TEST_CHECKLIST = [
@@ -2912,13 +2947,101 @@ export const PengaturanView: React.FC = () => {
                 </p>
               </div>
               <span className="font-mono-tabular rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                {snapshot.peralatan.length} Alat
+                {hasAlatFilter ? `${filteredPeralatan.length} / ${snapshot.peralatan.length} Alat` : `${snapshot.peralatan.length} Alat`}
               </span>
             </div>
+
+            {snapshot.peralatan.length > 0 && (
+              <div className="space-y-2.5">
+                <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="search"
+                      value={alatSearch}
+                      onChange={(e) => {
+                        setAlatSearch(e.target.value);
+                        setAlatPage(1);
+                      }}
+                      placeholder="Cari kode alat, nama perangkat, kategori, kondisi, atau status..."
+                      className="h-10 w-full rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] pr-3 pl-9 text-xs text-slate-900 outline-none focus:border-pintu-primary focus:bg-white dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:focus:border-pintu-accent"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:w-auto lg:shrink-0">
+                    <select
+                      aria-label="Filter kategori master peralatan"
+                      value={alatKategoriFilter}
+                      onChange={(e) => {
+                        setAlatKategoriFilter(e.target.value as 'ALL' | PeralatanElektronik['kategori']);
+                        setAlatPage(1);
+                      }}
+                      className="h-10 rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs text-slate-700 outline-none focus:border-pintu-primary dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:focus:border-pintu-accent"
+                    >
+                      <option value="ALL">Semua Kategori</option>
+                      <option value="Laptop">Laptop</option>
+                      <option value="Kamera">Kamera</option>
+                      <option value="Proyektor">Proyektor</option>
+                      <option value="Audio">Audio</option>
+                      <option value="Lainnya">Lainnya</option>
+                    </select>
+                    <select
+                      aria-label="Filter kondisi master peralatan"
+                      value={alatKondisiFilter}
+                      onChange={(e) => {
+                        setAlatKondisiFilter(e.target.value as 'ALL' | PeralatanElektronik['kondisi']);
+                        setAlatPage(1);
+                      }}
+                      className="h-10 rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs text-slate-700 outline-none focus:border-pintu-primary dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:focus:border-pintu-accent"
+                    >
+                      <option value="ALL">Semua Kondisi</option>
+                      <option value="Baik">Baik</option>
+                      <option value="Perbaikan">Perbaikan</option>
+                    </select>
+                    <select
+                      aria-label="Filter status master peralatan"
+                      value={alatStatusFilter}
+                      onChange={(e) => {
+                        setAlatStatusFilter(e.target.value as 'ALL' | PeralatanElektronik['status']);
+                        setAlatPage(1);
+                      }}
+                      className="h-10 rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs text-slate-700 outline-none focus:border-pintu-primary dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:focus:border-pintu-accent"
+                    >
+                      <option value="ALL">Semua Status</option>
+                      <option value="Tersedia">Tersedia</option>
+                      <option value="Dipinjam">Dipinjam</option>
+                    </select>
+                  </div>
+                </div>
+                {hasAlatFilter && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={resetAlatFilters}
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-pintu-ink hover:bg-slate-100 dark:text-pintu-accent-dark dark:hover:bg-slate-800/60"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Reset Filter
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {snapshot.peralatan.length === 0 ? (
               <div className="rounded-lg border border-dashed border-[#E5EAF1] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
                 Belum ada data peralatan elektronik. Gunakan form di bawah untuk merekam peralatan pertama.
+              </div>
+            ) : filteredPeralatan.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-[#E5EAF1] px-4 py-6 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                <p>Tidak ada peralatan elektronik yang sesuai dengan pencarian atau filter.</p>
+                <button
+                  type="button"
+                  onClick={resetAlatFilters}
+                  className="mt-2 inline-flex items-center gap-1 rounded-md border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Tampilkan Semua
+                </button>
               </div>
             ) : (
               <>
@@ -2993,7 +3116,7 @@ export const PengaturanView: React.FC = () => {
                 <PaginationControls
                   page={pagedPeralatan.safePage}
                   totalPages={pagedPeralatan.totalPages}
-                  totalItems={snapshot.peralatan.length}
+                  totalItems={filteredPeralatan.length}
                   onPageChange={setAlatPage}
                 />
               </>

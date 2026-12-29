@@ -10,7 +10,10 @@ import {
   ChevronUp,
   Laptop,
   Plus,
+  RotateCcw,
+  Search,
   Users,
+  X,
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
 import {
@@ -27,6 +30,7 @@ import { PaginationControls, StatusLabel } from './CommonUI';
 
 type WidgetCategory = 'semua' | 'ruangan' | 'kendaraan' | 'peralatan' | 'driver';
 type SlotPreset = 'now' | 'today' | 'custom';
+type AvailabilityStatusFilter = 'ALL' | 'AVAILABLE' | 'BUSY' | 'UNAVAILABLE';
 
 interface RealTimeAvailabilityWidgetProps {
   defaultCategory?: WidgetCategory;
@@ -116,11 +120,113 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
   const [vehiclePage, setVehiclePage] = useState(1);
   const [roomPage, setRoomPage] = useState(1);
   const [equipmentPage, setEquipmentPage] = useState(1);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<AvailabilityStatusFilter>('ALL');
+  const [equipmentCategoryFilter, setEquipmentCategoryFilter] = useState<string>('ALL');
 
-  const isCompactAllPreview = compact && category === 'semua';
-  const pagedVehicles = useMemo(() => paginateList(vehicles, vehiclePage, 10), [vehicles, vehiclePage]);
-  const pagedRooms = useMemo(() => paginateList(rooms, roomPage, 10), [rooms, roomPage]);
-  const pagedEquipments = useMemo(() => paginateList(equipments, equipmentPage, 10), [equipments, equipmentPage]);
+  const equipmentCategories = useMemo(
+    () => Array.from(new Set(equipments.map((e) => e.equipment.kategori).filter(Boolean))),
+    [equipments],
+  );
+
+  const resetPages = () => {
+    setVehiclePage(1);
+    setRoomPage(1);
+    setEquipmentPage(1);
+  };
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setStatusFilter('ALL');
+    setEquipmentCategoryFilter('ALL');
+    resetPages();
+  };
+
+  const matchesStatusFilter = (status: string): boolean => {
+    if (statusFilter === 'ALL') return true;
+    if (statusFilter === 'AVAILABLE') {
+      return status === 'Tersedia' || status === 'Siaga' || status === 'Virtual' || status === 'Fleksibel';
+    }
+    if (statusFilter === 'BUSY') {
+      return status === 'Terpakai' || status === 'Dipinjam' || status === 'Bertugas' || status === 'Digunakan';
+    }
+    return status === 'Perawatan' || status === 'Perbaikan' || status === 'Izin';
+  };
+
+  const q = searchQuery.trim().toLowerCase();
+  const hasActiveFilter =
+    q.length > 0 || statusFilter !== 'ALL' || equipmentCategoryFilter !== 'ALL';
+
+  const filteredVehicles = useMemo(() => {
+    return vehicles.filter((item) => {
+      if (!matchesStatusFilter(item.status)) return false;
+      if (!q) return true;
+      const conflictText = item.conflicts.map((c) => `${c.namaPemohon} ${c.tujuan}`).join(' ').toLowerCase();
+      return (
+        item.vehicle.merkJenis.toLowerCase().includes(q) ||
+        item.vehicle.nopol.toLowerCase().includes(q) ||
+        String(item.vehicle.kapasitas).includes(q) ||
+        item.status.toLowerCase().includes(q) ||
+        conflictText.includes(q)
+      );
+    });
+  }, [vehicles, q, statusFilter]);
+
+  const filteredRooms = useMemo(() => {
+    return rooms.filter((item) => {
+      if (!matchesStatusFilter(item.status)) return false;
+      if (!q) return true;
+      const conflictText = item.conflicts.map((c) => `${c.judul}`).join(' ').toLowerCase();
+      return (
+        item.room.namaRuangan.toLowerCase().includes(q) ||
+        (item.room.lokasi || '').toLowerCase().includes(q) ||
+        String(item.room.kapasitas).includes(q) ||
+        item.status.toLowerCase().includes(q) ||
+        conflictText.includes(q)
+      );
+    });
+  }, [rooms, q, statusFilter]);
+
+  const filteredEquipments = useMemo(() => {
+    return equipments.filter((item) => {
+      if (equipmentCategoryFilter !== 'ALL' && item.equipment.kategori !== equipmentCategoryFilter) return false;
+      if (!matchesStatusFilter(item.status)) return false;
+      if (!q) return true;
+      const conflictText = item.conflicts.map((c) => `${c.namaPemohon}`).join(' ').toLowerCase();
+      return (
+        item.equipment.namaAlat.toLowerCase().includes(q) ||
+        item.equipment.kode.toLowerCase().includes(q) ||
+        item.equipment.kategori.toLowerCase().includes(q) ||
+        item.equipment.kondisi.toLowerCase().includes(q) ||
+        item.status.toLowerCase().includes(q) ||
+        (item.activeSip?.namaPeminjam || '').toLowerCase().includes(q) ||
+        (item.activeSip?.nomorSip || '').toLowerCase().includes(q) ||
+        conflictText.includes(q)
+      );
+    });
+  }, [equipments, q, statusFilter, equipmentCategoryFilter]);
+
+  const filteredDrivers = useMemo(() => {
+    return drivers.filter((item) => {
+      if (!matchesStatusFilter(item.status)) return false;
+      if (!q) return true;
+      const conflictText = item.conflicts.map((c) => `${c.namaAset} ${c.tujuan}`).join(' ').toLowerCase();
+      return (
+        item.driver.nama.toLowerCase().includes(q) ||
+        (item.driver.noWa || '').toLowerCase().includes(q) ||
+        item.status.toLowerCase().includes(q) ||
+        conflictText.includes(q)
+      );
+    });
+  }, [drivers, q, statusFilter]);
+
+  const isCompactAllPreview = compact && category === 'semua' && !hasActiveFilter;
+  const pagedVehicles = useMemo(() => paginateList(filteredVehicles, vehiclePage, 10), [filteredVehicles, vehiclePage]);
+  const pagedRooms = useMemo(() => paginateList(filteredRooms, roomPage, 10), [filteredRooms, roomPage]);
+  const pagedEquipments = useMemo(
+    () => paginateList(filteredEquipments, equipmentPage, 10),
+    [filteredEquipments, equipmentPage],
+  );
 
   const showRoomSection = category === 'semua' || category === 'ruangan';
   const showVehicleSection = category === 'semua' || category === 'kendaraan';
@@ -362,29 +468,87 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
 
       {expanded && (
         <div className="mt-4 space-y-4">
-          {/* Category Filter Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5EAF1] pb-2.5 dark:border-[#243B61]">
-            <div className="flex flex-wrap gap-1.5">
-              {([
-                { id: 'semua' as const, label: 'Semua' },
-                { id: 'kendaraan' as const, label: `Kendaraan (${freeVehiclesCount}/${vehicles.length})` },
-                { id: 'peralatan' as const, label: `Peralatan (${freeEquipmentCount}/${equipments.length})` },
-                { id: 'ruangan' as const, label: `Ruang Rapat (${freePhysicalRoomsCount}/${physicalRooms.length})` },
-                { id: 'driver' as const, label: `Driver (${standbyDriversCount}/${drivers.length})` },
-              ]).map((tab) => (
+          {/* Category Filter Strip + Search & Status Filter */}
+          <div className="space-y-2.5 border-b border-[#E5EAF1] pb-3 dark:border-[#243B61]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {([
+                  { id: 'semua' as const, label: 'Semua' },
+                  { id: 'kendaraan' as const, label: `Kendaraan (${freeVehiclesCount}/${vehicles.length})` },
+                  { id: 'peralatan' as const, label: `Peralatan (${freeEquipmentCount}/${equipments.length})` },
+                  { id: 'ruangan' as const, label: `Ruang Rapat (${freePhysicalRoomsCount}/${physicalRooms.length})` },
+                  { id: 'driver' as const, label: `Driver (${standbyDriversCount}/${drivers.length})` },
+                ]).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setCategory(tab.id);
+                      resetPages();
+                    }}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                      category === tab.id
+                        ? 'bg-pintu-primary text-pintu-on-primary dark:bg-pintu-accent dark:text-pintu-on-accent'
+                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#152A4A]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              {hasActiveFilter && (
                 <button
-                  key={tab.id}
                   type="button"
-                  onClick={() => setCategory(tab.id)}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                    category === tab.id
-                      ? 'bg-pintu-primary text-pintu-on-primary dark:bg-pintu-accent dark:text-pintu-on-accent'
-                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#152A4A]'
-                  }`}
+                  onClick={resetFilters}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-pintu-ink hover:bg-slate-100 dark:text-pintu-accent-dark dark:hover:bg-[#152A4A]"
                 >
-                  {tab.label}
+                  <RotateCcw className="h-3 w-3" />
+                  Reset Filter
                 </button>
-              ))}
+              )}
+            </div>
+
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    resetPages();
+                  }}
+                  placeholder="Cari kendaraan, nopol, ruangan, alat, kode, driver, atau peminjam..."
+                  className="h-9 w-full rounded-lg border border-[#E5EAF1] bg-[#F3F5F9] pr-8 pl-8 text-xs text-slate-900 outline-none focus:border-pintu-primary focus:bg-white dark:border-[#29436E] dark:bg-[#0A162B] dark:text-slate-100 dark:focus:border-pintu-accent"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      resetPages();
+                    }}
+                    aria-label="Hapus pencarian ketersediaan"
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <select
+                aria-label="Filter status ketersediaan"
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as AvailabilityStatusFilter);
+                  resetPages();
+                }}
+                className="h-9 rounded-lg border border-[#E5EAF1] bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-pintu-primary sm:w-52 dark:border-[#29436E] dark:bg-[#0A162B] dark:text-slate-200 dark:focus:border-pintu-accent"
+              >
+                <option value="ALL">Semua Status</option>
+                <option value="AVAILABLE">Tersedia / Siaga / Fleksibel</option>
+                <option value="BUSY">Terpakai / Dipinjam / Bertugas</option>
+                <option value="UNAVAILABLE">Perawatan / Perbaikan / Izin</option>
+              </select>
             </div>
           </div>
 
@@ -399,16 +563,20 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                       Kendaraan Dinas
                     </h3>
                     <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
-                      {freeVehiclesCount} siap pakai
+                      {hasActiveFilter ? `${filteredVehicles.length} / ${vehicles.length} unit` : `${freeVehiclesCount} siap pakai`}
                     </span>
                   </div>
                   {vehicles.length === 0 ? (
                     <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
                       Belum ada master kendaraan dinas.
                     </p>
+                  ) : filteredVehicles.length === 0 ? (
+                    <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
+                      Tidak ada kendaraan yang sesuai pencarian/filter.
+                    </p>
                   ) : (
                     <div className="space-y-2">
-                      {(isCompactAllPreview ? vehicles.slice(0, 4) : pagedVehicles.rows).map((item) => {
+                      {(isCompactAllPreview ? filteredVehicles.slice(0, 4) : pagedVehicles.rows).map((item) => {
                         const conflict = item.conflicts[0];
                         const isFree = item.status === 'Tersedia';
                         return (
@@ -452,7 +620,7 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                   <PaginationControls
                     page={pagedVehicles.safePage}
                     totalPages={pagedVehicles.totalPages}
-                    totalItems={vehicles.length}
+                    totalItems={filteredVehicles.length}
                     onPageChange={setVehiclePage}
                   />
                 )}
@@ -469,16 +637,20 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                       Ruangan Rapat &amp; Pertemuan
                     </h3>
                     <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
-                      {freePhysicalRoomsCount} ruang fisik bebas
+                      {hasActiveFilter ? `${filteredRooms.length} / ${rooms.length} ruang` : `${freePhysicalRoomsCount} ruang fisik bebas`}
                     </span>
                   </div>
                   {rooms.length === 0 ? (
                     <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
                       Belum ada master ruangan rapat.
                     </p>
+                  ) : filteredRooms.length === 0 ? (
+                    <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
+                      Tidak ada ruangan yang sesuai pencarian/filter.
+                    </p>
                   ) : (
                     <div className="space-y-2">
-                      {(isCompactAllPreview ? rooms.slice(0, 4) : pagedRooms.rows).map((item) => {
+                      {(isCompactAllPreview ? filteredRooms.slice(0, 4) : pagedRooms.rows).map((item) => {
                         const conflict = item.conflicts[0];
                         const canBookThisRoom = (item.status === 'Tersedia' || item.status === 'Virtual' || item.status === 'Fleksibel') && canBookAgenda && onPickRoom;
                         return (
@@ -521,7 +693,7 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                   <PaginationControls
                     page={pagedRooms.safePage}
                     totalPages={pagedRooms.totalPages}
-                    totalItems={rooms.length}
+                    totalItems={filteredRooms.length}
                     onPageChange={setRoomPage}
                   />
                 )}
@@ -532,22 +704,46 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
             {showEquipmentSection && (
               <div className="flex flex-col justify-between gap-3 rounded-xl border border-[#E5EAF1] p-3.5 dark:border-[#243B61] dark:bg-[#0A162B]/65">
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
                       <Laptop className="h-3.5 w-3.5 text-pintu-ink dark:text-pintu-accent-dark" />
                       Peralatan Elektronik
                     </h3>
-                    <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
-                      {freeEquipmentCount} tersedia
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {equipmentCategories.length > 1 && (
+                        <select
+                          aria-label="Filter kategori peralatan elektronik"
+                          value={equipmentCategoryFilter}
+                          onChange={(e) => {
+                            setEquipmentCategoryFilter(e.target.value);
+                            setEquipmentPage(1);
+                          }}
+                          className="h-7 rounded-md border border-[#E5EAF1] bg-white px-2 text-[11px] text-slate-700 outline-none focus:border-pintu-primary dark:border-[#29436E] dark:bg-[#0A162B] dark:text-slate-200 dark:focus:border-pintu-accent"
+                        >
+                          <option value="ALL">Semua Kategori</option>
+                          {equipmentCategories.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                        {hasActiveFilter ? `${filteredEquipments.length} / ${equipments.length} alat` : `${freeEquipmentCount} tersedia`}
+                      </span>
+                    </div>
                   </div>
                   {equipments.length === 0 ? (
                     <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
                       Belum ada master peralatan elektronik.
                     </p>
+                  ) : filteredEquipments.length === 0 ? (
+                    <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
+                      Tidak ada peralatan yang sesuai pencarian/filter.
+                    </p>
                   ) : (
                     <div className="space-y-2">
-                      {(isCompactAllPreview ? equipments.slice(0, 4) : pagedEquipments.rows).map((item) => {
+                      {(isCompactAllPreview ? filteredEquipments.slice(0, 4) : pagedEquipments.rows).map((item) => {
                         const conflict = item.conflicts[0];
                         const isFree = item.status === 'Tersedia';
                         return (
@@ -598,7 +794,7 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                   <PaginationControls
                     page={pagedEquipments.safePage}
                     totalPages={pagedEquipments.totalPages}
-                    totalItems={equipments.length}
+                    totalItems={filteredEquipments.length}
                     onPageChange={setEquipmentPage}
                   />
                 )}
@@ -614,16 +810,20 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
                     Driver / Pengemudi Dinas
                   </h3>
                   <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
-                    {standbyDriversCount} siaga
+                    {hasActiveFilter ? `${filteredDrivers.length} / ${drivers.length} driver` : `${standbyDriversCount} siaga`}
                   </span>
                 </div>
                 {drivers.length === 0 ? (
                   <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
                     Belum ada data driver tercatat.
                   </p>
+                ) : filteredDrivers.length === 0 ? (
+                  <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
+                    Tidak ada driver yang sesuai pencarian/filter.
+                  </p>
                 ) : (
                   <div className="space-y-2">
-                    {(compact && category === 'semua' ? drivers.slice(0, 4) : drivers).map((item) => {
+                    {(isCompactAllPreview ? filteredDrivers.slice(0, 4) : filteredDrivers).map((item) => {
                       const conflict = item.conflicts[0];
                       return (
                         <div

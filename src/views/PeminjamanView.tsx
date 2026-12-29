@@ -371,13 +371,13 @@ export const PeminjamanView: React.FC = () => {
       if (peralatanKondisiFilter !== 'ALL' && a.kondisi !== peralatanKondisiFilter) return false;
       if (!q) return true;
       return (
-        a.namaAlat.toLowerCase().includes(q) ||
-        a.kode.toLowerCase().includes(q) ||
-        a.kategori.toLowerCase().includes(q) ||
-        a.kondisi.toLowerCase().includes(q) ||
-        resolvedEqStatus.toLowerCase().includes(q) ||
-        Boolean(activeSipEq?.namaPeminjam?.toLowerCase().includes(q)) ||
-        Boolean(activeSipEq?.nomorSip?.toLowerCase().includes(q))
+        String(a.namaAlat ?? '').toLowerCase().includes(q) ||
+        String(a.kode ?? '').toLowerCase().includes(q) ||
+        String(a.kategori ?? '').toLowerCase().includes(q) ||
+        String(a.kondisi ?? '').toLowerCase().includes(q) ||
+        String(resolvedEqStatus ?? '').toLowerCase().includes(q) ||
+        String(activeSipEq?.namaPeminjam ?? '').toLowerCase().includes(q) ||
+        String(activeSipEq?.nomorSip ?? '').toLowerCase().includes(q)
       );
     });
   }, [enrichedPeralatan, peralatanSearch, peralatanKategoriFilter, peralatanStatusFilter, peralatanKondisiFilter]);

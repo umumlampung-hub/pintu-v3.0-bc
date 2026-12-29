@@ -157,16 +157,21 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
   const hasActiveFilter =
     q.length > 0 || statusFilter !== 'ALL' || equipmentCategoryFilter !== 'ALL';
 
+  const norm = (val: unknown): string => String(val ?? '').toLowerCase();
+
   const filteredVehicles = useMemo(() => {
     return vehicles.filter((item) => {
       if (!matchesStatusFilter(item.status)) return false;
       if (!q) return true;
-      const conflictText = item.conflicts.map((c) => `${c.namaPemohon} ${c.tujuan}`).join(' ').toLowerCase();
+      const conflictText = item.conflicts
+        .map((c) => `${String(c.namaPemohon ?? '')} ${String(c.tujuan ?? '')}`)
+        .join(' ')
+        .toLowerCase();
       return (
-        item.vehicle.merkJenis.toLowerCase().includes(q) ||
-        item.vehicle.nopol.toLowerCase().includes(q) ||
-        String(item.vehicle.kapasitas).includes(q) ||
-        item.status.toLowerCase().includes(q) ||
+        norm(item.vehicle.merkJenis).includes(q) ||
+        norm(item.vehicle.nopol).includes(q) ||
+        norm(item.vehicle.kapasitas).includes(q) ||
+        norm(item.status).includes(q) ||
         conflictText.includes(q)
       );
     });
@@ -176,12 +181,15 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
     return rooms.filter((item) => {
       if (!matchesStatusFilter(item.status)) return false;
       if (!q) return true;
-      const conflictText = item.conflicts.map((c) => `${c.judul}`).join(' ').toLowerCase();
+      const conflictText = item.conflicts
+        .map((c) => String(c.judul ?? ''))
+        .join(' ')
+        .toLowerCase();
       return (
-        item.room.namaRuangan.toLowerCase().includes(q) ||
-        (item.room.lokasi || '').toLowerCase().includes(q) ||
-        String(item.room.kapasitas).includes(q) ||
-        item.status.toLowerCase().includes(q) ||
+        norm(item.room.namaRuangan).includes(q) ||
+        norm(item.room.lokasi).includes(q) ||
+        norm(item.room.kapasitas).includes(q) ||
+        norm(item.status).includes(q) ||
         conflictText.includes(q)
       );
     });
@@ -192,15 +200,18 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
       if (equipmentCategoryFilter !== 'ALL' && item.equipment.kategori !== equipmentCategoryFilter) return false;
       if (!matchesStatusFilter(item.status)) return false;
       if (!q) return true;
-      const conflictText = item.conflicts.map((c) => `${c.namaPemohon}`).join(' ').toLowerCase();
+      const conflictText = item.conflicts
+        .map((c) => String(c.namaPemohon ?? ''))
+        .join(' ')
+        .toLowerCase();
       return (
-        item.equipment.namaAlat.toLowerCase().includes(q) ||
-        item.equipment.kode.toLowerCase().includes(q) ||
-        item.equipment.kategori.toLowerCase().includes(q) ||
-        item.equipment.kondisi.toLowerCase().includes(q) ||
-        item.status.toLowerCase().includes(q) ||
-        (item.activeSip?.namaPeminjam || '').toLowerCase().includes(q) ||
-        (item.activeSip?.nomorSip || '').toLowerCase().includes(q) ||
+        norm(item.equipment.namaAlat).includes(q) ||
+        norm(item.equipment.kode).includes(q) ||
+        norm(item.equipment.kategori).includes(q) ||
+        norm(item.equipment.kondisi).includes(q) ||
+        norm(item.status).includes(q) ||
+        norm(item.activeSip?.namaPeminjam).includes(q) ||
+        norm(item.activeSip?.nomorSip).includes(q) ||
         conflictText.includes(q)
       );
     });
@@ -210,11 +221,14 @@ export const RealTimeAvailabilityWidget: React.FC<RealTimeAvailabilityWidgetProp
     return drivers.filter((item) => {
       if (!matchesStatusFilter(item.status)) return false;
       if (!q) return true;
-      const conflictText = item.conflicts.map((c) => `${c.namaAset} ${c.tujuan}`).join(' ').toLowerCase();
+      const conflictText = item.conflicts
+        .map((c) => `${String(c.namaAset ?? '')} ${String(c.tujuan ?? '')}`)
+        .join(' ')
+        .toLowerCase();
       return (
-        item.driver.nama.toLowerCase().includes(q) ||
-        (item.driver.noWa || '').toLowerCase().includes(q) ||
-        item.status.toLowerCase().includes(q) ||
+        norm(item.driver.nama).includes(q) ||
+        norm(item.driver.noWa).includes(q) ||
+        norm(item.status).includes(q) ||
         conflictText.includes(q)
       );
     });

@@ -1602,11 +1602,11 @@ export const PengaturanView: React.FC = () => {
       if (alatStatusFilter !== 'ALL' && a.status !== alatStatusFilter) return false;
       if (!q) return true;
       return (
-        a.kode.toLowerCase().includes(q) ||
-        a.namaAlat.toLowerCase().includes(q) ||
-        a.kategori.toLowerCase().includes(q) ||
-        a.kondisi.toLowerCase().includes(q) ||
-        a.status.toLowerCase().includes(q)
+        String(a.kode ?? '').toLowerCase().includes(q) ||
+        String(a.namaAlat ?? '').toLowerCase().includes(q) ||
+        String(a.kategori ?? '').toLowerCase().includes(q) ||
+        String(a.kondisi ?? '').toLowerCase().includes(q) ||
+        String(a.status ?? '').toLowerCase().includes(q)
       );
     });
   }, [snapshot.peralatan, alatSearch, alatKategoriFilter, alatKondisiFilter, alatStatusFilter]);

@@ -30,7 +30,14 @@ import { usePintu } from '../context/PintuContext';
 import { useFormDraft } from '../hooks/useFormDraft';
 import { callPintuApi } from '../services/pintuApi';
 import type { HunianRumdin } from '../types/pintu';
-import { addDaysIso, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
+import {
+  addDaysIso,
+  formatTanggalIndo,
+  getApproverActionLabel,
+  getTodayWib,
+  paginateList,
+  resolveApproverName,
+} from '../utils/formatters';
 import { canApproveTransactions, hasRole } from '../utils/rbac';
 
 const RUMDIN_REQUEST_STEPS: FormStepItem[] = [
@@ -733,6 +740,8 @@ export const RumahDinasView: React.FC = () => {
               const hasSipDoc = Boolean(h.docDataUrlSip || h.docDriveIdSip);
               const sipStart = h.sipBerlakuMulai || h.tanggalMasuk;
               const sipEnd = h.sipBerlakuSampai || h.tanggalKeluar;
+              const approverName = resolveApproverName(h, snapshot.users, currentUser);
+              const approverLabel = getApproverActionLabel(h.status);
               return (
                 <div
                   key={h.hunianId}
@@ -775,6 +784,14 @@ export const RumahDinasView: React.FC = () => {
                       <span className="shrink-0 text-slate-500 dark:text-slate-400">Keterangan</span>
                       <span className="text-right break-words text-slate-700 dark:text-slate-200">{h.keperluan}</span>
                     </div>
+                    {approverName && h.status !== 'Menunggu' && (
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="shrink-0 text-slate-500 dark:text-slate-400">{approverLabel}</span>
+                        <span className="text-right font-medium text-slate-800 dark:text-slate-200">
+                          {approverName}
+                        </span>
+                      </div>
+                    )}
                     {h.namaDokumenSip && !hasSipDoc && (
                       <div className="flex items-start justify-between gap-2">
                         <span className="shrink-0 text-slate-500 dark:text-slate-400">Dokumen SIP</span>
@@ -882,6 +899,7 @@ export const RumahDinasView: React.FC = () => {
                   const hasSipDoc = Boolean(h.docDataUrlSip || h.docDriveIdSip);
                   const sipStart = h.sipBerlakuMulai || h.tanggalMasuk;
                   const sipEnd = h.sipBerlakuSampai || h.tanggalKeluar;
+                  const approverName = resolveApproverName(h, snapshot.users, currentUser);
                   return (
                     <tr key={h.hunianId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                       <td className="py-3 pr-4">
@@ -924,6 +942,11 @@ export const RumahDinasView: React.FC = () => {
                       </td>
                       <td className="py-3 pr-4">
                         <StatusLabel status={h.status} />
+                        {approverName && h.status !== 'Menunggu' && (
+                          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            {getApproverActionLabel(h.status)}: <span className="font-medium text-slate-700 dark:text-slate-200">{approverName}</span>
+                          </p>
+                        )}
                       </td>
                       <td className="py-3">
                         <div className="flex flex-wrap gap-1.5">

@@ -49,8 +49,10 @@ import {
   formatRentangJamWib,
   formatRupiah,
   formatTanggalIndo,
+  getApproverActionLabel,
   getTodayWib,
   paginateList,
+  resolveApproverName,
 } from '../utils/formatters';
 import { canAccessMenu, canApproveTransactions, hasRole } from '../utils/rbac';
 
@@ -988,6 +990,7 @@ export const PeminjamanView: React.FC = () => {
               paged.rows.map((ln) => {
                 const showProcess = canApprove || canManageTurt;
                 const showWa = Boolean(turtWaContact);
+                const approverName = resolveApproverName(ln, snapshot.users, currentUser);
                 return (
                   <div
                     key={ln.pinjamId}
@@ -1045,6 +1048,16 @@ export const PeminjamanView: React.FC = () => {
                           </span>
                         </div>
                       ) : null}
+                      {approverName && ln.status !== 'Menunggu' && (
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="shrink-0 text-slate-500 dark:text-slate-400">
+                            {getApproverActionLabel(ln.status)}
+                          </span>
+                          <span className="text-right font-medium text-slate-800 dark:text-slate-200">
+                            {approverName}
+                          </span>
+                        </div>
+                      )}
                       {ln.catatanApprover && (
                         <div className="flex items-start justify-between gap-2">
                           <span className="shrink-0 text-slate-500 dark:text-slate-400">Catatan</span>
@@ -1086,7 +1099,7 @@ export const PeminjamanView: React.FC = () => {
                           <a
                             href={buildWhatsAppLink(
                               turtWaContact.noWa,
-                              `[PINTU] Notifikasi Peminjaman ${ln.pinjamId}\nAset: ${ln.namaAset}\nPemohon: ${ln.namaPemohon}\nTanggal: ${ln.tanggalMulai} (${formatRentangJamWib(ln.jamMulai, ln.jamSelesai)})\nTujuan: ${ln.tujuan}${ln.jenisAset === 'Kendaraan' ? `\nSupir: ${ln.perluSupir === false ? 'Tanpa Supir (Bawa Sendiri)' : ln.namaDriver || 'Dengan Supir'}` : ''}\nStatus: ${ln.status}`,
+                              `[PINTU] Notifikasi Peminjaman ${ln.pinjamId}\nAset: ${ln.namaAset}\nPemohon: ${ln.namaPemohon}\nTanggal: ${ln.tanggalMulai} (${formatRentangJamWib(ln.jamMulai, ln.jamSelesai)})\nTujuan: ${ln.tujuan}${ln.jenisAset === 'Kendaraan' ? `\nSupir: ${ln.perluSupir === false ? 'Tanpa Supir (Bawa Sendiri)' : ln.namaDriver || 'Dengan Supir'}` : ''}\nStatus: ${ln.status}${approverName && ln.status !== 'Menunggu' ? `\n${getApproverActionLabel(ln.status)}: ${approverName}` : ''}`,
                             )}
                             target="_blank"
                             rel="noreferrer"
@@ -1126,7 +1139,9 @@ export const PeminjamanView: React.FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  paged.rows.map((ln) => (
+                  paged.rows.map((ln) => {
+                    const approverName = resolveApproverName(ln, snapshot.users, currentUser);
+                    return (
                     <tr key={ln.pinjamId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                       <td className="py-3 pr-4">
                         <p className="font-mono-tabular font-semibold text-slate-900 dark:text-white">{ln.pinjamId}</p>
@@ -1159,6 +1174,12 @@ export const PeminjamanView: React.FC = () => {
                       </td>
                       <td className="py-3 pr-4">
                         <StatusLabel status={ln.status} />
+                        {approverName && ln.status !== 'Menunggu' && (
+                          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            {getApproverActionLabel(ln.status)}:{' '}
+                            <span className="font-medium text-slate-700 dark:text-slate-200">{approverName}</span>
+                          </p>
+                        )}
                       </td>
                       <td className="py-3">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -1187,7 +1208,7 @@ export const PeminjamanView: React.FC = () => {
                             <a
                               href={buildWhatsAppLink(
                                 turtWaContact.noWa,
-                                `[PINTU] Notifikasi Peminjaman ${ln.pinjamId}\nAset: ${ln.namaAset}\nPemohon: ${ln.namaPemohon}\nTanggal: ${ln.tanggalMulai} (${formatRentangJamWib(ln.jamMulai, ln.jamSelesai)})\nTujuan: ${ln.tujuan}${ln.jenisAset === 'Kendaraan' ? `\nSupir: ${ln.perluSupir === false ? 'Tanpa Supir (Bawa Sendiri)' : ln.namaDriver || 'Dengan Supir'}` : ''}\nStatus: ${ln.status}`,
+                                `[PINTU] Notifikasi Peminjaman ${ln.pinjamId}\nAset: ${ln.namaAset}\nPemohon: ${ln.namaPemohon}\nTanggal: ${ln.tanggalMulai} (${formatRentangJamWib(ln.jamMulai, ln.jamSelesai)})\nTujuan: ${ln.tujuan}${ln.jenisAset === 'Kendaraan' ? `\nSupir: ${ln.perluSupir === false ? 'Tanpa Supir (Bawa Sendiri)' : ln.namaDriver || 'Dengan Supir'}` : ''}\nStatus: ${ln.status}${approverName && ln.status !== 'Menunggu' ? `\n${getApproverActionLabel(ln.status)}: ${approverName}` : ''}`,
                               )}
                               target="_blank"
                               rel="noreferrer"
@@ -1200,7 +1221,8 @@ export const PeminjamanView: React.FC = () => {
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -2442,6 +2464,20 @@ export const PeminjamanView: React.FC = () => {
       >
         {approvalTarget && (
           <div className="space-y-4 text-xs">
+            {(() => {
+              const targetApprover = resolveApproverName(approvalTarget, snapshot.users, currentUser);
+              if (!targetApprover || approvalTarget.status === 'Menunggu') return null;
+              return (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 dark:border-[#243B61] dark:bg-[#0A162B]">
+                  <span className="text-slate-600 dark:text-slate-300">
+                    {getApproverActionLabel(approvalTarget.status)}
+                  </span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    {targetApprover}
+                  </span>
+                </div>
+              );
+            })()}
             {approvalTarget.jenisAset === 'Kendaraan' && (
               <>
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 dark:border-[#243B61] dark:bg-[#0A162B]">

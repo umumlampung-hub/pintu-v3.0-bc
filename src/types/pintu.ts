@@ -200,6 +200,7 @@ export interface PeminjamanAset {
   namaDriver?: string;
   status: PinjamStatus;
   approverId?: string;
+  namaApprover?: string;
   catatanApprover?: string;
   kmAwal?: number;
   kmAkhir?: number;
@@ -482,6 +483,7 @@ export interface HunianRumdin {
   keperluan: string;
   status: 'Menunggu' | 'Aktif' | 'Selesai' | 'Ditolak';
   approverId?: string;
+  namaApprover?: string;
   catatanApprover?: string;
   sumberPenghuni?: 'pegawai' | 'eksternal';
   instansiPenghuni?: string;

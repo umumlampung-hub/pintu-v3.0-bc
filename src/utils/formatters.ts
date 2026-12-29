@@ -234,3 +234,31 @@ export function resolveAgendaRecorderName(
   return creatorId;
 }
 
+export function resolveApproverName(
+  record: { approverId?: string; namaApprover?: string },
+  users: Array<{ userId: string; nama: string }> = [],
+  currentUser?: { userId: string; nama: string } | null,
+): string {
+  const explicit = String(record.namaApprover || '').trim();
+  if (explicit) return explicit;
+  const approverId = String(record.approverId || '').trim();
+  if (!approverId) return '';
+  if (currentUser && currentUser.userId === approverId && currentUser.nama) {
+    return currentUser.nama;
+  }
+  const matched = users.find((u) => u.userId === approverId);
+  if (matched?.nama) return matched.nama;
+  if (approverId.toUpperCase() === 'SYSTEM' || approverId.toUpperCase() === 'SYS') {
+    return 'Sistem';
+  }
+  return '';
+}
+
+export function getApproverActionLabel(status: string): string {
+  if (status === 'Ditolak') return 'Ditolak oleh';
+  if (status === 'Dibatalkan') return 'Dibatalkan oleh';
+  if (status === 'Disetujui' || status === 'Digunakan' || status === 'Aktif' || status === 'Selesai') {
+    return 'Disetujui oleh';
+  }
+  return 'Diproses oleh';
+}

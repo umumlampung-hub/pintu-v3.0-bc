@@ -271,6 +271,7 @@ function saveAgendaWithValidation_(actor, payload) {
             penumpang: Math.max(1, Number(ld.penumpang || 3)),
             status: 'Disetujui',
             approverId: actor.userId,
+            namaApprover: actor.nama,
             createdAt: new Date().toISOString()
           };
           appendRecord_('DB_OPERATIONAL', 'PeminjamanAset', customLoanRecord);
@@ -326,6 +327,7 @@ function saveAgendaWithValidation_(actor, payload) {
             penumpang: 3,
             status: 'Disetujui',
             approverId: actor.userId,
+            namaApprover: actor.nama,
             createdAt: new Date().toISOString()
           };
           appendRecord_('DB_OPERATIONAL', 'PeminjamanAset', loanRecord);
@@ -588,9 +590,10 @@ function processRumdinApproval_(actor, hunianId, decision, catatan) {
     var updated = updateRecordById_('DB_RUMDIN', 'HunianRumdin', 'hunianId', hunianId, {
       status: decision,
       approverId: actor.userId,
+      namaApprover: actor.nama,
       catatanApprover: catatan || ''
     });
-    createNotification_(['Pegawai', 'Pelaksana TURT'], target.penghuniId, 'Status Rumah Dinas: ' + decision, target.namaRumah + ' -> ' + decision, 'rumah-dinas', hunianId);
+    createNotification_(['Pegawai', 'Pelaksana TURT'], target.penghuniId, 'Status Rumah Dinas: ' + decision, target.namaRumah + ' -> ' + decision + ' (oleh ' + actor.nama + ')', 'rumah-dinas', hunianId);
     recordAudit_(actor.userId, actor.nama, 'HunianRumdin', decision.toUpperCase(), hunianId, 'Status Rumdin -> ' + decision);
     return updated;
   } finally {

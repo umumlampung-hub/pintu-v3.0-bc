@@ -62,7 +62,7 @@ var SHEET_SCHEMAS = {
   },
   DB_OPERATIONAL: {
     Agenda: ['agendaId', 'tanggal', 'jamMulai', 'jamSelesai', 'judul', 'kategoriId', 'pimpinanId', 'namaPimpinan', 'unitId', 'ruanganId', 'lokasi', 'isVirtual', 'linkMeeting', 'linkBahan', 'prioritas', 'status', 'butuhMobil', 'peminjamanMobilId', 'batchMultiHariId', 'delegasiUnitId', 'delegasiNama', 'notulensi', 'tindakLanjut', 'statusTindakLanjut', 'createdBy', 'createdByName', 'createdAt', 'catatanDisposisi'],
-    PeminjamanAset: ['pinjamId', 'jenisAset', 'asetId', 'namaAset', 'pemohonId', 'namaPemohon', 'noWaPemohon', 'unitId', 'tanggalMulai', 'tanggalSelesai', 'jamMulai', 'jamSelesai', 'tujuan', 'keperluan', 'penumpang', 'perluSupir', 'driverId', 'namaDriver', 'status', 'approverId', 'catatanApprover', 'kmAwal', 'kmAkhir', 'bbmLiter', 'batchMultiHariId', 'createdAt'],
+    PeminjamanAset: ['pinjamId', 'jenisAset', 'asetId', 'namaAset', 'pemohonId', 'namaPemohon', 'noWaPemohon', 'unitId', 'tanggalMulai', 'tanggalSelesai', 'jamMulai', 'jamSelesai', 'tujuan', 'keperluan', 'penumpang', 'perluSupir', 'driverId', 'namaDriver', 'status', 'approverId', 'catatanApprover', 'kmAwal', 'kmAkhir', 'bbmLiter', 'batchMultiHariId', 'createdAt', 'namaApprover'],
     PemeliharaanKendaraan: ['maintenanceId', 'kendaraanId', 'namaKendaraan', 'tanggal', 'jenisKegiatan', 'odometerKm', 'literBbm', 'jenisBbm', 'biayaRp', 'bengkelAtauSpbu', 'servisBerikutnyaKm', 'keterangan', 'dicatatOleh', 'createdAt'],
     SipLaptop: ['sipId', 'alatId', 'kodeAset', 'namaLaptop', 'spesifikasiAtauSn', 'peminjamId', 'namaPeminjam', 'nipPeminjam', 'jabatanPeminjam', 'unitId', 'nomorSip', 'tanggalMulai', 'tanggalBerakhir', 'tanggalKembali', 'keperluan', 'kondisiPinjam', 'kondisiKembali', 'status', 'namaDokumenSip', 'docDriveIdSip', 'catatan', 'dicatatOleh', 'createdAt', 'updatedAt'],
     HelpdeskSarpras: ['tiketId', 'nomorTiket', 'pelaporId', 'namaPelapor', 'nipPelapor', 'unitId', 'noWaPelapor', 'kategori', 'lokasi', 'rumdinId', 'prioritas', 'judul', 'deskripsi', 'fotoNama', 'fotoDriveId', 'status', 'petugasId', 'namaPetugas', 'catatanPenanganan', 'estimasiSelesai', 'tanggalLapor', 'tanggalSelesai', 'createdAt', 'updatedAt'],
@@ -85,7 +85,7 @@ var SHEET_SCHEMAS = {
   },
   DB_RUMDIN: {
     RumahDinas: ['rumdinId', 'kodeRumah', 'namaRumah', 'alamat', 'tipe', 'statusKondisi'],
-    HunianRumdin: ['hunianId', 'rumdinId', 'namaRumah', 'penghuniId', 'namaPenghuni', 'nipPenghuni', 'unitId', 'tanggalMasuk', 'tanggalKeluar', 'keperluan', 'status', 'approverId', 'catatanApprover', 'createdAt', 'sumberPenghuni', 'instansiPenghuni', 'nomorSip', 'sipBerlakuMulai', 'sipBerlakuSampai', 'namaDokumenSip', 'docDriveIdSip', 'dicatatOleh']
+    HunianRumdin: ['hunianId', 'rumdinId', 'namaRumah', 'penghuniId', 'namaPenghuni', 'nipPenghuni', 'unitId', 'tanggalMasuk', 'tanggalKeluar', 'keperluan', 'status', 'approverId', 'catatanApprover', 'createdAt', 'sumberPenghuni', 'instansiPenghuni', 'nomorSip', 'sipBerlakuMulai', 'sipBerlakuSampai', 'namaDokumenSip', 'docDriveIdSip', 'dicatatOleh', 'namaApprover']
   },
   DB_AUDIT: {
     AuditLog: ['logId', 'timestamp', 'actorId', 'actorName', 'module', 'action', 'targetId', 'summary'],

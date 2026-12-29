@@ -1448,12 +1448,14 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             : updates.driverId
               ? prev.drivers.find((d) => d.driverId === updates.driverId)?.nama
               : undefined;
+          const approverFallback = currentUserRef.current;
           const nextPeminjaman = prev.peminjaman.map((p) =>
             p.pinjamId === pinjamId
               ? {
                   ...p,
                   ...updates,
                   ...(resolvedDriverName !== undefined ? { namaDriver: resolvedDriverName } : {}),
+                  ...(approverFallback ? { approverId: approverFallback.userId, namaApprover: approverFallback.nama } : {}),
                   ...(updated || {}),
                   ...(clearedDriver && !updated?.driverId ? { driverId: '', namaDriver: '' } : {}),
                 }
@@ -1647,6 +1649,8 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         case 'approveRumdin': {
           const hunianId = String(payload.hunianId || '');
           const decision = String(payload.decision || '') as PintuDatabaseSnapshot['hunianRumdin'][number]['status'];
+          const updatedRumdin = result && typeof result === 'object' ? (result as PintuDatabaseSnapshot['hunianRumdin'][number]) : null;
+          const approverFallback = currentUserRef.current;
           return {
             ...prev,
             hunianRumdin: prev.hunianRumdin.map((h) =>
@@ -1654,7 +1658,9 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 ? {
                     ...h,
                     status: decision,
+                    ...(approverFallback ? { approverId: approverFallback.userId, namaApprover: approverFallback.nama } : {}),
                     ...(payload.catatan !== undefined ? { catatanApprover: String(payload.catatan) } : {}),
+                    ...(updatedRumdin || {}),
                   }
                 : h,
             ),

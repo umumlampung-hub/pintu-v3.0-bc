@@ -21,7 +21,9 @@ import { usePintu } from '../context/PintuContext';
 import {
   formatRentangJamWib,
   formatTanggalIndo,
+  getApproverActionLabel,
   resolveAgendaRecorderName,
+  resolveApproverName,
   safeExternalUrl,
 } from '../utils/formatters';
 import {
@@ -250,16 +252,28 @@ export const AgendaDetailModal: React.FC = () => {
               Status Fasilitas Mobil Dinas Terhubung
             </p>
             {linkedCar ? (
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
-                <span>
-                  Armada: <strong className="text-slate-900 dark:text-white">{linkedCar.namaAset}</strong>
-                  {linkedCar.namaDriver
-                    ? ` · Driver: ${linkedCar.namaDriver}`
-                    : linkedCar.perluSupir === false
-                      ? ' · Tanpa Supir'
-                      : ''}
-                </span>
-                <StatusLabel status={linkedCar.status} />
+              <div className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Armada: <strong className="text-slate-900 dark:text-white">{linkedCar.namaAset}</strong>
+                    {linkedCar.namaDriver
+                      ? ` · Driver: ${linkedCar.namaDriver}`
+                      : linkedCar.perluSupir === false
+                        ? ' · Tanpa Supir'
+                        : ''}
+                  </span>
+                  <StatusLabel status={linkedCar.status} />
+                </div>
+                {(() => {
+                  const carApprover = resolveApproverName(linkedCar, snapshot.users, currentUser);
+                  if (!carApprover || linkedCar.status === 'Menunggu') return null;
+                  return (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {getApproverActionLabel(linkedCar.status)}:{' '}
+                      <span className="font-medium text-slate-700 dark:text-slate-200">{carApprover}</span>
+                    </p>
+                  );
+                })()}
               </div>
             ) : (
               <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">

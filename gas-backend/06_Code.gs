@@ -608,7 +608,7 @@ function doPost(e) {
 
       case 'approveLoan':
         requireRoles(['Pelaksana TURT']);
-        var loanUpdates = Object.assign({}, payload.updates || {}, { approverId: actor.userId });
+        var loanUpdates = Object.assign({}, payload.updates || {}, { approverId: actor.userId, namaApprover: actor.nama });
         var existingLoansBefore = readTable_('DB_OPERATIONAL', 'PeminjamanAset');
         var prevDriverIdGas = '';
         for (var pbi = 0; pbi < existingLoansBefore.length; pbi++) {
@@ -686,7 +686,7 @@ function doPost(e) {
             }
           } catch (eDrv) {}
         }
-        createNotification_(['Pegawai', 'Pelaksana TURT'], loanUpd.pemohonId, 'Pembaruan Peminjaman: ' + loanUpd.status, loanUpd.namaAset + ' kini berstatus ' + loanUpd.status + '.', 'peminjaman', loanUpd.pinjamId);
+        createNotification_(['Pegawai', 'Pelaksana TURT'], loanUpd.pemohonId, 'Pembaruan Peminjaman: ' + loanUpd.status, loanUpd.namaAset + ' kini berstatus ' + loanUpd.status + ' (oleh ' + actor.nama + ').', 'peminjaman', loanUpd.pinjamId);
         recordAudit_(actor.userId, actor.nama, 'PeminjamanAset', 'UPDATE', payload.pinjamId, 'Status peminjaman -> ' + loanUpd.status);
         return jsonResponse_(true, loanUpd);
 
@@ -1052,6 +1052,7 @@ function doPost(e) {
           keperluan: String(payload.keperluan || '').trim() || ('Penghunian Rumah Dinas' + (histNomorSip ? ' (SIP ' + histNomorSip + ')' : '')),
           status: histStatus,
           approverId: actor.userId,
+          namaApprover: actor.nama,
           catatanApprover: 'Direkam oleh ' + actor.nama,
           sumberPenghuni: sumberPenghuni,
           instansiPenghuni: String(payload.instansiPenghuni || '').trim(),

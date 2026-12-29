@@ -2196,6 +2196,7 @@ export class PintuEngine {
                 penumpang: Math.max(1, Number(loanDetails.penumpang || 3)),
                 status: 'Disetujui',
                 approverId: user.userId,
+                namaApprover: user.nama,
                 createdAt: new Date().toISOString(),
               };
               this.state.snapshot.peminjaman.unshift(loan);
@@ -2246,6 +2247,7 @@ export class PintuEngine {
                 penumpang: 3,
                 status: 'Disetujui',
                 approverId: user.userId,
+                namaApprover: user.nama,
                 createdAt: new Date().toISOString(),
               };
               this.state.snapshot.peminjaman.unshift(loan);
@@ -2735,7 +2737,7 @@ export class PintuEngine {
         if (!loan) throw new Error('Data peminjaman tidak ditemukan.');
         const updates = (payload.updates || {}) as Partial<PeminjamanAset>;
         const prevDriverId = loan.driverId;
-        Object.assign(loan, updates, { approverId: user.userId });
+        Object.assign(loan, updates, { approverId: user.userId, namaApprover: user.nama });
         if (updates.driverId !== undefined) {
           const cleanDriverId = String(updates.driverId || '').trim();
           if (!cleanDriverId) {
@@ -2780,7 +2782,7 @@ export class PintuEngine {
         this.addNotification(
           ['Pegawai', 'Pelaksana TURT'],
           `Pembaruan Peminjaman: ${loan.status}`,
-          `${loan.namaAset} kini berstatus ${loan.status}.`,
+          `${loan.namaAset} kini berstatus ${loan.status} (oleh ${user.nama}).`,
           'peminjaman',
           loan.pinjamId,
           loan.pemohonId,
@@ -3281,11 +3283,12 @@ export class PintuEngine {
 
         hunian.status = decision;
         hunian.approverId = user.userId;
+        hunian.namaApprover = user.nama;
         hunian.catatanApprover = payload.catatan ? String(payload.catatan) : undefined;
         this.addNotification(
           ['Pegawai', 'Pelaksana TURT'],
           `Status Rumah Dinas: ${decision}`,
-          `${hunian.namaRumah} (${hunian.namaPenghuni}) -> ${decision}.`,
+          `${hunian.namaRumah} (${hunian.namaPenghuni}) -> ${decision} (oleh ${user.nama}).`,
           'rumah-dinas',
           hunian.hunianId,
           hunian.penghuniId,
@@ -3341,6 +3344,7 @@ export class PintuEngine {
             `Penghunian Rumah Dinas${nomorSip ? ` (SIP ${nomorSip})` : ''}`,
           status,
           approverId: user.userId,
+          namaApprover: user.nama,
           catatanApprover: `Direkam oleh ${user.nama}`,
           sumberPenghuni,
           instansiPenghuni: payload.instansiPenghuni ? String(payload.instansiPenghuni).trim() : undefined,

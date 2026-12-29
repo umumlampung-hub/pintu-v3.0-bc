@@ -258,6 +258,7 @@ export function exportMediaReportPdf(input: MediaReportPdfInput): void {
       drawBulletList(activeAiNarrative.prioritasTujuhHari);
     }
 
+    ensureSpace(36);
     drawSubHeading(`Arah Strategi Komunikasi (${pdfSafeText(activeAiNarrative.modeLabel)})`);
     drawKeyValueRow('Ringkasan Arah', activeAiNarrative.ringkasanArah);
     drawKeyValueRow('Nada Komunikasi', activeAiNarrative.nadaKomunikasi);
@@ -283,6 +284,7 @@ export function exportMediaReportPdf(input: MediaReportPdfInput): void {
 
     if (synthesis.strategiKomunikasi) {
       const ov = synthesis.strategiKomunikasi;
+      ensureSpace(36);
       drawSubHeading(`Arah Strategi Komunikasi (${ov.modeLabel})`);
       drawKeyValueRow('Ringkasan Arah', ov.ringkasanArah);
       drawKeyValueRow('Nada Komunikasi', ov.nadaKomunikasi);
@@ -297,43 +299,69 @@ export function exportMediaReportPdf(input: MediaReportPdfInput): void {
   }
 
   // Section III: Rekomendasi Konten
+  // Keep section header attached to at least the first recommendation card (or empty state)
+  ensureSpace(recommendations.length > 0 ? 75 : 22);
   drawSectionHeading('III', `REKOMENDASI KONTEN & STRATEGI KOMUNIKASI (${recommendations.length} ITEM)`);
 
   if (recommendations.length === 0) {
     drawParagraph('Belum ada rekomendasi konten strategis untuk periode ini.', 8, 4, 0, 4);
   } else {
     recommendations.forEach((rec, idx) => {
+      const padX = 3;
+      const innerWidth = usableWidth - padX * 2;
+      const headerWidth = usableWidth - 36; // reserve space for right-aligned priority badge
+
+      // Always set the exact font & size BEFORE calling splitTextToSize so line wrapping matches rendered glyph width
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.1);
       const judulLines = doc.splitTextToSize(
         pdfSafeText(`${idx + 1}. ${rec.judul}`),
-        usableWidth - 28,
+        headerWidth,
       ) as string[];
-      const alasanLines = doc.splitTextToSize(pdfSafeText(`Dasar Data: ${rec.alasanData}`), usableWidth - 6) as string[];
-      const sudutLines = doc.splitTextToSize(pdfSafeText(`Sudut Pesan: ${rec.sudutPesan}`), usableWidth - 6) as string[];
+
+      const metaParts = [
+        `Pilar: ${rec.pilar}`,
+        `Kanal: ${rec.formatKanal}`,
+        `Target: ${rec.targetWaktu}`,
+      ];
+      if (rec.audiensSasaran) metaParts.push(`Audiens: ${rec.audiensSasaran}`);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.1);
+      const metaLines = doc.splitTextToSize(pdfSafeText(metaParts.join('  |  ')), innerWidth) as string[];
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.4);
+      const alasanLines = doc.splitTextToSize(pdfSafeText(`Dasar Data: ${rec.alasanData}`), innerWidth) as string[];
+      const sudutLines = doc.splitTextToSize(pdfSafeText(`Sudut Pesan: ${rec.sudutPesan}`), innerWidth) as string[];
       const tujuanLines = rec.tujuanKomunikasi
-        ? (doc.splitTextToSize(pdfSafeText(`Tujuan: ${rec.tujuanKomunikasi}`), usableWidth - 6) as string[])
+        ? (doc.splitTextToSize(pdfSafeText(`Tujuan: ${rec.tujuanKomunikasi}`), innerWidth) as string[])
         : [];
       const kpiLines = rec.kpiKeberhasilan
-        ? (doc.splitTextToSize(pdfSafeText(`Indikator/KPI: ${rec.kpiKeberhasilan}`), usableWidth - 6) as string[])
+        ? (doc.splitTextToSize(pdfSafeText(`Indikator/KPI: ${rec.kpiKeberhasilan}`), innerWidth) as string[])
         : [];
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.3);
       const pesanLines =
         rec.pesanUtama && rec.pesanUtama.length > 0
           ? rec.pesanUtama.flatMap((p) =>
-              (doc.splitTextToSize(pdfSafeText(`- ${p}`), usableWidth - 9) as string[]),
+              (doc.splitTextToSize(pdfSafeText(`- ${p}`), innerWidth - 2.5) as string[]),
             )
           : [];
 
-      const estHeight =
-        5.5 +
-        judulLines.length * 4 +
-        4.2 +
-        alasanLines.length * 3.5 +
-        sudutLines.length * 3.5 +
-        (tujuanLines.length ? tujuanLines.length * 3.5 + 1 : 0) +
-        (kpiLines.length ? kpiLines.length * 3.5 + 1 : 0) +
-        (pesanLines.length ? pesanLines.length * 3.4 + 4 : 0) +
-        4.5;
+      const headerHeight = judulLines.length * 4 + 3.6;
+      const bodyHeight =
+        3.6 +
+        metaLines.length * 3.4 +
+        2.6 +
+        alasanLines.length * 3.55 + 1.1 +
+        sudutLines.length * 3.55 + 1.1 +
+        (tujuanLines.length ? tujuanLines.length * 3.55 + 1.1 : 0) +
+        (pesanLines.length ? 3.8 + pesanLines.length * 3.4 + 1.2 : 0) +
+        (kpiLines.length ? kpiLines.length * 3.55 + 1.1 : 0) +
+        2.2;
 
-      ensureSpace(Math.min(estHeight, 75));
+      ensureSpace(Math.min(headerHeight + bodyHeight + 4.5, 140));
 
       const cardStartY = y;
       const isUrgent = rec.prioritas === 'Tinggi';
@@ -341,46 +369,51 @@ export function exportMediaReportPdf(input: MediaReportPdfInput): void {
       // Header strip inside card
       doc.setFillColor(isUrgent ? 254 : 241, isUrgent ? 242 : 245, isUrgent ? 242 : 249);
       doc.setDrawColor(isUrgent ? 252 : 203, isUrgent ? 165 : 213, isUrgent ? 165 : 225);
-      doc.rect(marginX, y, usableWidth, judulLines.length * 4 + 3.5, 'FD');
+      doc.rect(marginX, y, usableWidth, headerHeight, 'FD');
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.2);
+      doc.setFontSize(8.1);
       doc.setTextColor(15, 23, 42);
       judulLines.forEach((line, li) => {
-        doc.text(line, marginX + 2.5, y + 4.3 + li * 4);
+        doc.text(line, marginX + padX, y + 4.3 + li * 4);
       });
 
       // Priority badge text on right
-      doc.setFontSize(6.8);
+      doc.setFontSize(6.7);
       doc.setTextColor(isUrgent ? 185 : 9, isUrgent ? 28 : 38, isUrgent ? 28 : 83);
-      doc.text(pdfSafeText(`PRIORITAS ${rec.prioritas.toUpperCase()}`), pageWidth - marginX - 2.5, y + 4.3, {
+      doc.text(pdfSafeText(`PRIORITAS ${rec.prioritas.toUpperCase()}`), pageWidth - marginX - padX, y + 4.3, {
         align: 'right',
       });
-      y += judulLines.length * 4 + 3.5;
+      y += headerHeight;
 
       const bodyStartY = y;
       const bodyStartPage = doc.getNumberOfPages();
-      y += 3.8;
+      y += 4.2;
+
+      // Wrapped metadata lines inside card
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.1);
       doc.setTextColor(71, 85, 105);
-      doc.text(
-        pdfSafeText(
-          `Pilar: ${rec.pilar}  |  Kanal: ${rec.formatKanal}  |  Target: ${rec.targetWaktu}${rec.audiensSasaran ? `  |  Audiens: ${rec.audiensSasaran}` : ''}`,
-        ),
-        marginX + 2.5,
-        y,
-      );
-      y += 4;
+      metaLines.forEach((ln) => {
+        ensureSpace(4.2);
+        doc.text(ln, marginX + padX, y);
+        y += 3.4;
+      });
 
-      const writeCardLines = (lines: string[], extra = 1) => {
+      // Subtle inner divider separating metadata from narrative body
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.2);
+      doc.line(marginX + padX, y - 1.2, pageWidth - marginX - padX, y - 1.2);
+      y += 2.2;
+
+      const writeCardLines = (lines: string[], extra = 1.1) => {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7.4);
         doc.setTextColor(30, 41, 59);
         lines.forEach((ln) => {
           ensureSpace(4.2);
-          doc.text(ln, marginX + 2.5, y);
-          y += 3.5;
+          doc.text(ln, marginX + padX, y);
+          y += 3.55;
         });
         y += extra;
       };
@@ -393,27 +426,29 @@ export function exportMediaReportPdf(input: MediaReportPdfInput): void {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(7.2);
         doc.setTextColor(51, 65, 85);
-        doc.text('Pesan Utama:', marginX + 2.5, y);
+        doc.text('Pesan Utama:', marginX + padX, y);
         y += 3.6;
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7.3);
         doc.setTextColor(30, 41, 59);
         pesanLines.forEach((ln) => {
           ensureSpace(4);
-          doc.text(ln, marginX + 4, y);
+          doc.text(ln, marginX + padX + 1.5, y);
           y += 3.4;
         });
-        y += 1;
+        y += 1.1;
       }
-      if (kpiLines.length > 0) writeCardLines(kpiLines, 1.5);
+      if (kpiLines.length > 0) writeCardLines(kpiLines, 1.4);
 
+      const bottomY = y + 0.4;
       doc.setDrawColor(203, 213, 225);
-      if (doc.getNumberOfPages() === bodyStartPage && y > bodyStartY && cardStartY < bodyStartY) {
-        doc.rect(marginX, bodyStartY, usableWidth, y - bodyStartY + 1, 'S');
+      doc.setLineWidth(0.25);
+      if (doc.getNumberOfPages() === bodyStartPage && bottomY > bodyStartY && cardStartY < bodyStartY) {
+        doc.rect(marginX, bodyStartY, usableWidth, bottomY - bodyStartY, 'S');
       } else {
-        doc.line(marginX, y + 0.5, pageWidth - marginX, y + 0.5);
+        doc.line(marginX, bottomY, pageWidth - marginX, bottomY);
       }
-      y += 4.2;
+      y = bottomY + 4.4;
     });
   }
 
@@ -431,10 +466,13 @@ export function exportMediaReportPdf(input: MediaReportPdfInput): void {
   doc.setFont('helvetica', 'normal');
   doc.text(pdfSafeText(`NIP ${config.pejabatPenandatanganNip}`), sigX, y + 29);
 
-  // Page footers
+  // Page footers with subtle divider rule
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.2);
+    doc.line(marginX, pageHeight - 13.5, pageWidth - marginX, pageHeight - 13.5);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.3);
     doc.setTextColor(100, 116, 139);

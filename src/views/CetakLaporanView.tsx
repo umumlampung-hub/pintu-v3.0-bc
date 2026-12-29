@@ -13,8 +13,15 @@ import {
   TRIWULAN_ROMAN,
 } from '../utils/budget';
 import { addDaysIso, formatRentangJamWib, formatRupiah, formatTanggalIndo, getTodayWib } from '../utils/formatters';
+import {
+  buildMediaSentimentSynthesis,
+  formatMonthLabelIndo,
+  type MediaContentRecommendation,
+} from '../utils/mediaAnalysis';
+import { exportMediaReportPdf } from '../utils/mediaReportPdf';
 
-type ReportType = 'agenda' | 'peminjaman' | 'atk' | 'rencana-belanja' | 'belanja';
+type ReportType = 'agenda' | 'peminjaman' | 'atk' | 'rencana-belanja' | 'belanja' | 'analisis-media';
+type MediaNarrativeSource = 'auto' | 'ai' | 'lokal';
 
 interface ReportRow {
   no: number;
@@ -51,6 +58,8 @@ export const CetakLaporanView: React.FC = () => {
   const [selectedTahun, setSelectedTahun] = useState<number | null>(null);
   const [bulanFilter, setBulanFilter] = useState<'ALL' | number>('ALL');
   const [unitFilter, setUnitFilter] = useState<string>('ALL');
+  const [mediaMonth, setMediaMonth] = useState<string>(today.slice(0, 7));
+  const [mediaNarrativeSource, setMediaNarrativeSource] = useState<MediaNarrativeSource>('auto');
 
   const activeBudgetYear =
     selectedTahun && availableBudgetYears.includes(selectedTahun)
@@ -63,8 +72,74 @@ export const CetakLaporanView: React.FC = () => {
   );
 
   const isLandscape = reportType === 'rencana-belanja';
+  const isMediaReport = reportType === 'analisis-media';
+
+  const mediaBeritaList = useMemo(() => snapshot.config.mediaBeritaRecords || [], [snapshot.config.mediaBeritaRecords]);
+  const mediaKontenList = useMemo(() => snapshot.config.kontenRencanaRecords || [], [snapshot.config.kontenRencanaRecords]);
+  const mediaAiMap = useMemo(() => snapshot.config.mediaAiNarratives || {}, [snapshot.config.mediaAiNarratives]);
+
+  const availableMediaMonths = useMemo(() => {
+    const set = new Set<string>([today.slice(0, 7)]);
+    mediaBeritaList.forEach((b) => {
+      const m = String(b.tanggal || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(m)) set.add(m);
+    });
+    mediaKontenList.forEach((k) => {
+      const m = String(k.tanggalRencana || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(m)) set.add(m);
+    });
+    Object.keys(mediaAiMap).forEach((k) => {
+      if (/^\d{4}-\d{2}$/.test(k)) set.add(k);
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [today, mediaBeritaList, mediaKontenList, mediaAiMap]);
+
+  const mediaSynthesis = useMemo(
+    () => buildMediaSentimentSynthesis(mediaBeritaList, mediaKontenList, mediaMonth, today),
+    [mediaBeritaList, mediaKontenList, mediaMonth, today],
+  );
+
+  const activeMediaAiNarrative = mediaAiMap[mediaMonth] || null;
+  const useMediaAiNarrative = Boolean(
+    activeMediaAiNarrative && (mediaNarrativeSource === 'auto' || mediaNarrativeSource === 'ai'),
+  );
+  const mediaRecommendations: MediaContentRecommendation[] = useMemo(() => {
+    if (useMediaAiNarrative && activeMediaAiNarrative && activeMediaAiNarrative.rekomendasiStrategi.length > 0) {
+      return activeMediaAiNarrative.rekomendasiStrategi;
+    }
+    return mediaSynthesis.rekomendasiStrategi;
+  }, [useMediaAiNarrative, activeMediaAiNarrative, mediaSynthesis.rekomendasiStrategi]);
+
+  const mediaPeriodLabel =
+    mediaMonth === 'ALL' ? 'Semua Periode (Kumulatif)' : formatMonthLabelIndo(mediaMonth);
+
+  const mediaSourceCaption = useMemo(() => {
+    if (useMediaAiNarrative && activeMediaAiNarrative) {
+      let generatedLabel = '';
+      if (activeMediaAiNarrative.generatedAt) {
+        try {
+          generatedLabel = `${new Date(activeMediaAiNarrative.generatedAt).toLocaleString('id-ID', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            timeZone: 'Asia/Jakarta',
+          })} WIB`;
+        } catch {
+          generatedLabel = activeMediaAiNarrative.generatedAt;
+        }
+      }
+      return `Sumber Narasi: Narasi AI Tersimpan (${activeMediaAiNarrative.modelLabel}${generatedLabel ? ` · ${generatedLabel}` : ''}${activeMediaAiNarrative.generatedBy ? ` · oleh ${activeMediaAiNarrative.generatedBy}` : ''})`;
+    }
+    if (mediaNarrativeSource === 'ai' && !activeMediaAiNarrative) {
+      return 'Sumber Narasi: Analisis Lokal Otomatis (belum ada Narasi AI tersimpan untuk periode ini)';
+    }
+    return 'Sumber Narasi: Sintesis Lokal Otomatis (data kliping berita & kalender konten)';
+  }, [useMediaAiNarrative, activeMediaAiNarrative, mediaNarrativeSource]);
 
   const rows: ReportRow[] = useMemo(() => {
+    if (reportType === 'analisis-media') return [];
     if (reportType === 'agenda') {
       return snapshot.agenda
         .filter((a) => a.tanggal >= dateStart && a.tanggal <= dateEnd)
@@ -209,6 +284,7 @@ export const CetakLaporanView: React.FC = () => {
     if (reportType === 'peminjaman') return 'LAPORAN PEMINJAMAN KENDARAAN & PERALATAN';
     if (reportType === 'atk') return 'LAPORAN PERMINTAAN & DISTRIBUSI ATK';
     if (reportType === 'rencana-belanja') return 'LAPORAN RENCANA BELANJA';
+    if (reportType === 'analisis-media') return 'LAPORAN ANALISIS MEDIA & REKOMENDASI KONTEN';
     return 'LAPORAN REALISASI BELANJA UNIT KERJA';
   }, [reportType]);
 
@@ -219,8 +295,11 @@ export const CetakLaporanView: React.FC = () => {
       const bulanLabel = bulanFilter === 'ALL' ? 'Semua Bulan' : `Bulan ${formatBulanNama(bulanFilter)}`;
       return `Tahun Anggaran ${activeBudgetYear} · ${bulanLabel} · ${unitLabel}`;
     }
+    if (reportType === 'analisis-media') {
+      return `Periode: ${mediaPeriodLabel}`;
+    }
     return `Periode: ${formatTanggalIndo(dateStart)} s.d. ${formatTanggalIndo(dateEnd)}`;
-  }, [reportType, activeBudgetYear, bulanFilter, unitFilter, snapshot.unitKerja, dateStart, dateEnd]);
+  }, [reportType, activeBudgetYear, bulanFilter, unitFilter, snapshot.unitKerja, mediaPeriodLabel, dateStart, dateEnd]);
 
   const rowsPerPage = isLandscape ? 14 : 20;
 
@@ -234,6 +313,25 @@ export const CetakLaporanView: React.FC = () => {
   }, [rows, rowsPerPage]);
 
   const handleExportPdf = () => {
+    if (isMediaReport) {
+      try {
+        exportMediaReportPdf({
+          config: snapshot.config,
+          periodLabel: mediaPeriodLabel,
+          todayIso: today,
+          synthesis: mediaSynthesis,
+          activeAiNarrative: activeMediaAiNarrative,
+          useAiNarrative: useMediaAiNarrative,
+          recommendations: mediaRecommendations,
+          sourceCaption: mediaSourceCaption,
+          fileSuffix: mediaMonth,
+        });
+        notify('success', 'Laporan Analisis Media (PDF) berhasil diekspor.');
+      } catch (err) {
+        notify('error', err instanceof Error ? err.message : 'Gagal membuat PDF Laporan Analisis Media.');
+      }
+      return;
+    }
     try {
       const doc = new jsPDF({
         orientation: isLandscape ? 'landscape' : 'portrait',
@@ -472,7 +570,11 @@ export const CetakLaporanView: React.FC = () => {
           </h1>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             Pratinjau Kop Surat Kemenkeu / Kanwil DJPb Lampung ·{' '}
-            {isLandscape ? 'Format A4 Landscape' : `Paginasi ${rowsPerPage} baris/hal`}
+            {isLandscape
+              ? 'Format A4 Landscape'
+              : isMediaReport
+                ? 'Format A4 Portrait · Narasi & Rekomendasi Konten'
+                : `Paginasi ${rowsPerPage} baris/hal`}
           </p>
         </div>
 
@@ -504,7 +606,9 @@ export const CetakLaporanView: React.FC = () => {
             <span className="truncate">Parameter &amp; Filter Laporan</span>
           </div>
           <span className="font-mono-tabular shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-[#091830] dark:text-slate-300">
-            {rows.length} data · {pages.length} halaman
+            {isMediaReport
+              ? `${mediaSynthesis.totalBerita} berita · ${mediaRecommendations.length} rekomendasi`
+              : `${rows.length} data · ${pages.length} halaman`}
           </span>
         </div>
 
@@ -525,6 +629,7 @@ export const CetakLaporanView: React.FC = () => {
                   <option value="atk">Laporan Permintaan ATK</option>
                   <option value="rencana-belanja">Laporan Rencana Belanja</option>
                   <option value="belanja">Laporan Realisasi Belanja</option>
+                  <option value="analisis-media">Laporan Analisis Media</option>
                 </select>
                 <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
               </div>
@@ -595,6 +700,47 @@ export const CetakLaporanView: React.FC = () => {
                 </div>
               </label>
             </div>
+          ) : isMediaReport ? (
+            <div className="grid w-full min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2.5 sm:grid-cols-2 md:col-span-7">
+              <label className="block min-w-0 max-w-full overflow-hidden">
+                <span className="mb-1 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                  Periode Analisis Media
+                </span>
+                <div className="relative w-full min-w-0 max-w-full overflow-hidden">
+                  <select
+                    value={mediaMonth}
+                    onChange={(e) => setMediaMonth(e.target.value)}
+                    className="min-h-[44px] w-full min-w-0 max-w-full appearance-none truncate rounded-lg border border-[#E5EAF1] bg-white py-2 pr-8 pl-2.5 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none sm:min-h-[38px] dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  >
+                    {availableMediaMonths.map((mk) => (
+                      <option key={mk} value={mk}>
+                        {formatMonthLabelIndo(mk)}
+                        {mediaAiMap[mk] ? ' (Ada Narasi AI)' : ''}
+                      </option>
+                    ))}
+                    <option value="ALL">Semua Periode (Kumulatif)</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                </div>
+              </label>
+              <label className="block min-w-0 max-w-full overflow-hidden">
+                <span className="mb-1 block text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                  Sumber Narasi
+                </span>
+                <div className="relative w-full min-w-0 max-w-full overflow-hidden">
+                  <select
+                    value={mediaNarrativeSource}
+                    onChange={(e) => setMediaNarrativeSource(e.target.value as MediaNarrativeSource)}
+                    className="min-h-[44px] w-full min-w-0 max-w-full appearance-none truncate rounded-lg border border-[#E5EAF1] bg-white py-2 pr-8 pl-2.5 text-xs text-slate-900 focus:border-pintu-primary focus:outline-none sm:min-h-[38px] dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                  >
+                    <option value="auto">Utamakan AI (fallback lokal)</option>
+                    <option value="ai">Narasi AI Tersimpan</option>
+                    <option value="lokal">Sintesis Lokal Otomatis</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                </div>
+              </label>
+            </div>
           ) : (
             <div className="grid w-full min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-2.5 sm:grid-cols-2 md:col-span-7">
               <label className="block min-w-0 max-w-full overflow-hidden">
@@ -625,6 +771,249 @@ export const CetakLaporanView: React.FC = () => {
       </div>
 
       {/* Pratinjau Dokumen Resmi */}
+      {isMediaReport ? (
+        <div className="mx-auto w-full max-w-[900px] min-w-0 space-y-5 rounded-xl border border-[#E5EAF1] bg-white p-4 text-slate-900 shadow-sm sm:p-8 print:border-0 print:p-0 print:shadow-none">
+          {/* Kop Surat */}
+          <div className="border-b-2 border-slate-900 pb-3 text-center">
+            <p className="text-xs font-bold tracking-wide">{snapshot.config.namaKementerian}</p>
+            <p className="text-xs font-semibold">{snapshot.config.namaEselon1}</p>
+            <p className="text-sm font-bold">{snapshot.config.namaInstansi.toUpperCase()}</p>
+            <p className="mt-0.5 text-[11px] text-slate-600">{snapshot.config.alamatKantor}</p>
+          </div>
+
+          <div className="text-center">
+            <h2 className="text-sm font-bold">{titleLabel}</h2>
+            <p className="text-xs text-slate-600">{subtitleLabel}</p>
+            <p className="mt-0.5 text-[10px] text-slate-500">{mediaSourceCaption}</p>
+          </div>
+
+          {/* Bagian I: Ringkasan Indikator */}
+          <div className="space-y-2.5">
+            <h3 className="bg-[#092653] px-3 py-1.5 text-[11px] font-bold text-white">
+              I. RINGKASAN INDIKATOR PEMBERITAAN
+            </h3>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="rounded border border-slate-300 bg-slate-50 p-2.5">
+                <p className="text-[10px] font-semibold tracking-wide text-slate-500 uppercase">Total Kliping</p>
+                <p className="font-mono-tabular mt-0.5 text-sm font-bold text-slate-900">
+                  {mediaSynthesis.totalBerita} berita
+                </p>
+                <p className="text-[10px] text-slate-600">{mediaSynthesis.uniqueMediaCount} media unik</p>
+              </div>
+              <div className="rounded border border-slate-300 bg-slate-50 p-2.5">
+                <p className="text-[10px] font-semibold tracking-wide text-slate-500 uppercase">Skor Sentimen (NSS)</p>
+                <p className="font-mono-tabular mt-0.5 text-sm font-bold text-slate-900">
+                  {mediaSynthesis.netSentimentScore > 0 ? '+' : ''}
+                  {mediaSynthesis.netSentimentScore}
+                </p>
+                <p className="text-[10px] text-slate-600">Nada: {mediaSynthesis.dominantTone}</p>
+              </div>
+              <div className="rounded border border-slate-300 bg-slate-50 p-2.5">
+                <p className="text-[10px] font-semibold tracking-wide text-slate-500 uppercase">Distribusi</p>
+                <p className="font-mono-tabular mt-0.5 text-sm font-bold text-slate-900">
+                  {mediaSynthesis.positifPct}% / {mediaSynthesis.netralPct}% / {mediaSynthesis.negatifPct}%
+                </p>
+                <p className="text-[10px] text-slate-600">
+                  Pos {mediaSynthesis.positifCount} · Net {mediaSynthesis.netralCount} · Neg {mediaSynthesis.negatifCount}
+                </p>
+              </div>
+              <div className="rounded border border-slate-300 bg-slate-50 p-2.5">
+                <p className="text-[10px] font-semibold tracking-wide text-slate-500 uppercase">Risiko &amp; Triangulasi</p>
+                <p className="font-mono-tabular mt-0.5 text-sm font-bold text-slate-900">
+                  {mediaSynthesis.highRiskCount} risiko tinggi
+                </p>
+                <p className="text-[10px] text-slate-600">Triangulasi: {mediaSynthesis.triangulationStrength}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Bagian II: Narasi Analisis Sentimen & Triangulasi Pemberitaan */}
+          <div className="space-y-3 text-xs leading-relaxed text-slate-800">
+            <h3 className="bg-[#092653] px-3 py-1.5 text-[11px] font-bold text-white">
+              II. NARASI ANALISIS SENTIMEN &amp; TRIANGULASI PEMBERITAAN
+            </h3>
+            {mediaSynthesis.totalBerita === 0 ? (
+              <p className="rounded border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
+                Belum ada data kliping berita yang terekam pada periode ini sehingga narasi analisis belum dapat disusun.
+              </p>
+            ) : useMediaAiNarrative && activeMediaAiNarrative ? (
+              <div className="space-y-3 text-[11.5px]">
+                <div>
+                  <p className="font-bold text-[#092653]">Ringkasan Eksekutif</p>
+                  <p className="mt-0.5">{activeMediaAiNarrative.ringkasanEksekutif}</p>
+                </div>
+                <div>
+                  <p className="font-bold text-[#092653]">Narasi Sentimen</p>
+                  <p className="mt-0.5">{activeMediaAiNarrative.narasiSentimen}</p>
+                </div>
+                <div>
+                  <p className="font-bold text-[#092653]">Catatan Triangulasi Lintas Media</p>
+                  <p className="mt-0.5">{activeMediaAiNarrative.catatanTriangulasi}</p>
+                </div>
+                {activeMediaAiNarrative.sorotanLintasMedia.length > 0 && (
+                  <div>
+                    <p className="font-bold text-[#092653]">Sorotan Lintas Media</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                      {activeMediaAiNarrative.sorotanLintasMedia.map((s, i) => (
+                        <li key={i}>{s}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {activeMediaAiNarrative.holdingStatement && (
+                  <div className="rounded border border-slate-300 bg-slate-50 p-3">
+                    <p className="text-[10px] font-bold tracking-wide text-[#092653] uppercase">
+                      Holding Statement (Usulan)
+                    </p>
+                    <p className="mt-1 italic text-slate-800">{activeMediaAiNarrative.holdingStatement}</p>
+                  </div>
+                )}
+                {activeMediaAiNarrative.prioritasTujuhHari.length > 0 && (
+                  <div>
+                    <p className="font-bold text-[#092653]">Prioritas Tindak Lanjut 7 Hari</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                      {activeMediaAiNarrative.prioritasTujuhHari.map((p, i) => (
+                        <li key={i}>{p}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <div className="rounded border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+                  <p className="font-bold text-[#092653]">
+                    Arah Strategi Komunikasi ({activeMediaAiNarrative.modeLabel})
+                  </p>
+                  <p><span className="font-semibold">Ringkasan Arah:</span> {activeMediaAiNarrative.ringkasanArah}</p>
+                  <p><span className="font-semibold">Nada Komunikasi:</span> {activeMediaAiNarrative.nadaKomunikasi}</p>
+                  <p><span className="font-semibold">Ritme Mingguan:</span> {activeMediaAiNarrative.ritmeMingguan}</p>
+                  <p><span className="font-semibold">Fokus Audiens:</span> {activeMediaAiNarrative.fokusAudiens}</p>
+                  {activeMediaAiNarrative.celahKomunikasi.length > 0 && (
+                    <div className="pt-1">
+                      <p className="font-semibold">Celah Komunikasi yang Perlu Ditutup:</p>
+                      <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
+                        {activeMediaAiNarrative.celahKomunikasi.map((c, i) => (
+                          <li key={i}>{c}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+                <p className="text-[10px] text-slate-500">
+                  Catatan: Narasi ini merupakan draf berbasis AI ({activeMediaAiNarrative.modelLabel}) yang disusun oleh{' '}
+                  {activeMediaAiNarrative.generatedBy || '-'} dan wajib direviu sebelum rilis resmi.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3 text-[11.5px]">
+                {mediaSynthesis.narasiAspek.map((aspek) => (
+                  <div key={aspek.key}>
+                    <p className="font-bold text-[#092653]">
+                      {aspek.nomor}. {aspek.judul} ({aspek.ringkasanLabel})
+                    </p>
+                    <p className="mt-0.5">{aspek.isi}</p>
+                  </div>
+                ))}
+                {mediaSynthesis.strategiKomunikasi && (
+                  <div className="rounded border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+                    <p className="font-bold text-[#092653]">
+                      Arah Strategi Komunikasi ({mediaSynthesis.strategiKomunikasi.modeLabel})
+                    </p>
+                    <p><span className="font-semibold">Ringkasan Arah:</span> {mediaSynthesis.strategiKomunikasi.ringkasanArah}</p>
+                    <p><span className="font-semibold">Nada Komunikasi:</span> {mediaSynthesis.strategiKomunikasi.nadaKomunikasi}</p>
+                    <p><span className="font-semibold">Ritme Mingguan:</span> {mediaSynthesis.strategiKomunikasi.ritmeMingguan}</p>
+                    <p><span className="font-semibold">Fokus Audiens:</span> {mediaSynthesis.strategiKomunikasi.fokusAudiens}</p>
+                    {mediaSynthesis.strategiKomunikasi.celahKomunikasi.length > 0 && (
+                      <div className="pt-1">
+                        <p className="font-semibold">Celah Komunikasi yang Perlu Ditutup:</p>
+                        <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
+                          {mediaSynthesis.strategiKomunikasi.celahKomunikasi.map((c, i) => (
+                            <li key={i}>{c}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Bagian III: Rekomendasi Konten */}
+          <div className="space-y-2.5">
+            <h3 className="bg-[#092653] px-3 py-1.5 text-[11px] font-bold text-white">
+              III. REKOMENDASI KONTEN &amp; STRATEGI KOMUNIKASI ({mediaRecommendations.length} ITEM)
+            </h3>
+            {mediaRecommendations.length === 0 ? (
+              <p className="rounded border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
+                Belum ada rekomendasi konten strategis untuk periode ini.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {mediaRecommendations.map((rec, idx) => (
+                  <div key={rec.id || idx} className="overflow-hidden rounded border border-slate-300 text-[11px] print:break-inside-avoid">
+                    <div
+                      className={`flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 ${
+                        rec.prioritas === 'Tinggi'
+                          ? 'border-rose-200 bg-rose-50 text-slate-900'
+                          : 'border-slate-200 bg-slate-100 text-slate-900'
+                      }`}
+                    >
+                      <span className="font-bold">
+                        {idx + 1}. {rec.judul}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold uppercase ${
+                          rec.prioritas === 'Tinggi' ? 'text-rose-700' : 'text-[#092653]'
+                        }`}
+                      >
+                        Prioritas {rec.prioritas}
+                      </span>
+                    </div>
+                    <div className="space-y-1 p-3 text-slate-800">
+                      <p className="text-[10.5px] font-semibold text-slate-600">
+                        Pilar: {rec.pilar} · Kanal: {rec.formatKanal} · Target: {rec.targetWaktu}
+                        {rec.audiensSasaran ? ` · Audiens: ${rec.audiensSasaran}` : ''}
+                      </p>
+                      <p><span className="font-semibold">Dasar Data:</span> {rec.alasanData}</p>
+                      <p><span className="font-semibold">Sudut Pesan:</span> {rec.sudutPesan}</p>
+                      {rec.tujuanKomunikasi && (
+                        <p><span className="font-semibold">Tujuan:</span> {rec.tujuanKomunikasi}</p>
+                      )}
+                      {rec.pesanUtama && rec.pesanUtama.length > 0 && (
+                        <div>
+                          <span className="font-semibold">Pesan Utama:</span>
+                          <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
+                            {rec.pesanUtama.map((pm, pi) => (
+                              <li key={pi}>{pm}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {rec.kpiKeberhasilan && (
+                        <p><span className="font-semibold">Indikator / KPI:</span> {rec.kpiKeberhasilan}</p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-8 flex justify-end text-xs">
+            <div className="w-full max-w-[16rem] sm:w-64">
+              <p>Bandar Lampung, {formatTanggalIndo(today)}</p>
+              <p>{snapshot.config.pejabatPenandatanganJabatan}</p>
+              <div className="h-16" />
+              <p className="font-bold underline">{snapshot.config.pejabatPenandatanganNama}</p>
+              <p className="font-mono-tabular">NIP {snapshot.config.pejabatPenandatanganNip}</p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-between gap-1 border-t border-slate-200 pt-2 text-[10px] text-slate-500">
+            <span>Dokumen resmi PINTU · {snapshot.config.namaInstansi} · Laporan Analisis Media</span>
+            <span>Format A4 Portrait</span>
+          </div>
+        </div>
+      ) : (
       <div className="min-w-0 space-y-6">
         {pages.map((chunk, pageIdx) => (
           <div
@@ -744,6 +1133,7 @@ export const CetakLaporanView: React.FC = () => {
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 };

@@ -14,6 +14,8 @@ import {
   Database,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   GripVertical,
   History,
@@ -293,6 +295,7 @@ export const PengaturanView: React.FC = () => {
   const [userStatus, setUserStatus] = useState<UserAccount['statusAkun']>('Aktif');
   const [userRoles, setUserRoles] = useState<UserRole[]>(['Pegawai']);
   const [userPassword, setUserPassword] = useState('');
+  const [showUserPassword, setShowUserPassword] = useState(false);
   const [userLinkFilter, setUserLinkFilter] = useState<'Semua' | 'linked' | 'non-asn' | 'unlinked'>('Semua');
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [syncingUsers, setSyncingUsers] = useState(false);
@@ -535,6 +538,7 @@ export const PengaturanView: React.FC = () => {
     setUserStatus('Aktif');
     setUserRoles(['Pegawai']);
     setUserPassword('');
+    setShowUserPassword(false);
     setUserModalOpen(true);
   };
 
@@ -555,6 +559,7 @@ export const PengaturanView: React.FC = () => {
     setUserStatus(user.statusAkun);
     setUserRoles(user.roles.length > 0 ? user.roles : ['Pegawai']);
     setUserPassword('');
+    setShowUserPassword(false);
     setUserModalOpen(true);
   };
 
@@ -5754,15 +5759,26 @@ export const PengaturanView: React.FC = () => {
                 ? 'Kata Sandi Baru (Opsional, kosongkan jika tidak ingin mengubah)'
                 : 'Kata Sandi Awal (Minimal 6 karakter) *'}
             </label>
-            <input
-              type="password"
-              required={!editingUser}
-              minLength={editingUser ? undefined : 6}
-              value={userPassword}
-              onChange={(e) => setUserPassword(e.target.value)}
-              placeholder={editingUser ? 'Isi minimal 6 karakter untuk reset password' : 'Minimal 6 karakter'}
-              className="w-full rounded-lg border border-[#E5EAF1] px-3 py-2 text-xs dark:border-[#1E3557] dark:bg-[#091830]"
-            />
+            <div className="relative">
+              <input
+                type={showUserPassword ? 'text' : 'password'}
+                required={!editingUser}
+                minLength={editingUser ? undefined : 6}
+                value={userPassword}
+                onChange={(e) => setUserPassword(e.target.value)}
+                placeholder={editingUser ? 'Isi minimal 6 karakter untuk reset password' : 'Minimal 6 karakter'}
+                className="w-full rounded-lg border border-[#E5EAF1] py-2 pl-3 pr-10 text-xs dark:border-[#1E3557] dark:bg-[#091830]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowUserPassword((prev) => !prev)}
+                aria-label={showUserPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                title={showUserPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                {showUserPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           <div>

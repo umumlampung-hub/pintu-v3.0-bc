@@ -34,7 +34,8 @@ function doGet(e) {
         version: PINTU_CONFIG.VERSION,
         instansi: PINTU_CONFIG.INSTANSI,
         timestamp: new Date().toISOString(),
-        configured: Boolean(getDbIds_().DB_CORE)
+        configured: Boolean(getDbIds_().DB_CORE),
+        resetAuditReady: typeof cekKuotaDanIzinEmail === 'function'
       });
     }
     if (action === 'bootstrap' || action === 'bootstrapCore' || action === 'bootstrapRest') {
@@ -95,7 +96,8 @@ function doPost(e) {
         version: PINTU_CONFIG.VERSION,
         instansi: PINTU_CONFIG.INSTANSI,
         timestamp: new Date().toISOString(),
-        configured: Boolean(ids.DB_CORE)
+        configured: Boolean(ids.DB_CORE),
+        resetAuditReady: typeof cekKuotaDanIzinEmail === 'function'
       });
     }
     if (action === 'logout') {

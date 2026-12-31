@@ -1872,6 +1872,9 @@ export class PintuEngine {
         const rl = this.resetRequestLimits.get(email);
         if (rl && now - rl.windowStart < 15 * 60 * 1000) {
           if (rl.count >= 3) {
+            this.addAuthLog(email, 'RESET_RATE_LIMITED', false, 'Melebihi batas 3 permintaan reset dalam 15 menit');
+            this.addAudit({ userId: 'PUBLIC', nama: email }, 'Users', 'RESET_RATE_LIMITED', '-', `Permintaan reset ditolak karena melebihi batas frekuensi: ${email}`);
+            this.persist();
             throw new Error('Terlalu banyak permintaan reset kata sandi. Silakan tunggu 15 menit.');
           }
           rl.count += 1;
@@ -1892,6 +1895,7 @@ export class PintuEngine {
             cred.resetExpiry = now + 15 * 60 * 1000;
             cred.resetAttempts = 0;
             cred.resetLockedUntil = undefined;
+            const note = `Permintaan reset dicatat untuk ${user.email} (mode lokal/sandbox tidak mengirim email otomatis)`;
             this.addNotification(
               ['Admin'],
               'Permintaan Reset Kata Sandi',
@@ -1899,14 +1903,20 @@ export class PintuEngine {
               'pengaturan',
               user.userId,
             );
-            this.addAuthLog(
-              user.username,
-              'RESET_REQUEST',
-              true,
-              'Permintaan reset dicatat (mode lokal tidak mengirim email otomatis)',
-            );
+            this.addAuthLog(user.username, 'RESET_REQUEST', true, note);
+            this.addAudit({ userId: user.userId, nama: user.nama || user.username }, 'Users', 'RESET_REQUEST', user.userId, note);
             this.persist();
           }
+        } else if (user) {
+          const note = `Permintaan reset diabaikan karena status akun: ${String(user.statusAkun || '-')} (${email})`;
+          this.addAuthLog(user.username, 'RESET_SKIPPED', false, note);
+          this.addAudit({ userId: user.userId, nama: user.nama || user.username }, 'Users', 'RESET_SKIPPED', user.userId, note);
+          this.persist();
+        } else {
+          const note = `Permintaan reset tidak cocok dengan email akun mana pun pada data lokal: ${email}`;
+          this.addAuthLog(email, 'RESET_NOT_FOUND', false, note);
+          this.addAudit({ userId: 'PUBLIC', nama: email }, 'Users', 'RESET_NOT_FOUND', '-', note);
+          this.persist();
         }
         return {
           accepted: true,
@@ -1944,8 +1954,10 @@ export class PintuEngine {
             cred.resetExpiry = undefined;
             cred.resetLockedUntil = Date.now() + 15 * 60 * 1000;
             this.addAuthLog(user.username, 'RESET_BLOCKED', false, 'Reset diblokir setelah 5 percobaan kode salah');
+            this.addAudit({ userId: user.userId, nama: user.nama || user.username }, 'Users', 'RESET_BLOCKED', user.userId, 'Reset kata sandi diblokir setelah 5 percobaan kode salah');
           } else {
             this.addAuthLog(user.username, 'RESET_FAILED', false, 'Kode verifikasi reset tidak sesuai');
+            this.addAudit({ userId: user.userId, nama: user.nama || user.username }, 'Users', 'RESET_FAILED', user.userId, 'Percobaan konfirmasi reset gagal: kode tidak sesuai');
           }
           this.persist();
           throw new Error('Kode verifikasi tidak valid atau sudah kedaluwarsa.');
@@ -1959,6 +1971,7 @@ export class PintuEngine {
         cred.resetAttempts = undefined;
         cred.resetLockedUntil = undefined;
         this.addAuthLog(user.username, 'RESET_CONFIRM', true, 'Kata sandi diperbarui via lupa password');
+        this.addAudit({ userId: user.userId, nama: user.nama || user.username }, 'Users', 'RESET_CONFIRM', user.userId, 'Kata sandi berhasil diperbarui melalui fitur Lupa Password');
         this.persist();
         return true;
       }

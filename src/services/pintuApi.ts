@@ -57,8 +57,9 @@ export async function testGasEndpoint(gasWebAppUrl: string): Promise<ApiResponse
 }
 
 export async function fetchGasScriptBundle(): Promise<Array<{ name: string; content: string }>> {
-  const res = await fetch('/api/gas-bundle', {
+  const res = await fetch(`/api/gas-bundle?t=${Date.now()}`, {
     credentials: 'same-origin',
+    cache: 'no-store',
     headers: { 'X-Pintu-Client': 'web' },
   });
   const json = (await res.json()) as { ok: boolean; files?: Array<{ name: string; content: string }> };

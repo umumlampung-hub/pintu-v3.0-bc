@@ -25,7 +25,8 @@
       "mtlDkroRecords": [],
       "mediaBeritaRecords": [],
       "kontenRencanaRecords": [],
-      "googleAlertsRssFeeds": []
+      "googleAlertsRssFeeds": [],
+      "mediaAiNarratives": {}
     },
     "unitKerja": [
       {
@@ -245,7 +246,7 @@
     ],
     "authLogs": [],
     "notifications": [],
-    "lastSyncedAt": "2026-12-26T14:18:12.359Z",
+    "lastSyncedAt": "2026-12-31T08:50:04.592Z",
     "paguDokumen": [],
     "paguBelanja": [],
     "sipLaptop": [],

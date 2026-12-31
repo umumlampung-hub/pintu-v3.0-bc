@@ -564,10 +564,33 @@ function generateCryptoSixDigitCode_() {
   return String(num);
 }
 
-function checkEmailDeliveryQuota_() {
+function cekKuotaDanIzinEmail() {
   var remaining = MailApp.getRemainingDailyQuota();
-  Logger.log('Sisa kuota email harian MailApp: ' + remaining);
-  return { ok: remaining > 0, remaining: remaining };
+  var users = readTable_('DB_CORE', 'Users');
+  var withEmail = 0;
+  var activeWithEmail = 0;
+  for (var i = 0; i < users.length; i++) {
+    var em = String(users[i].email || '').trim();
+    if (em && em.indexOf('@') !== -1) {
+      withEmail++;
+      if (String(users[i].statusAkun || '').trim() === 'Aktif') {
+        activeWithEmail++;
+      }
+    }
+  }
+  var summary = {
+    ok: remaining > 0,
+    remaining: remaining,
+    totalUsers: users.length,
+    usersWithEmail: withEmail,
+    activeUsersWithEmail: activeWithEmail
+  };
+  Logger.log('Diagnostik Email PINTU: ' + JSON.stringify(summary));
+  return summary;
+}
+
+function checkEmailDeliveryQuota_() {
+  return cekKuotaDanIzinEmail();
 }
 
 function requestPasswordReset_(email) {
@@ -580,6 +603,8 @@ function requestPasswordReset_(email) {
   var reqKey = 'reset_req_' + emailLower;
   var reqCount = Number(cache.get(reqKey) || '0');
   if (reqCount >= 3) {
+    recordAuthLog_(emailLower, 'RESET_RATE_LIMITED', false, 'Melebihi batas 3 permintaan reset dalam 15 menit');
+    recordAudit_('PUBLIC', emailLower, 'Users', 'RESET_RATE_LIMITED', '-', 'Permintaan reset ditolak karena melebihi batas frekuensi: ' + emailLower);
     throw new Error('Terlalu banyak permintaan reset kata sandi. Silakan tunggu 15 menit.');
   }
   cache.put(reqKey, String(reqCount + 1), 900);
@@ -602,9 +627,13 @@ function requestPasswordReset_(email) {
     updateRecordById_('DB_CORE', 'Users', 'userId', target.userId, { resetCode: codeHash, resetExpiry: expiry });
     cache.remove('reset_fail_' + emailLower);
 
-    var cfg = typeof getConfigMap_ === 'function' ? getConfigMap_() : {};
+    var cfg = {};
+    try {
+      var cfgRows = readTable_('DB_CORE', 'Config');
+      cfgRows.forEach(function (r) { cfg[r.key] = r.value; });
+    } catch (eCfg) {}
     var appName = String(cfg.namaAplikasi || PINTU_CONFIG.APP_NAME || 'PINTU').trim();
-    var instansiName = String(cfg.namaKantor || PINTU_CONFIG.INSTANSI || 'Kanwil DJPb Provinsi Lampung').trim();
+    var instansiName = String(cfg.namaInstansi || PINTU_CONFIG.INSTANSI || 'Kanwil DJPb Provinsi Lampung').trim();
     var primaryColor = /^#[0-9a-fA-F]{6}$/.test(String(cfg.warnaUtama || '')) ? String(cfg.warnaUtama) : '#092653';
     var accentColor = /^#[0-9a-fA-F]{6}$/.test(String(cfg.warnaAksen || '')) ? String(cfg.warnaAksen) : '#D9AA43';
     var plainBody =
@@ -658,13 +687,21 @@ function requestPasswordReset_(email) {
     if (mailSent) {
       createNotification_(['Admin'], '', 'Permintaan Reset Kata Sandi', target.nama + ' (' + toEmail + ') meminta reset kata sandi. Email kode verifikasi telah dikirim.', 'pengaturan', target.userId);
       recordAuthLog_(target.username, 'RESET_REQUEST', true, 'Kode reset dikirim ke email ' + toEmail);
+      recordAudit_(target.userId, target.nama || target.username, 'Users', 'RESET_REQUEST', target.userId, 'Kode reset dikirim ke email ' + toEmail);
     } else {
       updateRecordById_('DB_CORE', 'Users', 'userId', target.userId, { resetCode: '', resetExpiry: '' });
       createNotification_(['Admin'], '', 'Gagal Kirim Email Reset Password', 'Permintaan reset ' + target.nama + ' (' + toEmail + ') gagal dikirim melalui email: ' + mailError, 'pengaturan', target.userId);
       recordAuthLog_(target.username, 'RESET_MAIL_FAILED', false, 'Gagal kirim email reset ke ' + toEmail + ': ' + mailError);
+      recordAudit_(target.userId, target.nama || target.username, 'Users', 'RESET_MAIL_FAILED', target.userId, 'Gagal kirim email reset ke ' + toEmail + ': ' + mailError);
     }
   } else if (target) {
-    recordAuthLog_(target.username, 'RESET_SKIPPED', false, 'Permintaan reset diabaikan karena status akun: ' + String(target.statusAkun || '-'));
+    var skippedMsg = 'Permintaan reset diabaikan karena status akun: ' + String(target.statusAkun || '-');
+    recordAuthLog_(target.username, 'RESET_SKIPPED', false, skippedMsg);
+    recordAudit_(target.userId, target.nama || target.username, 'Users', 'RESET_SKIPPED', target.userId, skippedMsg + ' (' + emailLower + ')');
+  } else {
+    var notFoundMsg = 'Permintaan reset tidak cocok dengan email akun mana pun di sheet Users: ' + emailLower;
+    recordAuthLog_(emailLower, 'RESET_NOT_FOUND', false, notFoundMsg);
+    recordAudit_('PUBLIC', emailLower, 'Users', 'RESET_NOT_FOUND', '-', notFoundMsg);
   }
 
   return {
@@ -714,8 +751,10 @@ function confirmPasswordReset_(email, code, newPassword) {
     if (nextFails >= 5) {
       updateRecordById_('DB_CORE', 'Users', 'userId', target.userId, { resetCode: '', resetExpiry: '' });
       recordAuthLog_(target.username, 'RESET_BLOCKED', false, 'Reset diblokir setelah 5 percobaan salah');
+      recordAudit_(target.userId, target.nama || target.username, 'Users', 'RESET_BLOCKED', target.userId, 'Reset kata sandi diblokir setelah 5 percobaan kode salah');
     } else {
       recordAuthLog_(target.username, 'RESET_FAILED', false, 'Kode reset tidak sesuai');
+      recordAudit_(target.userId, target.nama || target.username, 'Users', 'RESET_FAILED', target.userId, 'Percobaan konfirmasi reset gagal: kode tidak sesuai');
     }
     throw new Error('Kode verifikasi tidak valid atau sudah kedaluwarsa.');
   }
@@ -730,6 +769,7 @@ function confirmPasswordReset_(email, code, newPassword) {
     resetExpiry: ''
   });
   recordAuthLog_(target.username, 'RESET_CONFIRM', true, 'Kata sandi berhasil diperbarui');
+  recordAudit_(target.userId, target.nama || target.username, 'Users', 'RESET_CONFIRM', target.userId, 'Kata sandi berhasil diperbarui melalui fitur Lupa Password');
   return true;
 }
 

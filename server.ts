@@ -151,6 +151,7 @@ app.get('/api/gas-bundle', (_req, res) => {
       name,
       content: fs.readFileSync(path.join(gasDir, name), 'utf-8'),
     }));
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     return res.json({ ok: true, files });
   } catch (err) {
     return res.status(500).json({ ok: false, error: String(err) });

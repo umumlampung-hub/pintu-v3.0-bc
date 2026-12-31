@@ -150,6 +150,7 @@ export const PengaturanView: React.FC = () => {
     systemPrefersDark,
     setColorThemePreview,
     performAction,
+    refreshData,
     notify,
   } = usePintu();
   const isAdmin = hasRole(currentUser, 'Admin');
@@ -180,6 +181,10 @@ export const PengaturanView: React.FC = () => {
   const [expandedRoleUserId, setExpandedRoleUserId] = useState<string | null>(null);
   const [auditSearch, setAuditSearch] = useState('');
   const [auditModuleFilter, setAuditModuleFilter] = useState('ALL');
+  const [authLogPage, setAuthLogPage] = useState(1);
+  const [authLogSearch, setAuthLogSearch] = useState('');
+  const [authLogFilter, setAuthLogFilter] = useState<'ALL' | 'RESET' | 'FAILED'>('ALL');
+  const [refreshingLogs, setRefreshingLogs] = useState(false);
 
   // Master inputs (R/U/H untuk Kendaraan, Peralatan, Driver, ATK, Rumah Dinas, Kategori, Ruangan)
   const [editingCar, setEditingCar] = useState<Kendaraan | null>(null);
@@ -444,7 +449,15 @@ export const PengaturanView: React.FC = () => {
     try {
       const res = await testGasEndpoint(gasUrl);
       if (res.ok) {
-        notify('success', 'Endpoint Google Apps Script merespons aktif dan siap digunakan!');
+        const pingData = res.data as { resetAuditReady?: boolean } | undefined;
+        if (pingData?.resetAuditReady === true) {
+          notify('success', 'Endpoint Google Apps Script aktif dan sudah menjalankan skrip reset & audit terbaru.');
+        } else {
+          notify(
+            'info',
+            'Endpoint Google Apps Script aktif, tetapi belum mendeteksi skrip 03_AuthService.gs & 06_Code.gs terbaru (fungsi cekKuotaDanIzinEmail belum terdeteksi di deployment aktif).',
+          );
+        }
       } else {
         notify('error', res.error || 'Endpoint GAS gagal diuji.');
       }
@@ -453,6 +466,31 @@ export const PengaturanView: React.FC = () => {
     } finally {
       setTestingGas(false);
     }
+  };
+
+  const handleReloadGasBundle = async () => {
+    try {
+      const files = await fetchGasScriptBundle();
+      setGasBundle(files);
+      if (files.length > 0 && !files.some((f) => f.name === selectedGasFile)) {
+        setSelectedGasFile(files[0].name);
+      }
+      notify('success', 'Daftar berkas skrip GAS berhasil dimuat ulang.');
+    } catch {
+      notify('error', 'Gagal memuat ulang berkas skrip GAS.');
+    }
+  };
+
+  const handleDownloadGasFile = (name: string, content: string) => {
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   const handleToggleUserRole = async (userId: string, currentRoles: UserRole[], role: UserRole) => {
@@ -1682,6 +1720,36 @@ export const PengaturanView: React.FC = () => {
     });
   }, [snapshot.auditLogs, auditModuleFilter, auditSearch]);
 
+  const filteredAuthLogs = useMemo(() => {
+    const q = authLogSearch.trim().toLowerCase();
+    return snapshot.authLogs.filter((log) => {
+      if (authLogFilter === 'RESET' && !String(log.event || '').toUpperCase().includes('RESET')) {
+        return false;
+      }
+      if (authLogFilter === 'FAILED' && log.success) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        String(log.username || '').toLowerCase().includes(q) ||
+        String(log.event || '').toLowerCase().includes(q) ||
+        String(log.note || '').toLowerCase().includes(q)
+      );
+    });
+  }, [snapshot.authLogs, authLogFilter, authLogSearch]);
+
+  const handleRefreshAuditLogs = async () => {
+    setRefreshingLogs(true);
+    try {
+      await refreshData(true);
+      notify('success', 'Log audit dan autentikasi berhasil dimuat ulang.');
+    } catch {
+      notify('error', 'Gagal memuat ulang log audit.');
+    } finally {
+      setRefreshingLogs(false);
+    }
+  };
+
   const hasAlatFilter =
     alatSearch.trim().length > 0 ||
     alatKategoriFilter !== 'ALL' ||
@@ -1715,6 +1783,7 @@ export const PengaturanView: React.FC = () => {
 
   const pagedUsers = paginateList(filteredUsers, userPage, 10);
   const pagedAudit = paginateList(filteredAuditLogs, auditPage, 10);
+  const pagedAuthLogs = paginateList(filteredAuthLogs, authLogPage, 10);
   const pagedPeralatan = paginateList(filteredPeralatan, alatPage, 10);
   const currentGasScript = gasBundle.find((f) => f.name === selectedGasFile);
 
@@ -2125,30 +2194,75 @@ export const PengaturanView: React.FC = () => {
 
             {/* Code Viewer untuk 7 file Google Apps Script */}
             <div className="space-y-3 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
                     Kode Google Apps Script Siap Salin
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Salin ke script.google.com lalu jalankan setupAllDatabases()
+                    Salin ke script.google.com, tekan Simpan (Ctrl+S), lalu perbarui deployment ke New version.
                   </p>
                 </div>
-                {currentGasScript && (
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(currentGasScript.content);
-                      setCopiedFile(currentGasScript.name);
-                      setTimeout(() => setCopiedFile(''), 2000);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-pintu-primary px-3 py-1.5 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
+                    onClick={handleReloadGasBundle}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-slate-800"
                   >
-                    {copiedFile === currentGasScript.name ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
-                    {copiedFile === currentGasScript.name ? 'Tersalin' : 'Salin Kode'}
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Muat Ulang
                   </button>
-                )}
+                  {currentGasScript && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadGasFile(currentGasScript.name, currentGasScript.content)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Unduh
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(currentGasScript.content);
+                          setCopiedFile(currentGasScript.name);
+                          setTimeout(() => setCopiedFile(''), 2000);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-pintu-primary px-3 py-1.5 text-xs font-semibold text-pintu-on-primary hover:bg-pintu-secondary"
+                      >
+                        {copiedFile === currentGasScript.name ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
+                        {copiedFile === currentGasScript.name ? 'Tersalin' : 'Salin Kode'}
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
+              {currentGasScript?.name === '03_AuthService.gs' && (
+                <div
+                  className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-[11px] font-medium ${
+                    currentGasScript.content.includes('function cekKuotaDanIzinEmail()')
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700/70 dark:bg-emerald-950/40 dark:text-emerald-200'
+                      : 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200'
+                  }`}
+                >
+                  {currentGasScript.content.includes('function cekKuotaDanIzinEmail()') ? (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Skrip ini sudah versi terbaru (memuat fungsi <code>cekKuotaDanIzinEmail</code> dan pencatatan audit reset password).
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Skrip yang termuat masih versi lama (belum memiliki fungsi <code>cekKuotaDanIzinEmail</code>). Klik Muat Ulang atau sinkronkan/publish ulang aplikasi terlebih dahulu.
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
               <div className="flex flex-wrap gap-1.5">
                 {gasBundle.map((f) => (
                   <button
@@ -2250,9 +2364,11 @@ export const PengaturanView: React.FC = () => {
             >
               <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Jejak Audit</p>
               <p className="font-mono-tabular mt-1 text-xl font-bold text-pintu-ink dark:text-pintu-accent-dark">
-                {snapshot.auditLogs.length}
+                {snapshot.auditLogs.length + snapshot.authLogs.length}
               </p>
-              <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">Catatan aktivitas</p>
+              <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                {snapshot.auditLogs.length} transaksi · {snapshot.authLogs.length} autentikasi
+              </p>
             </button>
           </div>
 
@@ -2280,7 +2396,7 @@ export const PengaturanView: React.FC = () => {
               }`}
             >
               <History className="h-4 w-4" />
-              Jejak Audit ({filteredAuditLogs.length})
+              Jejak Audit ({filteredAuditLogs.length + filteredAuthLogs.length})
             </button>
           </div>
 
@@ -2728,6 +2844,15 @@ export const PengaturanView: React.FC = () => {
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  onClick={handleRefreshAuditLogs}
+                  disabled={refreshingLogs}
+                  className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs font-semibold text-pintu-ink transition hover:bg-slate-50 disabled:opacity-60 dark:border-[#1E3557] dark:bg-[#091830] dark:text-pintu-accent-dark dark:hover:bg-[#112645]"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${refreshingLogs ? 'animate-spin' : ''}`} />
+                  Muat Ulang
+                </button>
               </div>
             </div>
 
@@ -2810,6 +2935,162 @@ export const PengaturanView: React.FC = () => {
                 totalPages={pagedAudit.totalPages}
                 totalItems={filteredAuditLogs.length}
                 onPageChange={setAuditPage}
+              />
+            </div>
+          </div>
+
+          {/* Panel 3: Log Autentikasi, Reset Password & Pengiriman Email */}
+          <div
+            className={`${userAuditMobileTab === 'audit' ? 'block' : 'hidden md:block'} rounded-xl border border-[#E5EAF1] bg-white p-4 lg:p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]`}
+          >
+            <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div>
+                <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-white">
+                  <Shield className="h-4 w-4 text-pintu-accent" />
+                  Log Autentikasi &amp; Reset Password ({filteredAuthLogs.length} Log)
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Riwayat login, persetujuan akun, permintaan lupa password, serta status pengiriman email verifikasi.
+                </p>
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    value={authLogSearch}
+                    onChange={(e) => {
+                      setAuthLogSearch(e.target.value);
+                      setAuthLogPage(1);
+                    }}
+                    placeholder="Cari email, username, keterangan..."
+                    className="h-9 w-full rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] pr-3 pl-9 text-xs text-slate-900 outline-none focus:border-pintu-primary focus:bg-white sm:w-56 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:focus:border-pintu-accent"
+                  />
+                </div>
+                <select
+                  value={authLogFilter}
+                  onChange={(e) => {
+                    setAuthLogFilter(e.target.value as 'ALL' | 'RESET' | 'FAILED');
+                    setAuthLogPage(1);
+                  }}
+                  className="h-9 rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
+                >
+                  <option value="ALL">Semua Kejadian</option>
+                  <option value="RESET">Reset Password Saja</option>
+                  <option value="FAILED">Gagal / Ditolak</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={handleRefreshAuditLogs}
+                  disabled={refreshingLogs}
+                  className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs font-semibold text-pintu-ink transition hover:bg-slate-50 disabled:opacity-60 dark:border-[#1E3557] dark:bg-[#091830] dark:text-pintu-accent-dark dark:hover:bg-[#112645]"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${refreshingLogs ? 'animate-spin' : ''}`} />
+                  Muat Ulang
+                </button>
+              </div>
+            </div>
+
+            {snapshot.config.modeKoneksi !== 'gas' && (
+              <div className="mb-3 flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+                <p>
+                  Aplikasi saat ini berjalan dalam <strong>mode Lokal / Sandbox</strong>, sehingga email kode verifikasi reset kata sandi tidak dikirim otomatis. Hubungkan backend <strong>Google Apps Script</strong> di submenu Konfigurasi untuk mengaktifkan pengiriman email, atau ubah kata sandi pengguna langsung melalui tombol <strong>Ubah</strong> di tabel akun di atas.
+                </p>
+              </div>
+            )}
+
+            {/* Mobile Auth Log Cards */}
+            <div className="space-y-2.5 md:hidden">
+              {pagedAuthLogs.rows.length === 0 ? (
+                <div className="rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] px-4 py-8 text-center text-xs text-slate-500 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-400">
+                  Belum ada log autentikasi atau reset password yang sesuai filter.
+                </div>
+              ) : (
+                pagedAuthLogs.rows.map((log) => (
+                  <div
+                    key={log.authId}
+                    className="space-y-2 rounded-2xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-mono-tabular truncate font-bold text-pintu-ink dark:text-pintu-accent-dark">
+                        {log.event}
+                      </span>
+                      <span
+                        className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                          log.success
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                            : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                        }`}
+                      >
+                        {log.success ? 'Berhasil' : 'Gagal'}
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-slate-800 dark:text-slate-100">{log.note || '-'}</p>
+                    <div className="flex items-center justify-between gap-2 border-t border-[#E5EAF1] pt-2 text-[11px] text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                      <span className="truncate font-medium text-slate-700 dark:text-slate-300">{log.username}</span>
+                      <span className="font-mono-tabular shrink-0 text-[10px]">
+                        {String(log.timestamp || '').slice(0, 16).replace('T', ' ')}
+                      </span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop Auth Log Table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[#E5EAF1] text-slate-500 dark:border-[#1E3557] dark:text-slate-400">
+                    <th className="py-2 pr-3">Waktu</th>
+                    <th className="py-2 pr-3">Akun / Email</th>
+                    <th className="py-2 pr-3">Kejadian</th>
+                    <th className="py-2 pr-3">Status</th>
+                    <th className="py-2">Keterangan</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5EAF1] dark:divide-[#1E3557]">
+                  {pagedAuthLogs.rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                        Belum ada log autentikasi atau reset password yang sesuai filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    pagedAuthLogs.rows.map((log) => (
+                      <tr key={log.authId}>
+                        <td className="font-mono-tabular whitespace-nowrap py-2.5 pr-3 text-[11px]">
+                          {String(log.timestamp || '').slice(0, 19).replace('T', ' ')}
+                        </td>
+                        <td className="py-2.5 pr-3 font-medium text-slate-900 dark:text-white">{log.username}</td>
+                        <td className="font-mono-tabular py-2.5 pr-3 font-semibold text-pintu-ink dark:text-pintu-accent-dark">
+                          {log.event}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <span
+                            className={`inline-flex rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                              log.success
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                                : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                            }`}
+                          >
+                            {log.success ? 'Berhasil' : 'Gagal'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 text-slate-700 dark:text-slate-300">{log.note || '-'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-3">
+              <PaginationControls
+                page={pagedAuthLogs.safePage}
+                totalPages={pagedAuthLogs.totalPages}
+                totalItems={filteredAuthLogs.length}
+                onPageChange={setAuthLogPage}
               />
             </div>
           </div>

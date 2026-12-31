@@ -75,7 +75,13 @@ import {
   type BackupPeriodMode,
   type LastBackupRecord,
 } from '../utils/backup';
-import { downloadCsv, formatTanggalIndo, getTodayWib, paginateList } from '../utils/formatters';
+import {
+  downloadCsv,
+  formatTanggalIndo,
+  getTodayWib,
+  paginateList,
+  safeExternalUrl,
+} from '../utils/formatters';
 import {
   buildPegawaiByNipMap,
   computePegawaiToUserSyncPreview,
@@ -5132,7 +5138,7 @@ export const PengaturanView: React.FC = () => {
                                 </>
                               )}
                               <a
-                                href={app.url}
+                                href={safeExternalUrl(app.url) || '#'}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#E5EAF1] bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-[#102648]"

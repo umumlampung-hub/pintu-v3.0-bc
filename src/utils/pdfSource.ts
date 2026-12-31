@@ -61,6 +61,17 @@ export function parsePdfReportUrl(rawUrl: string): ParsedPdfSource {
 
   try {
     const parsed = new URL(cleanUrl, typeof window !== 'undefined' ? window.location.origin : 'https://localhost');
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return {
+        kind: 'web',
+        providerLabel: 'URL PDF',
+        hostLabel: '-',
+        originalUrl: '',
+        embedUrl: '',
+        downloadUrl: '',
+        supportsPdfJs: false,
+      };
+    }
     const host = parsed.hostname.replace(/^www\./i, '');
     const lowerHost = host.toLowerCase();
     const lowerPath = parsed.pathname.toLowerCase();
@@ -133,10 +144,10 @@ export function parsePdfReportUrl(rawUrl: string): ParsedPdfSource {
     return {
       kind: 'web',
       providerLabel: 'URL PDF',
-      hostLabel: 'Tautan',
-      originalUrl: cleanUrl,
-      embedUrl: cleanUrl,
-      downloadUrl: cleanUrl,
+      hostLabel: '-',
+      originalUrl: '',
+      embedUrl: '',
+      downloadUrl: '',
       supportsPdfJs: false,
     };
   }

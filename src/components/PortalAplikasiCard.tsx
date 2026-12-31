@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PortalAppLink } from '../types/pintu';
+import { safeExternalUrl } from '../utils/formatters';
 import {
   reorderPortalAppsList,
   resolvePortalAppIcon,
@@ -161,7 +162,7 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
               return (
                 <a
                   key={app.id}
-                  href={app.url}
+                  href={safeExternalUrl(app.url) || '#'}
                   target="_blank"
                   rel="noopener noreferrer"
                   title={app.deskripsi ? `${app.nama} — ${app.deskripsi}` : `${app.nama} (${hostLabel})`}
@@ -319,7 +320,7 @@ export const PortalAplikasiCard: React.FC<PortalAplikasiCardProps> = ({
                 }`}
               >
                 <a
-                  href={app.url}
+                  href={safeExternalUrl(app.url) || '#'}
                   target="_blank"
                   rel="noopener noreferrer"
                   draggable={false}

@@ -49,7 +49,7 @@ import type {
   PortalAppColorKey,
   PortalAppIconKey,
 } from '../types/pintu';
-import { paginateList } from '../utils/formatters';
+import { paginateList, safeExternalUrl } from '../utils/formatters';
 import {
   compressCoverImageFile,
   extractPdfFirstPageThumbnail,
@@ -1080,7 +1080,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                 } ${isInactive ? 'opacity-65' : ''}`}
               >
                 <a
-                  href={item.url}
+                  href={safeExternalUrl(item.url) || '#'}
                   target="_blank"
                   rel="noopener noreferrer"
                   draggable={false}
@@ -1382,7 +1382,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               } ${isInactive ? 'opacity-65' : ''}`}
             >
               <a
-                href={item.url}
+                href={safeExternalUrl(item.url) || '#'}
                 target="_blank"
                 rel="noopener noreferrer"
                 draggable={false}
@@ -1504,7 +1504,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                 </div>
               ) : (
                 <a
-                  href={item.url}
+                  href={safeExternalUrl(item.url) || '#'}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => recordRecentAccess(item.id)}
@@ -1735,7 +1735,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
                 ) : (
                   <a
                     key={match.id}
-                    href={match.url}
+                    href={safeExternalUrl(match.url) || '#'}
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => recordRecentAccess(match.id)}
@@ -1797,7 +1797,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
               return (
                 <a
                   key={item.id}
-                  href={item.url}
+                  href={safeExternalUrl(item.url) || '#'}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => recordRecentAccess(item.id)}

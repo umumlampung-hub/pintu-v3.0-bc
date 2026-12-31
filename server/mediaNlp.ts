@@ -137,21 +137,43 @@ function extractMetaTag(html: string, pattern: RegExp): string {
 async function fetchSafeArticleMetadata(
   rawUrl?: string,
 ): Promise<{ title?: string; snippet?: string }> {
-  const cleanUrl = sanitizeMediaHttpUrl(rawUrl);
-  if (!cleanUrl) return {};
+  let currentUrl = sanitizeMediaHttpUrl(rawUrl);
+  if (!currentUrl) return {};
   try {
-    const parsed = new URL(cleanUrl);
-    if (isBlockedHost(parsed.hostname)) return {};
-    const res = await fetch(cleanUrl, {
-      method: 'GET',
-      redirect: 'follow',
-      signal: AbortSignal.timeout(4500),
-      headers: {
-        Accept: 'text/html,application/xhtml+xml',
-        'User-Agent': 'Mozilla/5.0 (compatible; PINTU-MediaAnalyzer/1.0)',
-      },
-    });
-    if (!res.ok) return {};
+    const MAX_REDIRECTS = 3;
+    let res: Response | null = null;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const parsed = new URL(currentUrl);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return {};
+      if (isBlockedHost(parsed.hostname)) return {};
+      res = await fetch(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(4500),
+        headers: {
+          Accept: 'text/html,application/xhtml+xml',
+          'User-Agent': 'Mozilla/5.0 (compatible; PINTU-MediaAnalyzer/1.0)',
+        },
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const location = (res.headers.get('location') || '').trim();
+        if (!location || hop === MAX_REDIRECTS) return {};
+        let resolved: string;
+        try {
+          resolved = new URL(location, currentUrl).toString();
+        } catch {
+          return {};
+        }
+        const safeNext = sanitizeMediaHttpUrl(resolved);
+        if (!safeNext) return {};
+        const nextParsed = new URL(safeNext);
+        if (isBlockedHost(nextParsed.hostname)) return {};
+        currentUrl = safeNext;
+        continue;
+      }
+      break;
+    }
+    if (!res || !res.ok) return {};
     const contentType = String(res.headers.get('content-type') || '').toLowerCase();
     if (!contentType.includes('text/html') && !contentType.includes('application/xhtml')) {
       return {};

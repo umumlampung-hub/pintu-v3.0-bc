@@ -1,7 +1,7 @@
 # Security Summary
 
 **Reviewed Files:** 34 (`api/gas.ts`, `api/gas-bundle.ts`, `api/gas/test.ts`, `api/push-cron.ts`, `server.ts`, `server/engine.ts`, `server/pushService.ts`, `gas-backend/02_DatabaseRepo.gs`, `gas-backend/03_AuthService.gs`, `gas-backend/04_ConflictAndBusiness.gs`, `gas-backend/05_WorkflowAndAudit.gs`, `gas-backend/06_Code.gs`, `src/App.tsx`, `src/context/PintuContext.tsx`, `src/components/AppShell.tsx`, `src/components/AuthModals.tsx`, `src/components/AvatarCropModal.tsx`, `src/components/CommonUI.tsx`, `src/components/MonthlyRealisasiSummary.tsx`, `src/components/PdfReportViewerModal.tsx`, `src/components/PengumumanCard.tsx`, `src/components/UserAvatar.tsx`, `src/utils/formatters.ts`, `src/utils/pdfSource.ts`, `src/views/BelanjaView.tsx`, `src/views/DashboardView.tsx`, `src/views/HelpdeskSarprasView.tsx`, `src/views/KalenderView.tsx`, `src/views/ManajemenKinerjaView.tsx`, `src/views/PeminjamanView.tsx`, `src/views/PengaturanView.tsx`, `src/views/RuangPimpinanView.tsx`, `src/views/RumahDinasView.tsx`, `.env.example`)
-**Issues Resolved:** 6
+**Issues Resolved:** 8
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
@@ -11,6 +11,8 @@
 | Missing Outbound Fetch Timeout | `api/gas/test.ts` | 30 | Outbound Apps Script ping requests had no timeout limit. | Medium | Fixed | Added `AbortSignal.timeout(15000)` to match the Express gateway and prevent stalled serverless requests. |
 | SVG & Protocol-Relative Image Payloads | `server/engine.ts`, `gas-backend/06_Code.gs`, `gas-backend/03_AuthService.gs`, `src/views/ManajemenKinerjaView.tsx` | 2717, 4830, 5009 | Helpdesk attachments (`fotoDataUrl`), report covers (`coverUrl`), and profile avatars (`avatarUrl`) could accept SVG `data:image/svg+xml` data URIs or protocol-relative `//` URLs. | High | Fixed | Enforced strict raster MIME regex (`image/jpeg`, `jpg`, `png`, `webp`, `gif`) with size limits and rejected protocol-relative `//` URLs across Node engine, GAS backend, and client form validation. |
 | Fallback GAS Role Alignment | `server.ts`, `api/gas.ts` | 489 | Fallback `updateConfig` role guard checked `'Pelaksana SDM'` without `'Pelaksana SDM dan Kinerja'`, risking false 403 rejections against legacy GAS deployments. | Medium | Fixed | Updated fallback authorization check and 403 error message to accept both `'Pelaksana SDM dan Kinerja'` and `'Pelaksana SDM'` alongside `'Admin'`. |
+| Redirect-Based SSRF in Metadata Fetch | `server/mediaNlp.ts` | 145 | `fetchSafeArticleMetadata` used `redirect: 'follow'` after checking only the initial hostname, allowing HTTP 3xx redirects to target private/loopback addresses. | High | Fixed | Replaced with a bounded `redirect: 'manual'` loop (max 3 hops) that re-validates every `Location` target via `sanitizeMediaHttpUrl` and `isBlockedHost`. |
+| Unvalidated Dynamic Anchor `href` Attributes | `src/components/PortalAplikasiCard.tsx`, `src/views/PengaturanView.tsx`, `src/views/ManajemenKinerjaView.tsx`, `src/utils/pdfSource.ts` | 164, 322, 5135, 1083, 132 | Dynamic external URLs were bound directly to `href` (and `parsePdfReportUrl`'s catch fallback returned raw input), leaving a defense-in-depth gap against `javascript:`/`data:` schemes. | Medium | Fixed | Wrapped dynamic anchor bindings with `safeExternalUrl(...)` and restricted `parsePdfReportUrl` strictly to `http:`/`https:` (plus `data:application/pdf`/`blob:`), returning empty URLs on invalid/unsafe input. |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
@@ -88,6 +90,29 @@ Strict URL scheme parsers and raster-only `data:image/(jpeg|jpg|png|webp|gif);ba
 
 #### Conclusion
 **Fix Verified** - Private network SSRF targets, invalid credentials, and conflicting schedules are rejected with clear error messages.
+
+### Redirect-Based SSRF & Dynamic Link Scheme Hardening
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Redirect-Based SSRF / Unvalidated Dynamic `href` Schemes |
+| Impact | High |
+| Affected File | `server/mediaNlp.ts:137-177`, `src/utils/pdfSource.ts:62-154`, `src/components/PortalAplikasiCard.tsx:164,322`, `src/views/PengaturanView.tsx:5135`, `src/views/ManajemenKinerjaView.tsx:1083,1385,1507,1738,1800` |
+| Test Scenario | `302 Location: http://169.254.169.254/latest/meta-data/` on metadata fetch; `javascript:alert(1)` and `data:text/html,...` passed to `safeExternalUrl` and `parsePdfReportUrl` |
+
+#### How It Was Fixed
+Metadata fetches now use `redirect: 'manual'` (max 3 hops) and re-check every redirect target against `http:`/`https:` and the internal IP/hostname blocklist. All dynamic external link anchors now run through `safeExternalUrl`, and `parsePdfReportUrl` rejects non-HTTP(S) schemes instead of echoing raw input.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Redirect target `http://169.254.169.254/...` arrives in `Location` header | Intercepted by `redirect: 'manual'` loop |
+| 2 | `isBlockedHost(nextParsed.hostname)` executes in `server/mediaNlp.ts` | Returns `true`; fetch aborts immediately with `{}` |
+| 3 | `javascript:alert(1)` and `data:text/html,...` passed to `safeExternalUrl` / `parsePdfReportUrl` | Rejected (`undefined` / empty URL fields) |
+| 4 | Valid `https://djpb.kemenkeu.go.id` and Drive/PDF URLs tested | **Accepted & Rendered Safely** |
+
+#### Conclusion
+**Fix Verified** - Neither HTTP redirects to internal addresses nor unsafe link schemes can bypass validation.
 
 ## Additional Release-Readiness Improvements
 

@@ -564,9 +564,15 @@ function generateCryptoSixDigitCode_() {
   return String(num);
 }
 
+function checkEmailDeliveryQuota_() {
+  var remaining = MailApp.getRemainingDailyQuota();
+  Logger.log('Sisa kuota email harian MailApp: ' + remaining);
+  return { ok: remaining > 0, remaining: remaining };
+}
+
 function requestPasswordReset_(email) {
   var emailLower = String(email || '').trim().toLowerCase();
-  if (!emailLower || emailLower.indexOf('@') === -1) {
+  if (!emailLower || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLower)) {
     throw new Error('Masukkan format email dinas yang valid.');
   }
 
@@ -581,13 +587,14 @@ function requestPasswordReset_(email) {
   var users = readTable_('DB_CORE', 'Users');
   var target = null;
   for (var i = 0; i < users.length; i++) {
-    if (String(users[i].email).toLowerCase() === emailLower) {
+    if (String(users[i].email || '').trim().toLowerCase() === emailLower) {
       target = users[i];
       break;
     }
   }
 
-  if (target && target.statusAkun === 'Aktif') {
+  if (target && String(target.statusAkun || '').trim() === 'Aktif') {
+    var toEmail = String(target.email || '').trim();
     var code = generateCryptoSixDigitCode_();
     var codeSalt = generateRandomHex_(16);
     var codeHash = codeSalt + ':' + hashPasswordKdf_(code, codeSalt);
@@ -595,24 +602,74 @@ function requestPasswordReset_(email) {
     updateRecordById_('DB_CORE', 'Users', 'userId', target.userId, { resetCode: codeHash, resetExpiry: expiry });
     cache.remove('reset_fail_' + emailLower);
 
+    var cfg = typeof getConfigMap_ === 'function' ? getConfigMap_() : {};
+    var appName = String(cfg.namaAplikasi || PINTU_CONFIG.APP_NAME || 'PINTU').trim();
+    var instansiName = String(cfg.namaKantor || PINTU_CONFIG.INSTANSI || 'Kanwil DJPb Provinsi Lampung').trim();
+    var primaryColor = /^#[0-9a-fA-F]{6}$/.test(String(cfg.warnaUtama || '')) ? String(cfg.warnaUtama) : '#092653';
+    var accentColor = /^#[0-9a-fA-F]{6}$/.test(String(cfg.warnaAksen || '')) ? String(cfg.warnaAksen) : '#D9AA43';
+    var plainBody =
+      'Yth. ' + (target.nama || 'Pengguna') + ',\n\n' +
+      'Kode verifikasi reset kata sandi akun ' + appName + ' Anda adalah: ' + code + '\n' +
+      'Kode ini berlaku selama 15 menit. Jangan bagikan kode ini kepada siapa pun.\n\n' +
+      'Jika Anda tidak meminta reset kata sandi, abaikan email ini.\n\n' +
+      appName + ' — ' + instansiName;
+    var htmlBody =
+      '<div style="font-family:Arial,Helvetica,sans-serif;background-color:#f4f6f9;padding:24px;color:#1e293b;">' +
+        '<div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">' +
+          '<div style="background-color:' + primaryColor + ';padding:18px 24px;border-bottom:4px solid ' + accentColor + ';">' +
+            '<div style="font-size:17px;font-weight:700;color:#ffffff;">' + escapeEmailHtml_(appName) + '</div>' +
+            '<div style="font-size:12px;color:#e2e8f0;margin-top:2px;">' + escapeEmailHtml_(instansiName) + '</div>' +
+          '</div>' +
+          '<div style="padding:24px;font-size:13px;line-height:1.6;">' +
+            '<p style="margin:0 0 12px 0;">Yth. <strong>' + escapeEmailHtml_(target.nama || 'Pengguna') + '</strong>,</p>' +
+            '<p style="margin:0 0 16px 0;">Gunakan kode verifikasi 6 digit berikut untuk mengatur ulang kata sandi akun ' + escapeEmailHtml_(appName) + ' Anda:</p>' +
+            '<div style="margin:16px 0;padding:14px 20px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;text-align:center;font-family:monospace;font-size:26px;font-weight:700;letter-spacing:6px;color:' + primaryColor + ';">' +
+              escapeEmailHtml_(code) +
+            '</div>' +
+            '<p style="margin:16px 0 0 0;color:#475569;font-size:12px;">Kode ini berlaku selama <strong>15 menit</strong>. Jangan bagikan kode ini kepada siapa pun. Jika Anda tidak meminta reset kata sandi, abaikan email ini.</p>' +
+          '</div>' +
+          '<div style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:12px 24px;font-size:11px;color:#64748b;">' +
+            escapeEmailHtml_(appName + ' — ' + instansiName) +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
     // Kirim kode secara out-of-band melalui email dinas; JANGAN pernah kembalikan ke HTTP response
+    var mailSent = false;
+    var mailError = '';
     try {
-      MailApp.sendEmail({
-        to: target.email,
-        subject: '[PINTU] Kode Verifikasi Reset Kata Sandi',
-        body: 'Yth. ' + target.nama + ',\n\nKode verifikasi reset kata sandi akun PINTU Anda adalah: ' + code + '\nKode ini berlaku selama 15 menit. Jangan bagikan kode ini kepada siapa pun.\n\nJika Anda tidak meminta reset kata sandi, abaikan email ini.'
-      });
+      var remainingQuota = MailApp.getRemainingDailyQuota();
+      if (remainingQuota <= 0) {
+        mailError = 'Kuota pengiriman email harian MailApp habis (sisa: 0).';
+      } else {
+        MailApp.sendEmail({
+          to: toEmail,
+          subject: '[' + appName + '] Kode Verifikasi Reset Kata Sandi',
+          body: plainBody,
+          htmlBody: htmlBody,
+          name: appName + ' — ' + instansiName
+        });
+        mailSent = true;
+      }
     } catch (mailErr) {
-      // Tetap lanjutkan tanpa mengembalikan kode ke klien
+      mailError = mailErr && mailErr.message ? mailErr.message : String(mailErr || 'Gagal mengirim email melalui MailApp.');
     }
 
-    createNotification_(['Admin'], '', 'Permintaan Reset Kata Sandi', target.nama + ' (' + target.email + ') meminta reset kata sandi.', 'pengaturan', target.userId);
-    recordAuthLog_(target.username, 'RESET_REQUEST', true, 'Kode reset dibuat dan dikirim ke email');
+    if (mailSent) {
+      createNotification_(['Admin'], '', 'Permintaan Reset Kata Sandi', target.nama + ' (' + toEmail + ') meminta reset kata sandi. Email kode verifikasi telah dikirim.', 'pengaturan', target.userId);
+      recordAuthLog_(target.username, 'RESET_REQUEST', true, 'Kode reset dikirim ke email ' + toEmail);
+    } else {
+      updateRecordById_('DB_CORE', 'Users', 'userId', target.userId, { resetCode: '', resetExpiry: '' });
+      createNotification_(['Admin'], '', 'Gagal Kirim Email Reset Password', 'Permintaan reset ' + target.nama + ' (' + toEmail + ') gagal dikirim melalui email: ' + mailError, 'pengaturan', target.userId);
+      recordAuthLog_(target.username, 'RESET_MAIL_FAILED', false, 'Gagal kirim email reset ke ' + toEmail + ': ' + mailError);
+    }
+  } else if (target) {
+    recordAuthLog_(target.username, 'RESET_SKIPPED', false, 'Permintaan reset diabaikan karena status akun: ' + String(target.statusAkun || '-'));
   }
 
   return {
     accepted: true,
-    message: 'Jika email terdaftar dan berstatus aktif, kode verifikasi 6 digit telah dikirimkan ke email dinas Anda.'
+    message: 'Jika email terdaftar dan berstatus aktif, kode verifikasi 6 digit telah dikirim ke email Anda. Periksa kotak masuk maupun folder Spam/Promosi. Jika belum masuk, hubungi Admin untuk mengecek status pengiriman di User & Audit.'
   };
 }
 
@@ -632,12 +689,12 @@ function confirmPasswordReset_(email, code, newPassword) {
   var users = readTable_('DB_CORE', 'Users');
   var target = null;
   for (var i = 0; i < users.length; i++) {
-    if (String(users[i].email).toLowerCase() === emailLower) {
+    if (String(users[i].email || '').trim().toLowerCase() === emailLower) {
       target = users[i];
       break;
     }
   }
-  if (!target || target.statusAkun !== 'Aktif') {
+  if (!target || String(target.statusAkun || '').trim() !== 'Aktif') {
     throw new Error('Kode verifikasi tidak valid atau sudah kedaluwarsa.');
   }
 

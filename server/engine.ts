@@ -1879,8 +1879,10 @@ export class PintuEngine {
           this.resetRequestLimits.set(email, { count: 1, windowStart: now });
         }
 
-        const user = this.state.snapshot.users.find((u) => u.email.toLowerCase() === email);
-        if (user && user.statusAkun === 'Aktif') {
+        const user = this.state.snapshot.users.find(
+          (u) => String(u.email || '').trim().toLowerCase() === email,
+        );
+        if (user && String(user.statusAkun || '').trim() === 'Aktif') {
           const cred = this.state.credentials[user.userId];
           if (cred) {
             const code = String(crypto.randomInt(100000, 1000000));
@@ -1893,18 +1895,23 @@ export class PintuEngine {
             this.addNotification(
               ['Admin'],
               'Permintaan Reset Kata Sandi',
-              `${user.nama} (${user.email}) meminta reset kata sandi. Jika layanan email belum aktif, Admin dapat membantu reset melalui User & Audit.`,
+              `${user.nama} (${user.email}) meminta reset kata sandi. Pada mode lokal/sandbox tanpa koneksi Google Apps Script, email kode verifikasi tidak dikirim otomatis — Admin dapat membantu reset melalui User & Audit.`,
               'pengaturan',
               user.userId,
             );
-            this.addAuthLog(user.username, 'RESET_REQUEST', true, 'Permintaan reset kata sandi diproses');
+            this.addAuthLog(
+              user.username,
+              'RESET_REQUEST',
+              true,
+              'Permintaan reset dicatat (mode lokal tidak mengirim email otomatis)',
+            );
             this.persist();
           }
         }
         return {
           accepted: true,
           message:
-            'Jika email terdaftar dan berstatus aktif, permintaan reset kata sandi telah diproses. Periksa kotak masuk email dinas Anda atau hubungi Admin untuk bantuan.',
+            'Permintaan reset kata sandi telah dicatat. Pada mode lokal/sandbox, email kode verifikasi tidak dikirim otomatis — gunakan koneksi Google Apps Script untuk pengiriman email atau hubungi Admin melalui User & Audit.',
         };
       }
 
@@ -1913,9 +1920,11 @@ export class PintuEngine {
         const code = String(payload.code || '').trim();
         const newPassword = String(payload.newPassword || '');
         if (newPassword.length < 6) throw new Error('Kata sandi baru minimal 6 karakter.');
-        const user = this.state.snapshot.users.find((u) => u.email.toLowerCase() === email);
+        const user = this.state.snapshot.users.find(
+          (u) => String(u.email || '').trim().toLowerCase() === email,
+        );
         const cred = user ? this.state.credentials[user.userId] : undefined;
-        if (!user || user.statusAkun !== 'Aktif' || !cred) {
+        if (!user || String(user.statusAkun || '').trim() !== 'Aktif' || !cred) {
           throw new Error('Kode verifikasi tidak valid atau sudah kedaluwarsa.');
         }
         if (cred.resetLockedUntil && Date.now() < cred.resetLockedUntil) {

@@ -15,6 +15,7 @@ import {
   sendTestSmtpEmail,
   type EmailDispatchItem,
 } from '../server/smtpService.ts';
+import { verifyFirebaseIdToken } from '../server/firebaseAuth.ts';
 
 interface VercelReq extends IncomingMessage {
   body?: {
@@ -310,9 +311,16 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       });
     }
 
+    if (action === 'loginWithGoogleInternal') {
+      return res.status(403).json({ ok: false, error: 'Akses langsung ke aksi internal tidak diizinkan.' });
+    }
+
     const maybeAttachAuthCookie = (data: unknown) => {
       if (
-        (action === 'login' || action === 'switchRole' || action === 'claimInitialAdmin') &&
+        (action === 'login' ||
+          action === 'loginWithGoogle' ||
+          action === 'switchRole' ||
+          action === 'claimInitialAdmin') &&
         data &&
         typeof data === 'object' &&
         typeof (data as { token?: unknown }).token === 'string'
@@ -320,6 +328,94 @@ export default async function handler(req: VercelReq, res: VercelRes) {
         setSessionCookie(req, res, (data as { token: string }).token);
       }
     };
+
+    if (action === 'loginWithGoogle') {
+      const p = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
+      const idToken = String(p.idToken || '').trim();
+      const verified = await verifyFirebaseIdToken(idToken);
+      const verifiedPayload: Record<string, unknown> = {
+        email: verified.email,
+        uid: verified.uid,
+        name: verified.name,
+        picture: verified.picture,
+        requireRoleChoice: p.requireRoleChoice !== false,
+        ...(p.pushEndpoint ? { pushEndpoint: p.pushEndpoint } : {}),
+        ...(p.pushSub ? { pushSub: p.pushSub } : {}),
+      };
+      if (!forceLocal && cfg.modeKoneksi === 'gas' && activeGasUrl) {
+        try {
+          const gasRes = await fetch(activeGasUrl, {
+            method: 'POST',
+            redirect: 'follow',
+            signal: AbortSignal.timeout(25000),
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'loginWithGoogleInternal',
+              payload: verifiedPayload,
+              apiSecret: process.env.GAS_API_SECRET || '',
+            }),
+          });
+          const parsed = JSON.parse(await gasRes.text()) as {
+            ok?: boolean;
+            error?: string;
+            data?: Record<string, unknown>;
+            _pushDispatch?: PushDispatchBundle;
+          };
+          if (
+            !parsed.ok &&
+            (String(parsed.error || '').includes('Aksi tidak dikenali') ||
+              String(parsed.error || '').includes('authenticateGoogleUser_'))
+          ) {
+            return res.status(400).json({
+              ok: false,
+              error:
+                'Deployment Google Apps Script aktif belum memiliki dukungan Login Google terbaru. Salin ulang 03_AuthService.gs & 06_Code.gs dari menu Pengaturan lalu deploy New version di script.google.com.',
+            });
+          }
+          if (parsed.ok) {
+            maybeAttachAuthCookie(parsed.data);
+            if (parsed._pushDispatch) {
+              const pushBundle = parsed._pushDispatch;
+              delete parsed._pushDispatch;
+              await dispatchWebPushBundle(pushBundle, deactivateGasEndpoints);
+            }
+          }
+          return res.status(200).json(parsed);
+        } catch (gasErr) {
+          return res.status(502).json({
+            ok: false,
+            error: `Koneksi ke Google Apps Script gagal: ${gasErr instanceof Error ? gasErr.message : String(gasErr)}`,
+          });
+        }
+      }
+      const gResult = engine.dispatch('loginWithGoogleInternal', verifiedPayload);
+      maybeAttachAuthCookie(gResult);
+      const localPushBundle = engine.consumePendingPushBundle();
+      if (localPushBundle) {
+        await dispatchWebPushBundle(localPushBundle, async (expired) => {
+          engine.deactivatePushEndpoints(expired);
+        });
+      }
+      return res.status(200).json({ ok: true, data: gResult });
+    }
+
+    const safePayload = (payload && typeof payload === 'object' ? { ...(payload as Record<string, unknown>) } : {}) as Record<string, unknown>;
+    if (action === 'register') {
+      delete safePayload.googleVerified;
+      const googleIdToken = String(safePayload.googleIdToken || '').trim();
+      delete safePayload.googleIdToken;
+      if (googleIdToken) {
+        const verifiedReg = await verifyFirebaseIdToken(googleIdToken);
+        safePayload.email = verifiedReg.email;
+        safePayload.googleVerified = true;
+        if (!safePayload.nama && verifiedReg.name) {
+          safePayload.nama = verifiedReg.name;
+        }
+        if (!safePayload.avatarUrl && verifiedReg.picture) {
+          safePayload.avatarUrl = verifiedReg.picture;
+        }
+      }
+    }
 
     if (action === 'updateConfig') {
       const localActor = engine.verifyToken(token);
@@ -426,13 +522,13 @@ export default async function handler(req: VercelReq, res: VercelRes) {
         rumahDinas: { dbKey: 'DB_RUMDIN', sheetName: 'RumahDinas' },
       };
       const forwardedPayload = (() => {
-        if (action !== 'saveMasterRecord' || !payload || typeof payload !== 'object') return payload;
-        const target = masterTargets[String(payload.collection || '')];
-        if (!target) return payload;
+        if (action !== 'saveMasterRecord' || !safePayload || typeof safePayload !== 'object') return safePayload;
+        const target = masterTargets[String(safePayload.collection || '')];
+        if (!target) return safePayload;
         return {
-          ...payload,
-          dbKey: payload.dbKey || target.dbKey,
-          sheetName: payload.sheetName || target.sheetName,
+          ...safePayload,
+          dbKey: safePayload.dbKey || target.dbKey,
+          sheetName: safePayload.sheetName || target.sheetName,
         };
       })();
       try {
@@ -651,7 +747,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       }
     }
 
-    const result = engine.dispatch(String(action), payload, token);
+    const result = engine.dispatch(String(action), safePayload, token);
     const localEmails = engine.consumePendingEmails();
     if (localEmails.length > 0) {
       for (const item of localEmails) {

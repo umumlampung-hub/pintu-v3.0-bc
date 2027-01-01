@@ -58,6 +58,7 @@ export const AuthModals: React.FC = () => {
     authModalMode,
     setAuthModalMode,
     loginUser,
+    loginWithGoogle,
     completeRoleLogin,
     claimInitialAdmin,
     startDemoMode,
@@ -97,6 +98,8 @@ export const AuthModals: React.FC = () => {
   const [regUnitId, setRegUnitId] = useState('UNIT-UMUM');
   const [regPassword, setRegPassword] = useState('');
   const [regAvatar, setRegAvatar] = useState('');
+  const [googleRegToken, setGoogleRegToken] = useState('');
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   // Forgot password state
   const [forgotEmail, setForgotEmail] = useState('');
@@ -137,6 +140,9 @@ export const AuthModals: React.FC = () => {
     if (authModalMode !== 'profile') {
       setEditProfileModalOpen(false);
       setPushModalOpen(false);
+    }
+    if (authModalMode !== 'register') {
+      setGoogleRegToken('');
     }
   }, [currentUser?.avatarUrl, currentUser?.username, currentUser?.email, currentUser?.noWa, authModalMode]);
 
@@ -267,6 +273,44 @@ export const AuthModals: React.FC = () => {
     }
   };
 
+  const handleGoogleLogin = async () => {
+    setGoogleLoading(true);
+    try {
+      const res = await loginWithGoogle();
+      if (res.status === 'role_selection') {
+        setRoleChoiceState({
+          roleSelectionToken: res.roleSelectionToken,
+          availableRoles: res.availableRoles,
+          selectedRole: res.availableRoles[0] || 'Pegawai',
+          userPreview: res.userPreview,
+        });
+        setPassword('');
+        return;
+      }
+      if (res.status === 'needs_registration') {
+        setRoleChoiceState(null);
+        setRegNama(res.nama || '');
+        setRegEmail(res.email || '');
+        setRegAvatar(res.avatarUrl || '');
+        setRegPassword('');
+        setGoogleRegToken(res.idToken);
+        setAuthModalMode('register');
+        notify(
+          'info',
+          'Akun Google belum terdaftar di PINTU. Silakan lengkapi data registrasi untuk menunggu persetujuan Admin.',
+        );
+        return;
+      }
+      setRoleChoiceState(null);
+      setUsername('');
+      setPassword('');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal masuk dengan akun Google.');
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
   const handleCompleteRoleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!roleChoiceState) return;
@@ -320,6 +364,7 @@ export const AuthModals: React.FC = () => {
         unitId: regUnitId,
         password: regPassword,
         avatarUrl: regAvatar,
+        ...(googleRegToken ? { googleIdToken: googleRegToken } : {}),
       });
       notify(
         'success',
@@ -327,8 +372,10 @@ export const AuthModals: React.FC = () => {
       );
       setRegNama('');
       setRegEmail('');
+      setRegNip('');
       setRegPassword('');
       setRegAvatar('');
+      setGoogleRegToken('');
       setAuthModalMode('login');
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Registrasi gagal.');
@@ -857,14 +904,49 @@ export const AuthModals: React.FC = () => {
                       </button>
                     </div>
 
-                    <div className="pt-1">
+                    <div className="space-y-2 pt-1">
                       <button
                         type="submit"
-                        disabled={submitting}
+                        disabled={submitting || googleLoading}
                         className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-pintu-primary px-6 text-sm font-semibold text-pintu-on-primary shadow-sm transition hover:bg-pintu-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pintu-accent/60 disabled:opacity-50 dark:bg-pintu-accent dark:text-pintu-on-accent dark:hover:bg-[#E5B852]"
                       >
                         <LogIn className="h-4 w-4" />
                         {submitting ? 'Memeriksa...' : 'Masuk'}
+                      </button>
+
+                      <div className="flex items-center gap-2.5 py-0.5">
+                        <span className="h-px flex-1 bg-[#E5EAF1] dark:bg-[#1E3557]" />
+                        <span className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+                          atau
+                        </span>
+                        <span className="h-px flex-1 bg-[#E5EAF1] dark:bg-[#1E3557]" />
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={submitting || googleLoading}
+                        onClick={handleGoogleLogin}
+                        className="inline-flex h-10 w-full items-center justify-center gap-2.5 rounded-full border border-[#DFE4EC] bg-white px-5 text-sm font-semibold text-slate-700 shadow-xs transition hover:border-pintu-primary/40 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pintu-accent/50 disabled:opacity-50 dark:border-[#243B61] dark:bg-[#091830] dark:text-slate-100 dark:hover:border-pintu-accent/60 dark:hover:bg-[#132645]"
+                      >
+                        <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                          <path
+                            fill="#4285F4"
+                            d="M23.52 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.58-5.17 3.58-8.83z"
+                          />
+                          <path
+                            fill="#34A853"
+                            d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.27v3.11A12 12 0 0 0 12 24z"
+                          />
+                          <path
+                            fill="#FBBC05"
+                            d="M5.28 14.3a7.2 7.2 0 0 1 0-4.6V6.59H1.27a12 12 0 0 0 0 10.82l4.01-3.11z"
+                          />
+                          <path
+                            fill="#EA4335"
+                            d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.59l4.01 3.11C6.23 6.86 8.88 4.75 12 4.75z"
+                          />
+                        </svg>
+                        <span>{googleLoading ? 'Menghubungkan Google...' : 'Masuk dengan Google'}</span>
                       </button>
                     </div>
 
@@ -895,6 +977,25 @@ export const AuthModals: React.FC = () => {
                 {/* REGISTRATION FORM */}
                 {authModalMode === 'register' && (
                   <form onSubmit={handleRegister} className="space-y-2.5">
+                    {googleRegToken && (
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3 py-2 text-[11px] text-emerald-900 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+                        <span className="min-w-0 leading-snug">
+                          Email <strong>{regEmail}</strong> terverifikasi melalui Google. Lengkapi data lalu tunggu persetujuan Admin.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGoogleRegToken('');
+                            setRegEmail('');
+                            setRegAvatar('');
+                          }}
+                          className="shrink-0 rounded-lg border border-emerald-300 bg-white px-2 py-1 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-200"
+                        >
+                          Ganti
+                        </button>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
@@ -931,10 +1032,11 @@ export const AuthModals: React.FC = () => {
                         <input
                           type="email"
                           required
+                          readOnly={Boolean(googleRegToken)}
                           value={regEmail}
                           onChange={(e) => setRegEmail(e.target.value)}
                           placeholder="nama@gmail.com"
-                          className={inputCls}
+                          className={`${inputCls}${googleRegToken ? ' cursor-default bg-slate-50 opacity-85 dark:bg-[#081529]' : ''}`}
                         />
                       </div>
                       <div>
@@ -961,16 +1063,16 @@ export const AuthModals: React.FC = () => {
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                          Kata Sandi
+                          {googleRegToken ? 'Kata Sandi (Opsional)' : 'Kata Sandi'}
                         </label>
                         <div className="relative">
                           <input
                             type={showRegPassword ? 'text' : 'password'}
-                            required
-                            minLength={6}
+                            required={!googleRegToken}
+                            minLength={googleRegToken ? undefined : 6}
                             value={regPassword}
                             onChange={(e) => setRegPassword(e.target.value)}
-                            placeholder="Minimal 6 karakter"
+                            placeholder={googleRegToken ? 'Kosongkan jika login Google' : 'Minimal 6 karakter'}
                             className={`${inputCls} pr-9`}
                           />
                           <button

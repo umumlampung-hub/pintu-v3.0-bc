@@ -1864,6 +1864,74 @@ export class PintuEngine {
         return { token: this.signToken(sessionUser), user: sessionUser };
       }
 
+      case 'loginWithGoogleInternal': {
+        const verifiedEmail = String(payload.email || '').trim().toLowerCase();
+        if (!verifiedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verifiedEmail)) {
+          throw new Error('Email akun Google tidak valid.');
+        }
+        const user = this.state.snapshot.users.find(
+          (u) => String(u.email || '').trim().toLowerCase() === verifiedEmail,
+        );
+        if (!user) {
+          this.addAuthLog(verifiedEmail, 'GOOGLE_LOGIN_UNREGISTERED', true, 'Akun Google belum terdaftar; diarahkan ke form registrasi');
+          this.persist();
+          return {
+            needsRegistration: true,
+            googleProfile: {
+              email: verifiedEmail,
+              nama: String(payload.name || '').trim(),
+              avatarUrl: String(payload.picture || '').trim(),
+            },
+          };
+        }
+        if (user.statusAkun !== 'Aktif') {
+          this.addAuthLog(user.username, 'LOGIN_DENIED', false, `Login Google ditolak: status akun ${user.statusAkun}`);
+          this.persist();
+          throw new Error(`Akun berstatus "${user.statusAkun}". Hubungi Admin untuk aktivasi.`);
+        }
+        const requestedRole = String(payload.role || '').trim()
+          ? normalizeUserRoleValue(payload.role)
+          : ('' as UserRole);
+        if (!requestedRole && payload.requireRoleChoice === true && user.roles.length > 1) {
+          this.failedAttempts.delete(verifiedEmail);
+          this.failedAttempts.delete(user.username.toLowerCase());
+          this.addAuthLog(user.username, 'LOGIN_ROLE_PROMPT', true, `Login Google menunggu pemilihan peran (${user.roles.length} peran)`);
+          this.persist();
+          return {
+            requiresRoleSelection: true,
+            roleSelectionToken: this.signRoleSelectionToken(user),
+            availableRoles: [...user.roles],
+            userPreview: {
+              nama: user.nama,
+              username: user.username,
+              unitId: user.unitId,
+              avatarUrl: user.avatarUrl || '',
+            },
+          };
+        }
+        let activeRoles: UserRole[] = [user.roles[0] || 'Pegawai'];
+        if (requestedRole) {
+          if (!user.roles.includes(requestedRole)) {
+            this.addAuthLog(user.username, 'LOGIN_DENIED', false, `Role "${requestedRole}" tidak dimiliki akun`);
+            this.persist();
+            throw new Error(`Role "${requestedRole}" tidak dimiliki oleh akun ${user.username}.`);
+          }
+          activeRoles = [requestedRole];
+        }
+        const sessionUser: UserAccount = {
+          ...user,
+          roles: activeRoles,
+          availableRoles: [...user.roles],
+        };
+        this.syncPushEndpointOnAuth(sessionUser, payload);
+        this.failedAttempts.delete(verifiedEmail);
+        this.failedAttempts.delete(user.username.toLowerCase());
+        user.lastLoginAt = new Date().toISOString();
+        this.addAuthLog(user.username, 'LOGIN_GOOGLE_SUCCESS', true, `Autentikasi Google berhasil (${activeRoles.join(', ')})`);
+        this.persist();
+        return { token: this.signToken(sessionUser), user: sessionUser };
+      }
+
       case 'switchRole': {
         if (!actor) throw new Error('Sesi tidak valid. Silakan login kembali.');
         const user = this.state.snapshot.users.find((u) => u.userId === actor.userId);
@@ -1891,10 +1959,18 @@ export class PintuEngine {
         const nama = String(payload.nama || '').trim();
         const email = String(payload.email || '').trim().toLowerCase();
         const unitId = String(payload.unitId || 'UNIT-UMUM');
-        const password = String(payload.password || '');
-        if (!nama || !email || password.length < 6) {
+        const googleVerified = payload.googleVerified === true;
+        const rawPassword = String(payload.password || '');
+        if (!nama || !email) {
+          throw new Error('Nama dan email wajib diisi.');
+        }
+        if (!googleVerified && rawPassword.length < 6) {
           throw new Error('Nama, email, dan kata sandi (minimal 6 karakter) wajib diisi.');
         }
+        if (rawPassword && rawPassword.length < 6) {
+          throw new Error('Kata sandi minimal 6 karakter.');
+        }
+        const effectivePassword = rawPassword || crypto.randomBytes(32).toString('hex');
         const username = String(payload.username || email.split('@')[0]).trim().toLowerCase();
         const exists = this.state.snapshot.users.some(
           (u) => u.email.toLowerCase() === email || u.username.toLowerCase() === username,
@@ -1919,15 +1995,21 @@ export class PintuEngine {
           createdAt: new Date().toISOString(),
         };
         this.state.snapshot.users.push(newUser);
-        this.state.credentials[userId] = { userId, salt, hash: hashPassword(password, salt) };
+        this.state.credentials[userId] = { userId, salt, hash: hashPassword(effectivePassword, salt) };
         this.addNotification(
           ['Admin'],
           'Pendaftaran Akun Baru',
-          `${nama} mendaftar dan menunggu persetujuan aktivasi Admin.`,
+          `${nama} mendaftar${googleVerified ? ' via Google' : ''} dan menunggu persetujuan aktivasi Admin.`,
           'pengaturan',
           userId,
         );
-        this.addAudit({ userId, nama }, 'Users', 'REGISTER', userId, `Registrasi akun ${email}`);
+        this.addAudit(
+          { userId, nama },
+          'Users',
+          'REGISTER',
+          userId,
+          `Registrasi akun ${email}${googleVerified ? ' (terverifikasi Google)' : ''}`,
+        );
         this.persist();
         return newUser;
       }

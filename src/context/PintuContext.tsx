@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { createDemoSandboxSnapshot, createDemoUserForRole } from '../data/demoSandboxSeed';
 import { createKanwilSeedData } from '../data/kanwilSeed';
 import { callPintuApi } from '../services/pintuApi';
+import { signInWithGooglePopup, signOutFirebaseQuietly } from '../services/firebaseAuth';
 import type {
   AgendaItem,
   HelpdeskSarprasTicket,
@@ -129,6 +130,7 @@ interface PintuContextValue {
   refreshData: (silent?: boolean) => Promise<void>;
   performAction: <T = unknown>(action: string, payload?: Record<string, unknown>, forceLocal?: boolean) => Promise<T>;
   loginUser: (username: string, password: string, role?: UserRole) => Promise<LoginStepResult>;
+  loginWithGoogle: () => Promise<GoogleLoginStepResult>;
   completeRoleLogin: (roleSelectionToken: string, role: UserRole) => Promise<void>;
   claimInitialAdmin: (password: string, username?: string) => Promise<void>;
   switchUserRole: (role: UserRole) => Promise<void>;
@@ -160,6 +162,27 @@ export type LoginStepResult =
         unitId: string;
         avatarUrl?: string;
       };
+    };
+
+export type GoogleLoginStepResult =
+  | { status: 'logged_in' }
+  | {
+      status: 'role_selection';
+      roleSelectionToken: string;
+      availableRoles: UserRole[];
+      userPreview: {
+        nama: string;
+        username: string;
+        unitId: string;
+        avatarUrl?: string;
+      };
+    }
+  | {
+      status: 'needs_registration';
+      idToken: string;
+      email: string;
+      nama: string;
+      avatarUrl: string;
     };
 
 const PintuContext = createContext<PintuContextValue | null>(null);
@@ -2504,6 +2527,67 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [notify, runPushRoleSync],
   );
 
+  const loginWithGoogle = useCallback(async (): Promise<GoogleLoginStepResult> => {
+    const popup = await signInWithGooglePopup();
+    const pushSub = await getCurrentPushPayloadIfSubscribed().catch(() => null);
+    const res = await callPintuApi<{
+      token?: string;
+      user?: UserAccount;
+      requiresRoleSelection?: boolean;
+      roleSelectionToken?: string;
+      availableRoles?: UserRole[];
+      userPreview?: { nama: string; username: string; unitId: string; avatarUrl?: string };
+      needsRegistration?: boolean;
+      googleProfile?: { email: string; nama: string; avatarUrl: string };
+    }>('loginWithGoogle', {
+      idToken: popup.idToken,
+      requireRoleChoice: true,
+      ...(pushSub ? { pushEndpoint: pushSub.endpoint, pushSub } : {}),
+    });
+
+    if (res.needsRegistration && res.googleProfile) {
+      return {
+        status: 'needs_registration',
+        idToken: popup.idToken,
+        email: String(res.googleProfile.email || popup.email || '').trim().toLowerCase(),
+        nama: String(res.googleProfile.nama || popup.displayName || '').trim(),
+        avatarUrl: String(res.googleProfile.avatarUrl || popup.photoURL || '').trim(),
+      };
+    }
+
+    if (res.requiresRoleSelection && res.roleSelectionToken && Array.isArray(res.availableRoles)) {
+      const cleanedRoles = normalizeUserRoles(res.availableRoles, ['Pegawai']);
+      return {
+        status: 'role_selection',
+        roleSelectionToken: res.roleSelectionToken,
+        availableRoles: cleanedRoles,
+        userPreview: res.userPreview || { nama: popup.displayName || popup.email, username: popup.email, unitId: '' },
+      };
+    }
+
+    const normalizedUser = normalizeUserAccount(res.user);
+    if (!normalizedUser || !res.token) {
+      throw new Error('Data akun pengguna tidak valid.');
+    }
+    if (isDemoModeRef.current) {
+      isDemoModeRef.current = false;
+      setIsDemoMode(false);
+      setDemoTourOpen(false);
+      realSessionRef.current = { token: null, user: null, snapshot: null };
+    }
+    tokenRef.current = res.token;
+    currentUserRef.current = normalizedUser;
+    setToken(res.token);
+    setCurrentUser(normalizedUser);
+    setAuthModalMode(null);
+    notify(
+      'success',
+      `Selamat datang, ${normalizedUser.nama} (${normalizedUser.roles[0] || normalizedUser.roles.join(', ')})`,
+    );
+    void runPushRoleSync(res.token, { warnOnError: true, force: true });
+    return { status: 'logged_in' };
+  }, [notify, runPushRoleSync]);
+
   const completeRoleLogin = useCallback(
     async (roleSelectionToken: string, role: UserRole) => {
       const pushSub = await getCurrentPushPayloadIfSubscribed().catch(() => null);
@@ -2683,6 +2767,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setPeminjamanPrefill(null);
     setAuthModalMode(null);
     notify('info', 'Anda telah keluar. Kembali ke mode tamu Sekelik.');
+    void signOutFirebaseQuietly();
     void (async () => {
       const endpoint = await getCurrentPushEndpoint().catch(() => '');
       try {
@@ -2736,6 +2821,7 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         refreshData,
         performAction,
         loginUser,
+        loginWithGoogle,
         completeRoleLogin,
         claimInitialAdmin,
         switchUserRole,

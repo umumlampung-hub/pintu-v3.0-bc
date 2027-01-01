@@ -403,6 +403,95 @@ function authenticateUser_(usernameOrEmail, password, selectedRole, authPayload)
   };
 }
 
+function authenticateGoogleUser_(verifiedEmail, authPayload) {
+  var safePayload = authPayload && typeof authPayload === 'object' ? authPayload : {};
+  var emailLower = String(verifiedEmail || '').trim().toLowerCase();
+  if (!emailLower || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLower)) {
+    throw new Error('Email akun Google tidak valid.');
+  }
+
+  var users = readTable_('DB_CORE', 'Users');
+  var user = null;
+  for (var i = 0; i < users.length; i++) {
+    if (String(users[i].email || '').trim().toLowerCase() === emailLower) {
+      user = users[i];
+      break;
+    }
+  }
+
+  if (!user) {
+    recordAuthLog_(emailLower, 'GOOGLE_LOGIN_UNREGISTERED', true, 'Akun Google belum terdaftar; diarahkan ke form registrasi');
+    return {
+      needsRegistration: true,
+      googleProfile: {
+        email: emailLower,
+        nama: String(safePayload.name || '').trim(),
+        avatarUrl: String(safePayload.picture || '').trim()
+      }
+    };
+  }
+
+  if (user.statusAkun !== 'Aktif') {
+    recordAuthLog_(user.username, 'LOGIN_DENIED', false, 'Login Google ditolak: status akun ' + user.statusAkun);
+    throw new Error('Akun berstatus "' + user.statusAkun + '". Hubungi Admin untuk aktivasi.');
+  }
+
+  var roles = normalizeRolesList_(user.rolesJson, ['Pegawai']);
+  var requestedRole = String(safePayload.role || '').trim() ? normalizeRoleName_(safePayload.role) : '';
+  if (!requestedRole && safePayload.requireRoleChoice === true && roles.length > 1) {
+    clearRateLimit_(emailLower);
+    recordAuthLog_(user.username, 'LOGIN_ROLE_PROMPT', true, 'Login Google menunggu pemilihan peran (' + roles.length + ' peran)');
+    return {
+      requiresRoleSelection: true,
+      roleSelectionToken: signSessionToken_({
+        userId: user.userId,
+        purpose: 'role_select',
+        exp: Date.now() + 5 * 60 * 1000
+      }),
+      availableRoles: roles.slice(),
+      userPreview: {
+        nama: user.nama,
+        username: user.username,
+        unitId: user.unitId,
+        avatarUrl: resolveAvatarUrl_(user.avatarUrl)
+      }
+    };
+  }
+
+  var activeRoles = [roles[0] || 'Pegawai'];
+  if (requestedRole) {
+    if (roles.indexOf(requestedRole) === -1) {
+      recordAuthLog_(user.username, 'LOGIN_DENIED', false, 'Role "' + requestedRole + '" tidak dimiliki akun');
+      throw new Error('Role "' + requestedRole + '" tidak dimiliki oleh akun ' + user.username + '.');
+    }
+    activeRoles = [requestedRole];
+  }
+
+  clearRateLimit_(emailLower);
+  updateRecordById_('DB_CORE', 'Users', 'userId', user.userId, { lastLoginAt: new Date().toISOString() });
+  recordAuthLog_(user.username, 'LOGIN_GOOGLE_SUCCESS', true, 'Login Google berhasil (' + activeRoles.join(', ') + ')');
+
+  var token = signSessionToken_({
+    userId: user.userId,
+    username: user.username,
+    roles: activeRoles,
+    unitId: user.unitId,
+    exp: Date.now() + PINTU_CONFIG.SESSION_TTL_HOURS * 3600 * 1000
+  });
+
+  var sanitized = sanitizeUser_(user);
+  sanitized.avatarUrl = resolveAvatarUrl_(user.avatarUrl);
+  sanitized.availableRoles = roles.slice();
+  sanitized.roles = activeRoles;
+  if (typeof rebindPushEndpointOnAuth_ === 'function') {
+    try { rebindPushEndpointOnAuth_(sanitized, safePayload); } catch (ePushG) {}
+  }
+  return {
+    token: token,
+    user: sanitized
+  };
+}
+
 function switchUserRole_(userId, selectedRole, authPayload) {
   var users = readTable_('DB_CORE', 'Users');
   var user = null;
@@ -497,10 +586,18 @@ function registerUser_(payload) {
   var users = readTable_('DB_CORE', 'Users');
   var emailLower = String(payload.email || '').trim().toLowerCase();
   var usernameLower = String(payload.username || emailLower.split('@')[0]).trim().toLowerCase();
-  var password = String(payload.password || '');
-  if (!payload.nama || !emailLower || password.length < 6) {
+  var googleVerified = payload.googleVerified === true;
+  var rawPassword = String(payload.password || '');
+  if (!payload.nama || !emailLower) {
+    throw new Error('Nama dan email wajib diisi.');
+  }
+  if (!googleVerified && rawPassword.length < 6) {
     throw new Error('Nama, email, dan kata sandi (minimal 6 karakter) wajib diisi.');
   }
+  if (rawPassword && rawPassword.length < 6) {
+    throw new Error('Kata sandi minimal 6 karakter.');
+  }
+  var password = rawPassword || generateRandomHex_(32);
 
   for (var i = 0; i < users.length; i++) {
     if (String(users[i].email).toLowerCase() === emailLower || String(users[i].username).toLowerCase() === usernameLower) {
@@ -550,8 +647,8 @@ function registerUser_(payload) {
   };
 
   appendRecord_('DB_CORE', 'Users', newUser);
-  createNotification_(['Admin'], '', 'Pendaftaran Akun Baru', payload.nama + ' menunggu persetujuan aktivasi Admin.', 'pengaturan', userId);
-  recordAudit_(userId, payload.nama, 'Users', 'REGISTER', userId, 'Registrasi akun mandiri');
+  createNotification_(['Admin'], '', 'Pendaftaran Akun Baru', payload.nama + (googleVerified ? ' mendaftar via Google dan ' : ' ') + 'menunggu persetujuan aktivasi Admin.', 'pengaturan', userId);
+  recordAudit_(userId, payload.nama, 'Users', 'REGISTER', userId, 'Registrasi akun mandiri' + (googleVerified ? ' (terverifikasi Google)' : ''));
   var sanitizedReg = sanitizeUser_(newUser);
   sanitizedReg.avatarUrl = resolveAvatarUrl_(newUser.avatarUrl);
   return sanitizedReg;

@@ -187,8 +187,18 @@ function doPost(e) {
     if (action === 'login') {
       return jsonResponse_(true, authenticateUser_(payload.username, payload.password, payload.role, payload));
     }
+    if (action === 'loginWithGoogleInternal') {
+      if (!(ids.API_SECRET && constantTimeEqual_(ids.API_SECRET, body.apiSecret))) {
+        return jsonResponse_(false, 'Unauthorized internal Google auth.');
+      }
+      return jsonResponse_(true, authenticateGoogleUser_(payload.email, payload));
+    }
     if (action === 'register') {
-      return jsonResponse_(true, registerUser_(payload));
+      var safeRegPayload = Object.assign({}, payload || {});
+      if (!(ids.API_SECRET && constantTimeEqual_(ids.API_SECRET, body.apiSecret))) {
+        delete safeRegPayload.googleVerified;
+      }
+      return jsonResponse_(true, registerUser_(safeRegPayload));
     }
     if (action === 'requestReset') {
       return jsonResponse_(true, requestPasswordReset_(payload.email));

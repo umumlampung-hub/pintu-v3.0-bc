@@ -17,6 +17,13 @@ import {
   type PushDispatchItem,
   type StoredPushSubscription,
 } from './pushService.ts';
+import {
+  buildAccountApprovalEmailItem,
+  buildPasswordResetEmailItem,
+  isSmtpConfigured,
+  type EmailDispatchItem,
+  type EmailSendResult,
+} from './smtpService.ts';
 import type {
   AgendaItem,
   AppConfiguration,
@@ -238,6 +245,7 @@ export class PintuEngine {
   private failedAttempts: Map<string, { count: number; lockedUntil: number }> = new Map();
   private resetRequestLimits: Map<string, { count: number; windowStart: number }> = new Map();
   private pendingPushQueue: PushDispatchItem[] = [];
+  private pendingEmailQueue: EmailDispatchItem[] = [];
   private activePushActorId = '';
 
   constructor() {
@@ -604,6 +612,66 @@ export class PintuEngine {
       items,
       subscriptions: this.getActivePushSubscriptions(),
     };
+  }
+
+  public consumePendingEmails(): EmailDispatchItem[] {
+    if (this.pendingEmailQueue.length === 0) return [];
+    return this.pendingEmailQueue.splice(0, this.pendingEmailQueue.length);
+  }
+
+  public recordEmailDeliveryResult(item: EmailDispatchItem, result: EmailSendResult): void {
+    const targetEmail = String(result.to || item.to || '').trim().toLowerCase();
+    const userId = String(item.meta?.userId || '').trim();
+    const username = String(item.meta?.username || targetEmail || '-').trim();
+    const nama = String(item.meta?.nama || username).trim();
+
+    if (item.kind === 'reset_password') {
+      if (result.sent) {
+        const note = `Kode reset dikirim via Gmail SMTP ke ${targetEmail}`;
+        this.addNotification(
+          ['Admin'],
+          'Permintaan Reset Kata Sandi',
+          `${nama} (${targetEmail}) meminta reset kata sandi. Kode verifikasi telah dikirim melalui Gmail SMTP.`,
+          'pengaturan',
+          userId || undefined,
+        );
+        this.addAuthLog(username, 'RESET_REQUEST', true, note);
+        this.addAudit({ userId: userId || 'SYSTEM', nama }, 'Users', 'RESET_REQUEST', userId || '-', note);
+      } else {
+        if (userId && this.state.credentials[userId]) {
+          delete this.state.credentials[userId].resetCode;
+          delete this.state.credentials[userId].resetSalt;
+          delete this.state.credentials[userId].resetExpiry;
+        }
+        const reason = result.error || result.skippedReason || 'Gagal mengirim email via Gmail SMTP.';
+        const note = `Gagal kirim email reset via Gmail SMTP ke ${targetEmail}: ${reason}`;
+        this.addNotification(
+          ['Admin'],
+          'Gagal Kirim Email Reset Password',
+          `Permintaan reset ${nama} (${targetEmail}) gagal dikirim via Gmail SMTP: ${reason}`,
+          'pengaturan',
+          userId || undefined,
+        );
+        this.addAuthLog(username, 'RESET_MAIL_FAILED', false, note);
+        this.addAudit({ userId: userId || 'SYSTEM', nama }, 'Users', 'RESET_MAIL_FAILED', userId || '-', note);
+      }
+      this.persist();
+      return;
+    }
+
+    if (item.kind === 'account_approved') {
+      if (result.sent) {
+        const note = `Email persetujuan akun terkirim via Gmail SMTP ke ${targetEmail}`;
+        this.addAuthLog(username, 'ACCOUNT_APPROVED_MAIL', true, note);
+        this.addAudit({ userId: userId || 'SYSTEM', nama }, 'Users', 'APPROVE_MAIL_SENT', userId || '-', note);
+      } else {
+        const reason = result.error || result.skippedReason || 'Gagal mengirim email via Gmail SMTP.';
+        const note = `Email persetujuan akun gagal dikirim ke ${targetEmail}: ${reason}`;
+        this.addAuthLog(username, 'ACCOUNT_APPROVED_MAIL_FAILED', false, note);
+        this.addAudit({ userId: userId || 'SYSTEM', nama }, 'Users', 'APPROVE_MAIL_FAILED', userId || '-', note);
+      }
+      this.persist();
+    }
   }
 
   public applyAutoRssSyncResult(
@@ -1293,6 +1361,7 @@ export class PintuEngine {
 
   public dispatch(action: string, payload: Record<string, unknown>, token?: string): unknown {
     this.pendingPushQueue = [];
+    this.pendingEmailQueue = [];
     const actor = this.verifyToken(token);
     this.activePushActorId = actor?.userId || '';
 
@@ -1895,17 +1964,35 @@ export class PintuEngine {
             cred.resetExpiry = now + 15 * 60 * 1000;
             cred.resetAttempts = 0;
             cred.resetLockedUntil = undefined;
-            const note = `Permintaan reset dicatat untuk ${user.email} (mode lokal/sandbox tidak mengirim email otomatis)`;
-            this.addNotification(
-              ['Admin'],
-              'Permintaan Reset Kata Sandi',
-              `${user.nama} (${user.email}) meminta reset kata sandi. Pada mode lokal/sandbox tanpa koneksi Google Apps Script, email kode verifikasi tidak dikirim otomatis — Admin dapat membantu reset melalui User & Audit.`,
-              'pengaturan',
-              user.userId,
-            );
-            this.addAuthLog(user.username, 'RESET_REQUEST', true, note);
-            this.addAudit({ userId: user.userId, nama: user.nama || user.username }, 'Users', 'RESET_REQUEST', user.userId, note);
-            this.persist();
+            if (isSmtpConfigured()) {
+              const cfg = this.state.snapshot.config;
+              this.pendingEmailQueue.push(
+                buildPasswordResetEmailItem({
+                  to: user.email,
+                  nama: user.nama || user.username,
+                  username: user.username,
+                  userId: user.userId,
+                  code,
+                  appName: cfg.namaAplikasi,
+                  instansiName: cfg.namaInstansi,
+                  primaryColor: cfg.warnaUtama,
+                  accentColor: cfg.warnaAksen,
+                }),
+              );
+              this.persist();
+            } else {
+              const note = `Permintaan reset dicatat untuk ${user.email} (Gmail SMTP belum dikonfigurasi pada server: SMTP_USER / SMTP_APP_PASSWORD)`;
+              this.addNotification(
+                ['Admin'],
+                'Permintaan Reset Kata Sandi',
+                `${user.nama} (${user.email}) meminta reset kata sandi, namun Gmail SMTP belum dikonfigurasi di server.`,
+                'pengaturan',
+                user.userId,
+              );
+              this.addAuthLog(user.username, 'RESET_MAIL_FAILED', false, note);
+              this.addAudit({ userId: user.userId, nama: user.nama || user.username }, 'Users', 'RESET_MAIL_FAILED', user.userId, note);
+              this.persist();
+            }
           }
         } else if (user) {
           const note = `Permintaan reset diabaikan karena status akun: ${String(user.statusAkun || '-')} (${email})`;
@@ -1920,8 +2007,9 @@ export class PintuEngine {
         }
         return {
           accepted: true,
-          message:
-            'Permintaan reset kata sandi telah dicatat. Pada mode lokal/sandbox, email kode verifikasi tidak dikirim otomatis — gunakan koneksi Google Apps Script untuk pengiriman email atau hubungi Admin melalui User & Audit.',
+          message: isSmtpConfigured()
+            ? 'Jika email terdaftar dan berstatus aktif, kode verifikasi 6 digit sedang dikirim ke email Anda melalui Gmail SMTP. Periksa kotak masuk maupun folder Spam/Promosi.'
+            : 'Permintaan reset kata sandi telah dicatat, namun Gmail SMTP belum dikonfigurasi di server (SMTP_USER / SMTP_APP_PASSWORD). Hubungi Admin untuk mengaktifkan pengiriman email atau reset melalui User & Audit.',
         };
       }
 
@@ -5517,14 +5605,42 @@ export class PintuEngine {
             targetId,
             targetId,
           );
-          this.addAuthLog(target.username, 'ACCOUNT_APPROVED', true, `Akun disetujui oleh ${admin.nama} (Sandbox)`);
+          this.addAuthLog(target.username, 'ACCOUNT_APPROVED', true, `Akun disetujui oleh ${admin.nama}`);
           this.addAudit(admin, 'Users', 'APPROVE', targetId, `Setujui akun ${target.username}`);
+          const smtpReady = isSmtpConfigured();
+          if (smtpReady) {
+            const cfg = this.state.snapshot.config;
+            const unitObj = this.state.snapshot.unitKerja.find((uk) => uk.unitId === target.unitId);
+            const unitLabel = unitObj ? `${unitObj.kodeUnit ? `[${unitObj.kodeUnit}] ` : ''}${unitObj.namaUnit}` : target.unitId;
+            this.pendingEmailQueue.push(
+              buildAccountApprovalEmailItem({
+                to: target.email,
+                nama: target.nama,
+                username: target.username,
+                userId: target.userId,
+                unitLabel,
+                roles: target.roles,
+                approverName: admin.nama,
+                appOrigin: String(payload.appOrigin || ''),
+                appName: cfg.namaAplikasi,
+                instansiName: cfg.namaInstansi,
+                alamatKantor: cfg.alamatKantor,
+                primaryColor: cfg.warnaUtama,
+                accentColor: cfg.warnaAksen,
+              }),
+            );
+          }
           this.persist();
           return {
             ...target,
             approvalEmailSent: false,
             approvalEmailRecipient: target.email,
-            approvalEmailSkippedReason: 'Pengiriman email otomatis hanya berjalan pada koneksi Google Apps Script (GAS).',
+            ...(smtpReady
+              ? {}
+              : {
+                  approvalEmailSkippedReason:
+                    'Gmail SMTP belum dikonfigurasi di server (tambahkan SMTP_USER dan SMTP_APP_PASSWORD pada Environment Variables).',
+                }),
           };
         }
         this.addAudit(admin, 'Users', 'UPDATE', targetId, `Perbarui akun ${target.username}`);

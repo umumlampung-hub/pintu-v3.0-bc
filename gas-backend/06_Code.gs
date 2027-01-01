@@ -4,6 +4,9 @@
  * Entry point Web App (doGet & doPost) dengan otorisasi RBAC terpusat.
  */
 
+var _EMAIL_QUEUE_ = [];
+var _SMTP_DISPATCH_AUTHORIZED_ = false;
+
 function jsonResponse_(ok, dataOrError) {
   var payload = ok ? { ok: true, data: dataOrError } : { ok: false, error: String(dataOrError) };
   if (ok && typeof _PUSH_QUEUE_ !== 'undefined' && Array.isArray(_PUSH_QUEUE_) && _PUSH_QUEUE_.length > 0) {
@@ -15,6 +18,10 @@ function jsonResponse_(ok, dataOrError) {
         subscriptions: typeof readActivePushSubscriptions_ === 'function' ? readActivePushSubscriptions_() : []
       };
     } catch (ePush) {}
+  }
+  if (ok && _SMTP_DISPATCH_AUTHORIZED_ === true && Array.isArray(_EMAIL_QUEUE_) && _EMAIL_QUEUE_.length > 0) {
+    payload._emailDispatch = _EMAIL_QUEUE_.slice();
+    _EMAIL_QUEUE_ = [];
   }
   return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -35,7 +42,8 @@ function doGet(e) {
         instansi: PINTU_CONFIG.INSTANSI,
         timestamp: new Date().toISOString(),
         configured: Boolean(getDbIds_().DB_CORE),
-        resetAuditReady: typeof cekKuotaDanIzinEmail === 'function'
+        resetAuditReady: typeof cekKuotaDanIzinEmail === 'function',
+        emailBridgeReady: typeof _EMAIL_QUEUE_ !== 'undefined'
       });
     }
     if (action === 'bootstrap' || action === 'bootstrapCore' || action === 'bootstrapRest') {
@@ -80,11 +88,18 @@ function doPost(e) {
   try {
     if (typeof _PUSH_QUEUE_ !== 'undefined') _PUSH_QUEUE_ = [];
     if (typeof _CURRENT_PUSH_ACTOR_ID_ !== 'undefined') _CURRENT_PUSH_ACTOR_ID_ = '';
+    _EMAIL_QUEUE_ = [];
+    _SMTP_DISPATCH_AUTHORIZED_ = false;
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var ids = getDbIds_();
     if (ids.API_SECRET && !constantTimeEqual_(ids.API_SECRET, body.apiSecret)) {
       return jsonResponse_(false, 'Unauthorized API secret.');
     }
+    _SMTP_DISPATCH_AUTHORIZED_ = Boolean(
+      ids.API_SECRET &&
+      constantTimeEqual_(ids.API_SECRET, body.apiSecret) &&
+      body.smtpReady === true
+    );
 
     var action = body.action;
     var payload = body.payload || {};
@@ -97,7 +112,8 @@ function doPost(e) {
         instansi: PINTU_CONFIG.INSTANSI,
         timestamp: new Date().toISOString(),
         configured: Boolean(ids.DB_CORE),
-        resetAuditReady: typeof cekKuotaDanIzinEmail === 'function'
+        resetAuditReady: typeof cekKuotaDanIzinEmail === 'function',
+        emailBridgeReady: typeof _EMAIL_QUEUE_ !== 'undefined'
       });
     }
     if (action === 'logout') {
@@ -129,6 +145,41 @@ function doPost(e) {
         return jsonResponse_(false, 'Unauthorized reminder collection.');
       }
       return jsonResponse_(true, collectPendingAgendaReminders_());
+    }
+    if (action === 'logEmailDeliveryInternal') {
+      if (!(ids.API_SECRET && constantTimeEqual_(ids.API_SECRET, body.apiSecret))) {
+        return jsonResponse_(false, 'Unauthorized internal email log.');
+      }
+      var eKind = String(payload.kind || '');
+      var eTo = String(payload.to || '').trim().toLowerCase();
+      var eSent = Boolean(payload.sent);
+      var eErr = String(payload.error || payload.skippedReason || '');
+      var eUserId = String(payload.userId || '').trim();
+      var eUsername = String(payload.username || eTo || '-').trim();
+      var eNama = String(payload.nama || eUsername).trim();
+      if (eKind === 'reset_password') {
+        if (eSent) {
+          createNotification_(['Admin'], '', 'Permintaan Reset Kata Sandi', eNama + ' (' + eTo + ') meminta reset kata sandi. Kode verifikasi telah dikirim via Gmail SMTP.', 'pengaturan', eUserId);
+          recordAuthLog_(eUsername, 'RESET_REQUEST', true, 'Kode reset dikirim via Gmail SMTP ke ' + eTo);
+          recordAudit_(eUserId || 'SYSTEM', eNama, 'Users', 'RESET_REQUEST', eUserId || '-', 'Kode reset dikirim via Gmail SMTP ke ' + eTo);
+        } else {
+          if (eUserId) {
+            try { updateRecordById_('DB_CORE', 'Users', 'userId', eUserId, { resetCode: '', resetExpiry: '' }); } catch (eClr) {}
+          }
+          createNotification_(['Admin'], '', 'Gagal Kirim Email Reset Password', 'Permintaan reset ' + eNama + ' (' + eTo + ') gagal dikirim via Gmail SMTP: ' + eErr, 'pengaturan', eUserId);
+          recordAuthLog_(eUsername, 'RESET_MAIL_FAILED', false, 'Gagal kirim email reset via Gmail SMTP ke ' + eTo + ': ' + eErr);
+          recordAudit_(eUserId || 'SYSTEM', eNama, 'Users', 'RESET_MAIL_FAILED', eUserId || '-', 'Gagal kirim email reset via Gmail SMTP ke ' + eTo + ': ' + eErr);
+        }
+      } else if (eKind === 'account_approved') {
+        if (eSent) {
+          recordAuthLog_(eUsername, 'ACCOUNT_APPROVED_MAIL', true, 'Email persetujuan akun terkirim via Gmail SMTP ke ' + eTo);
+          recordAudit_(eUserId || 'SYSTEM', eNama, 'Users', 'APPROVE_MAIL_SENT', eUserId || '-', 'Email persetujuan akun terkirim via Gmail SMTP ke ' + eTo);
+        } else {
+          recordAuthLog_(eUsername, 'ACCOUNT_APPROVED_MAIL_FAILED', false, 'Email persetujuan akun gagal dikirim via Gmail SMTP ke ' + eTo + ': ' + eErr);
+          recordAudit_(eUserId || 'SYSTEM', eNama, 'Users', 'APPROVE_MAIL_FAILED', eUserId || '-', 'Email persetujuan akun gagal dikirim via Gmail SMTP ke ' + eTo + ': ' + eErr);
+        }
+      }
+      return jsonResponse_(true, { logged: true });
     }
     if (action === 'claimInitialAdmin') {
       return jsonResponse_(true, claimInitialAdmin_(payload));
@@ -2736,11 +2787,15 @@ function doPost(e) {
               'dashboard',
               targetId
             );
+            var isSmtpQueued = Boolean(approvalMailRes.queuedForSmtp);
             recordAuthLog_(
               updatedUsr.username,
               'ACCOUNT_APPROVED',
               true,
-              'Akun disetujui oleh ' + actor.nama + (approvalMailRes.sent ? ' (email terkirim ke ' + updatedUsr.email + ')' : ' (email gagal: ' + (approvalMailRes.error || '-') + ')')
+              'Akun disetujui oleh ' + actor.nama +
+                (isSmtpQueued
+                  ? ' (email diantrekan ke Gmail SMTP server)'
+                  : (approvalMailRes.sent ? ' (email terkirim ke ' + updatedUsr.email + ')' : ' (email gagal: ' + (approvalMailRes.error || '-') + ')'))
             );
             recordAudit_(
               actor.userId,
@@ -2748,11 +2803,14 @@ function doPost(e) {
               'Users',
               'APPROVE',
               targetId,
-              'Setujui akun ' + updatedUsr.username + (approvalMailRes.sent ? ' & kirim email ke ' + updatedUsr.email : ' (email gagal terkirim)')
+              'Setujui akun ' + updatedUsr.username +
+                (isSmtpQueued
+                  ? ' (menunggu pengiriman Gmail SMTP)'
+                  : (approvalMailRes.sent ? ' & kirim email ke ' + updatedUsr.email : ' (email gagal terkirim)'))
             );
             sanitizedUpdatedUsr.approvalEmailSent = Boolean(approvalMailRes.sent);
             sanitizedUpdatedUsr.approvalEmailRecipient = String(updatedUsr.email || '');
-            if (!approvalMailRes.sent) {
+            if (!approvalMailRes.sent && !isSmtpQueued) {
               sanitizedUpdatedUsr.approvalEmailError = String(approvalMailRes.error || 'Gagal mengirim email.');
             }
           } else {

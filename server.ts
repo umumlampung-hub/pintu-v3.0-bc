@@ -20,6 +20,13 @@ import {
   type PushDispatchBundle,
   type StoredPushSubscription,
 } from './server/pushService.ts';
+import {
+  getSmtpStatusSummary,
+  isSmtpConfigured,
+  sendEmailViaSmtp,
+  sendTestSmtpEmail,
+  type EmailDispatchItem,
+} from './server/smtpService.ts';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -553,6 +560,42 @@ app.post('/api/gas', async (req, res) => {
       return res.json({ ok: true, data: testResult });
     }
 
+    if (action === 'getSmtpStatus' || action === 'testSmtpEmail') {
+      const { actor, errorStatus, errorMessage } = await resolveAuthenticatedActor(
+        engine,
+        token,
+        'Login sebagai Admin diperlukan untuk memeriksa atau menguji Gmail SMTP.',
+      );
+      if (!actor || !actor.roles.includes('Admin')) {
+        return res.status(actor ? 403 : (errorStatus || 401)).json({
+          ok: false,
+          error: actor ? 'Fitur ini khusus peran Admin.' : (errorMessage || 'Akses ditolak.'),
+        });
+      }
+      if (action === 'getSmtpStatus') {
+        return res.json({ ok: true, data: getSmtpStatusSummary() });
+      }
+      const targetEmail = String((payload as Record<string, unknown>)?.toEmail || actor.email || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+        return res.status(400).json({ ok: false, error: 'Masukkan alamat email tujuan uji coba yang valid.' });
+      }
+      const testSend = await sendTestSmtpEmail(targetEmail, cfg.namaAplikasi, cfg.namaInstansi);
+      if (!testSend.sent) {
+        return res.status(400).json({
+          ok: false,
+          error: testSend.error || testSend.skippedReason || 'Gagal mengirim email uji coba Gmail SMTP.',
+        });
+      }
+      return res.json({
+        ok: true,
+        data: {
+          sent: true,
+          to: testSend.to,
+          message: `Email uji coba Gmail SMTP berhasil dikirim ke ${testSend.to}.`,
+        },
+      });
+    }
+
     const maybeAttachAuthCookie = (data: unknown) => {
       if (
         (action === 'login' || action === 'switchRole' || action === 'claimInitialAdmin') &&
@@ -692,6 +735,9 @@ app.post('/api/gas', async (req, res) => {
             payload: forwardedPayload,
             token,
             apiSecret: process.env.GAS_API_SECRET || '',
+            ...(action === 'requestReset' || action === 'manageUser'
+              ? { smtpReady: isSmtpConfigured() }
+              : {}),
           }),
         });
         let text = await gasRes.text();
@@ -700,6 +746,7 @@ app.post('/api/gas', async (req, res) => {
           error?: string;
           data?: Record<string, unknown>;
           _pushDispatch?: PushDispatchBundle;
+          _emailDispatch?: EmailDispatchItem[];
         };
         if (
           action === 'bootstrapCore' &&
@@ -834,6 +881,48 @@ app.post('/api/gas', async (req, res) => {
               'Deployment Google Apps Script aktif belum memiliki fungsi switchRole terbaru. Salin ulang 03_AuthService.gs & 06_Code.gs dari menu Pengaturan lalu buat New deployment di script.google.com, atau keluar dan login ulang dengan peran yang diinginkan.',
           });
         }
+        if (parsed._emailDispatch) {
+          const emailItems = Array.isArray(parsed._emailDispatch) ? parsed._emailDispatch : [];
+          delete parsed._emailDispatch;
+          if (parsed.ok && emailItems.length > 0) {
+            for (const item of emailItems) {
+              const sendRes = await sendEmailViaSmtp(item);
+              if (item.kind === 'account_approved' && parsed.data && typeof parsed.data === 'object') {
+                parsed.data.approvalEmailSent = sendRes.sent;
+                parsed.data.approvalEmailRecipient = sendRes.to;
+                if (!sendRes.sent) {
+                  parsed.data.approvalEmailError = sendRes.error || sendRes.skippedReason || 'Gagal mengirim email via Gmail SMTP.';
+                } else {
+                  delete parsed.data.approvalEmailError;
+                }
+              }
+              try {
+                await fetch(activeGasUrl, {
+                  method: 'POST',
+                  redirect: 'follow',
+                  signal: AbortSignal.timeout(10000),
+                  headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                  body: JSON.stringify({
+                    action: 'logEmailDeliveryInternal',
+                    payload: {
+                      kind: item.kind,
+                      to: sendRes.to,
+                      sent: sendRes.sent,
+                      error: sendRes.error || '',
+                      skippedReason: sendRes.skippedReason || '',
+                      userId: item.meta?.userId || '',
+                      username: item.meta?.username || '',
+                      nama: item.meta?.nama || '',
+                    },
+                    apiSecret: process.env.GAS_API_SECRET || '',
+                  }),
+                });
+              } catch {
+                // Jangan menggagalkan respons utama bila pencatatan callback audit gagal sementara
+              }
+            }
+          }
+        }
         if (parsed.ok) {
           maybeAttachAuthCookie(parsed.data);
           if (parsed._pushDispatch) {
@@ -852,6 +941,24 @@ app.post('/api/gas', async (req, res) => {
     }
 
     const result = engine.dispatch(String(action), payload as Record<string, unknown>, token);
+    const localEmails = engine.consumePendingEmails();
+    if (localEmails.length > 0) {
+      for (const item of localEmails) {
+        const sendRes = await sendEmailViaSmtp(item);
+        engine.recordEmailDeliveryResult(item, sendRes);
+        if (item.kind === 'account_approved' && result && typeof result === 'object') {
+          const obj = result as Record<string, unknown>;
+          obj.approvalEmailSent = sendRes.sent;
+          obj.approvalEmailRecipient = sendRes.to;
+          if (!sendRes.sent) {
+            obj.approvalEmailError = sendRes.error || sendRes.skippedReason || 'Gagal mengirim email via Gmail SMTP.';
+          } else {
+            delete obj.approvalEmailError;
+            delete obj.approvalEmailSkippedReason;
+          }
+        }
+      }
+    }
     maybeAttachAuthCookie(result);
     const localPushBundle = engine.consumePendingPushBundle();
     if (localPushBundle) {

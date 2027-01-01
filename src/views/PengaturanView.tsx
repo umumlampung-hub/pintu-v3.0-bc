@@ -20,6 +20,7 @@ import {
   GripVertical,
   History,
   LayoutGrid,
+  Mail,
   Monitor,
   Moon,
   Palette,
@@ -171,6 +172,15 @@ export const PengaturanView: React.FC = () => {
   const [gasBundle, setGasBundle] = useState<Array<{ name: string; content: string }>>([]);
   const [selectedGasFile, setSelectedGasFile] = useState<string>('');
   const [copiedFile, setCopiedFile] = useState<string>('');
+  const [smtpStatus, setSmtpStatus] = useState<{
+    configured: boolean;
+    host: string;
+    port: number;
+    senderMasked: string;
+    missingVars: string[];
+  } | null>(null);
+  const [smtpTestEmail, setSmtpTestEmail] = useState('');
+  const [smtpTesting, setSmtpTesting] = useState(false);
 
   // User & Audit filtering & mobile layout state
   const [userPage, setUserPage] = useState(1);
@@ -365,6 +375,25 @@ export const PengaturanView: React.FC = () => {
   }, [pengaturanSubmenu, gasBundle.length]);
 
   useEffect(() => {
+    if (pengaturanSubmenu === 'konfigurasi' && isAdmin) {
+      performAction<{
+        configured: boolean;
+        host: string;
+        port: number;
+        senderMasked: string;
+        missingVars: string[];
+      }>('getSmtpStatus', {})
+        .then((res) => {
+          if (res) setSmtpStatus(res);
+        })
+        .catch(() => {});
+      if (!smtpTestEmail && currentUser?.email) {
+        setSmtpTestEmail(currentUser.email);
+      }
+    }
+  }, [pengaturanSubmenu, isAdmin, currentUser?.email, performAction, smtpTestEmail]);
+
+  useEffect(() => {
     setNamaInstansi(snapshot.config.namaInstansi);
     setTagline(snapshot.config.tagline);
     setGasUrl(snapshot.config.gasWebAppUrl);
@@ -449,9 +478,14 @@ export const PengaturanView: React.FC = () => {
     try {
       const res = await testGasEndpoint(gasUrl);
       if (res.ok) {
-        const pingData = res.data as { resetAuditReady?: boolean } | undefined;
-        if (pingData?.resetAuditReady === true) {
-          notify('success', 'Endpoint Google Apps Script aktif dan sudah menjalankan skrip reset & audit terbaru.');
+        const pingData = res.data as { resetAuditReady?: boolean; emailBridgeReady?: boolean } | undefined;
+        if (pingData?.resetAuditReady === true && pingData?.emailBridgeReady === true) {
+          notify('success', 'Endpoint Google Apps Script aktif dan sudah mendukung jembatan Gmail SMTP serta audit reset terbaru.');
+        } else if (pingData?.resetAuditReady === true) {
+          notify(
+            'info',
+            'Endpoint Google Apps Script aktif dan memiliki fungsi cekKuotaDanIzinEmail, namun perbarui 03_AuthService.gs & 06_Code.gs untuk mengaktifkan jembatan Gmail SMTP.',
+          );
         } else {
           notify(
             'info',
@@ -465,6 +499,25 @@ export const PengaturanView: React.FC = () => {
       notify('error', err instanceof Error ? err.message : 'Gagal menguji koneksi GAS.');
     } finally {
       setTestingGas(false);
+    }
+  };
+
+  const handleTestSmtpEmail = async () => {
+    const cleanEmail = smtpTestEmail.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      notify('error', 'Masukkan alamat email tujuan uji coba yang valid.');
+      return;
+    }
+    setSmtpTesting(true);
+    try {
+      const res = await performAction<{ sent?: boolean; to?: string; message?: string }>('testSmtpEmail', {
+        toEmail: cleanEmail,
+      });
+      notify('success', res?.message || `Email uji coba berhasil dikirim ke ${cleanEmail}.`);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Pengujian Gmail SMTP gagal.');
+    } finally {
+      setSmtpTesting(false);
     }
   };
 
@@ -2191,6 +2244,68 @@ export const PengaturanView: React.FC = () => {
                 </button>
               </div>
             </form>
+
+            {/* Pengiriman Email Server (Gmail SMTP — Kredensial disimpan di Environment Variables server) */}
+            {isAdmin && (
+              <div className="space-y-3 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-white">
+                      <Mail className="h-4 w-4 text-pintu-accent" />
+                      Pengiriman Email (Gmail SMTP Server)
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Digunakan untuk kode verifikasi <strong>Lupa Password</strong> dan <strong>Email Persetujuan Akun</strong>.
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
+                      smtpStatus?.configured
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                        : 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
+                    }`}
+                  >
+                    {smtpStatus?.configured ? 'Siap Digunakan' : 'Menunggu Konfigurasi Env'}
+                  </span>
+                </div>
+
+                {smtpStatus?.configured ? (
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    Pengirim aktif: <strong className="font-mono-tabular">{smtpStatus.senderMasked}</strong> ({smtpStatus.host}:{smtpStatus.port}).
+                  </p>
+                ) : (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200">
+                    Atur variabel berikut di <strong>Environment Variables / Secrets server</strong> (bukan di halaman ini):{' '}
+                    <code className="font-mono-tabular font-semibold">
+                      {(smtpStatus?.missingVars && smtpStatus.missingVars.length > 0
+                        ? smtpStatus.missingVars
+                        : ['SMTP_USER', 'SMTP_APP_PASSWORD']
+                      ).join(', ')}
+                    </code>
+                    . Selama belum diatur, mode Google Apps Script tetap otomatis memakai fallback <code>MailApp</code>.
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <input
+                    type="email"
+                    value={smtpTestEmail}
+                    onChange={(e) => setSmtpTestEmail(e.target.value)}
+                    placeholder="Email tujuan uji coba..."
+                    className="h-9 flex-1 rounded-lg border border-[#E5EAF1] bg-[#F3F5F9] px-3 text-xs text-slate-900 outline-none focus:border-pintu-primary focus:bg-white dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:focus:border-pintu-accent"
+                  />
+                  <button
+                    type="button"
+                    disabled={smtpTesting || !smtpStatus?.configured}
+                    onClick={handleTestSmtpEmail}
+                    className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-pintu-primary px-4 text-xs font-semibold text-pintu-on-primary transition hover:bg-pintu-secondary disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    {smtpTesting ? 'Mengirim...' : 'Kirim Email Uji Coba'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Code Viewer untuk 7 file Google Apps Script */}
             <div className="space-y-3 rounded-xl border border-[#E5EAF1] bg-white p-5 dark:border-[#1E3557] dark:bg-[#0C1E3A]">

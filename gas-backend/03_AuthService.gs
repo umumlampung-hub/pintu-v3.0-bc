@@ -663,28 +663,49 @@ function requestPasswordReset_(email) {
         '</div>' +
       '</div>';
 
-    // Kirim kode secara out-of-band melalui email dinas; JANGAN pernah kembalikan ke HTTP response
+    // Kirim kode secara out-of-band melalui Gmail SMTP (server Node/Vercel) bila terotorisasi, atau fallback ke MailApp
+    var smtpQueued = false;
     var mailSent = false;
     var mailError = '';
-    try {
-      var remainingQuota = MailApp.getRemainingDailyQuota();
-      if (remainingQuota <= 0) {
-        mailError = 'Kuota pengiriman email harian MailApp habis (sisa: 0).';
-      } else {
-        MailApp.sendEmail({
-          to: toEmail,
-          subject: '[' + appName + '] Kode Verifikasi Reset Kata Sandi',
-          body: plainBody,
-          htmlBody: htmlBody,
-          name: appName + ' — ' + instansiName
-        });
-        mailSent = true;
+    if (typeof _SMTP_DISPATCH_AUTHORIZED_ !== 'undefined' && _SMTP_DISPATCH_AUTHORIZED_ === true && typeof _EMAIL_QUEUE_ !== 'undefined' && Array.isArray(_EMAIL_QUEUE_)) {
+      _EMAIL_QUEUE_.push({
+        kind: 'reset_password',
+        to: toEmail,
+        subject: '[' + appName + '] Kode Verifikasi Reset Kata Sandi',
+        text: plainBody,
+        html: htmlBody,
+        fromName: appName + ' — ' + instansiName,
+        meta: {
+          userId: target.userId,
+          username: target.username,
+          nama: target.nama || target.username,
+          email: toEmail
+        }
+      });
+      smtpQueued = true;
+    } else {
+      try {
+        var remainingQuota = MailApp.getRemainingDailyQuota();
+        if (remainingQuota <= 0) {
+          mailError = 'Kuota pengiriman email harian MailApp habis (sisa: 0).';
+        } else {
+          MailApp.sendEmail({
+            to: toEmail,
+            subject: '[' + appName + '] Kode Verifikasi Reset Kata Sandi',
+            body: plainBody,
+            htmlBody: htmlBody,
+            name: appName + ' — ' + instansiName
+          });
+          mailSent = true;
+        }
+      } catch (mailErr) {
+        mailError = mailErr && mailErr.message ? mailErr.message : String(mailErr || 'Gagal mengirim email melalui MailApp.');
       }
-    } catch (mailErr) {
-      mailError = mailErr && mailErr.message ? mailErr.message : String(mailErr || 'Gagal mengirim email melalui MailApp.');
     }
 
-    if (mailSent) {
+    if (smtpQueued) {
+      // Status pengiriman akhir akan dicatat oleh server Node/Vercel melalui logEmailDeliveryInternal
+    } else if (mailSent) {
       createNotification_(['Admin'], '', 'Permintaan Reset Kata Sandi', target.nama + ' (' + toEmail + ') meminta reset kata sandi. Email kode verifikasi telah dikirim.', 'pengaturan', target.userId);
       recordAuthLog_(target.username, 'RESET_REQUEST', true, 'Kode reset dikirim ke email ' + toEmail);
       recordAudit_(target.userId, target.nama || target.username, 'Users', 'RESET_REQUEST', target.userId, 'Kode reset dikirim ke email ' + toEmail);
@@ -891,6 +912,24 @@ function sendAccountApprovalEmail_(userObj, approverObj, appOrigin) {
         '</div>' +
       '</div>' +
     '</div>';
+
+  if (typeof _SMTP_DISPATCH_AUTHORIZED_ !== 'undefined' && _SMTP_DISPATCH_AUTHORIZED_ === true && typeof _EMAIL_QUEUE_ !== 'undefined' && Array.isArray(_EMAIL_QUEUE_)) {
+    _EMAIL_QUEUE_.push({
+      kind: 'account_approved',
+      to: toEmail,
+      subject: '[' + appName + '] Pendaftaran Akun Anda Telah Disetujui',
+      text: textLines.join('\n'),
+      html: htmlBody,
+      fromName: appName + ' — ' + instansiName,
+      meta: {
+        userId: userObj && userObj.userId ? String(userObj.userId) : '',
+        username: userObj && userObj.username ? String(userObj.username) : toEmail,
+        nama: userObj && userObj.nama ? String(userObj.nama) : 'Pengguna',
+        email: toEmail
+      }
+    });
+    return { sent: false, queuedForSmtp: true, email: toEmail };
+  }
 
   try {
     MailApp.sendEmail({

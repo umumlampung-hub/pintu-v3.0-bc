@@ -1413,7 +1413,7 @@ export const PegawaiManagerSection: React.FC = () => {
                   required
                   value={accEmail}
                   onChange={(e) => setAccEmail(e.target.value)}
-                  placeholder="nama@kemenkeu.go.id"
+                  placeholder="nama@gmail.com"
                   className="w-full rounded-lg border border-[#E5EAF1] bg-white px-3 py-2 text-xs text-slate-900 dark:border-[#1E3557] dark:bg-[#091830] dark:text-white"
                 />
               </div>

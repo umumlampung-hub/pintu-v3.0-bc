@@ -6096,7 +6096,7 @@ export const PengaturanView: React.FC = () => {
                 required
                 value={userEmail}
                 onChange={(e) => setUserEmail(e.target.value)}
-                placeholder="nama@kemenkeu.go.id"
+                placeholder="nama@gmail.com"
                 className="w-full rounded-lg border border-[#E5EAF1] px-3 py-2 text-xs dark:border-[#1E3557] dark:bg-[#091830]"
               />
             </div>

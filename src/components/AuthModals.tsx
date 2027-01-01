@@ -933,7 +933,7 @@ export const AuthModals: React.FC = () => {
                           required
                           value={regEmail}
                           onChange={(e) => setRegEmail(e.target.value)}
-                          placeholder="nama@kemenkeu.go.id"
+                          placeholder="nama@gmail.com"
                           className={inputCls}
                         />
                       </div>

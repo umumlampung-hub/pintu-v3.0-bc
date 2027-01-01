@@ -645,14 +645,14 @@ export const PengaturanView: React.FC = () => {
       return;
     }
     setEditingUser(user);
-    setUserNama(user.nama);
-    setUserUsername(user.username);
-    setUserEmail(user.email);
-    setUserNip(user.nip || '');
+    setUserNama(String(user.nama ?? ''));
+    setUserUsername(String(user.username ?? ''));
+    setUserEmail(String(user.email ?? ''));
+    setUserNip(String(user.nip ?? ''));
     setUserJenisKepegawaian(inferJenisKepegawaian(user));
-    setUserJabatan(user.jabatan || '');
-    setUserUnitId(user.unitId || snapshot.unitKerja[0]?.unitId || 'UNIT-UMUM');
-    setUserNoWa(user.noWa || '');
+    setUserJabatan(String(user.jabatan ?? ''));
+    setUserUnitId(String(user.unitId ?? '') || snapshot.unitKerja[0]?.unitId || 'UNIT-UMUM');
+    setUserNoWa(String(user.noWa ?? ''));
     setUserStatus(user.statusAkun);
     setUserRoles(user.roles.length > 0 ? user.roles : ['Pegawai']);
     setUserPassword('');
@@ -665,13 +665,13 @@ export const PengaturanView: React.FC = () => {
     const found = (snapshot.dataPegawai || []).find((p) => p.pegawaiId === pegawaiId);
     if (!found) return;
     setUserJenisKepegawaian('ASN');
-    setUserNip(found.nip || '');
-    setUserNama(found.nama || '');
-    setUserJabatan(found.jabatan || '');
+    setUserNip(String(found.nip ?? ''));
+    setUserNama(String(found.nama ?? ''));
+    setUserJabatan(String(found.jabatan ?? ''));
     const resolvedUnitId = resolveUnitIdForPegawai(found, snapshot.unitKerja);
     if (resolvedUnitId) setUserUnitId(resolvedUnitId);
-    if (!editingUser && !userUsername.trim()) {
-      const suggested = suggestUsernameFromNama(found.nama);
+    if (!editingUser && !String(userUsername ?? '').trim()) {
+      const suggested = suggestUsernameFromNama(String(found.nama ?? ''));
       if (suggested) setUserUsername(suggested);
     }
   };
@@ -713,7 +713,15 @@ export const PengaturanView: React.FC = () => {
       notify('error', 'Hanya Admin yang dapat mengelola akun pengguna.');
       return;
     }
-    if (!userNama.trim() || !userUsername.trim() || !userEmail.trim()) {
+    const cleanNama = String(userNama ?? '').trim();
+    const cleanUsername = String(userUsername ?? '').trim().toLowerCase();
+    const cleanEmail = String(userEmail ?? '').trim().toLowerCase();
+    const cleanNip = String(userNip ?? '').trim() || '-';
+    const cleanJabatan = String(userJabatan ?? '').trim() || 'Pegawai';
+    const cleanNoWa = String(userNoWa ?? '').trim();
+    const cleanPassword = String(userPassword ?? '');
+
+    if (!cleanNama || !cleanUsername || !cleanEmail) {
       notify('error', 'Nama, username, dan email wajib diisi.');
       return;
     }
@@ -721,11 +729,11 @@ export const PengaturanView: React.FC = () => {
       notify('error', 'Pilih minimal 1 peran untuk pengguna.');
       return;
     }
-    if (!editingUser && userPassword.length < 6) {
+    if (!editingUser && cleanPassword.length < 6) {
       notify('error', 'Kata sandi wajib diisi minimal 6 karakter.');
       return;
     }
-    if (editingUser && userPassword.length > 0 && userPassword.length < 6) {
+    if (editingUser && cleanPassword.length > 0 && cleanPassword.length < 6) {
       notify('error', 'Kata sandi baru minimal 6 karakter.');
       return;
     }
@@ -737,18 +745,18 @@ export const PengaturanView: React.FC = () => {
         const res = (await performAction('manageUser', {
           mode: 'update',
           userId: editingUser.userId,
-          nama: userNama.trim(),
-          username: userUsername.trim().toLowerCase(),
-          email: userEmail.trim().toLowerCase(),
-          nip: userNip.trim() || '-',
+          nama: cleanNama,
+          username: cleanUsername,
+          email: cleanEmail,
+          nip: cleanNip,
           jenisKepegawaian: userJenisKepegawaian,
-          jabatan: userJabatan.trim() || 'Pegawai',
+          jabatan: cleanJabatan,
           unitId: userUnitId,
-          noWa: userNoWa.trim(),
+          noWa: cleanNoWa,
           statusAkun: userStatus,
           roles: userRoles,
           appOrigin: typeof window !== 'undefined' ? window.location.origin : '',
-          ...(userPassword ? { newPassword: userPassword } : {}),
+          ...(cleanPassword ? { newPassword: cleanPassword } : {}),
         })) as {
           approvalEmailSent?: boolean;
           approvalEmailError?: string;
@@ -759,37 +767,37 @@ export const PengaturanView: React.FC = () => {
         if (isApprovingPending && res?.approvalEmailSent) {
           notify(
             'success',
-            `Akun ${userNama.trim()} disetujui dan email pemberitahuan dikirim ke ${res.approvalEmailRecipient || userEmail.trim().toLowerCase()}.`,
+            `Akun ${cleanNama} disetujui dan email pemberitahuan dikirim ke ${res.approvalEmailRecipient || cleanEmail}.`,
           );
         } else if (isApprovingPending && res?.approvalEmailError) {
           notify(
             'info',
-            `Data pengguna ${userNama.trim()} disimpan & disetujui, namun email gagal dikirim: ${res.approvalEmailError}`,
+            `Data pengguna ${cleanNama} disimpan & disetujui, namun email gagal dikirim: ${res.approvalEmailError}`,
           );
         } else if (isApprovingPending && res?.approvalEmailSkippedReason) {
           notify(
             'info',
-            `Akun ${userNama.trim()} disetujui. ${res.approvalEmailSkippedReason}`,
+            `Akun ${cleanNama} disetujui. ${res.approvalEmailSkippedReason}`,
           );
         } else {
-          notify('success', `Data pengguna ${userNama.trim()} berhasil diperbarui.`);
+          notify('success', `Data pengguna ${cleanNama} berhasil diperbarui.`);
         }
       } else {
         await performAction('manageUser', {
           mode: 'create',
-          nama: userNama.trim(),
-          username: userUsername.trim().toLowerCase(),
-          email: userEmail.trim().toLowerCase(),
-          nip: userNip.trim() || '-',
+          nama: cleanNama,
+          username: cleanUsername,
+          email: cleanEmail,
+          nip: cleanNip,
           jenisKepegawaian: userJenisKepegawaian,
-          jabatan: userJabatan.trim() || 'Pegawai',
+          jabatan: cleanJabatan,
           unitId: userUnitId,
-          noWa: userNoWa.trim() || undefined,
+          noWa: cleanNoWa || undefined,
           statusAkun: userStatus,
           roles: userRoles,
-          password: userPassword,
+          password: cleanPassword,
         });
-        notify('success', `Akun pengguna ${userNama.trim()} berhasil direkam.`);
+        notify('success', `Akun pengguna ${cleanNama} berhasil direkam.`);
       }
       setUserModalOpen(false);
       setEditingUser(null);
@@ -845,13 +853,13 @@ export const PengaturanView: React.FC = () => {
     const nameKey = matched.nama.trim().toLowerCase();
     const matchedUser =
       (nipKey
-        ? snapshot.users.find((u) => normalizeNipKey(u.nip) === nipKey && Boolean(u.noWa?.trim()))
+        ? snapshot.users.find((u) => normalizeNipKey(u.nip) === nipKey && Boolean(String(u.noWa ?? '').trim()))
         : undefined) ||
       snapshot.users.find(
-        (u) => u.nama.trim().toLowerCase() === nameKey && Boolean(u.noWa?.trim()),
+        (u) => String(u.nama ?? '').trim().toLowerCase() === nameKey && Boolean(String(u.noWa ?? '').trim()),
       );
-    if (matchedUser?.noWa) {
-      setNewWaNo(matchedUser.noWa);
+    if (matchedUser?.noWa !== undefined && matchedUser?.noWa !== null && String(matchedUser.noWa).trim()) {
+      setNewWaNo(String(matchedUser.noWa));
     }
   };
 
@@ -1742,13 +1750,13 @@ export const PengaturanView: React.FC = () => {
         }
       }
       if (!q) return true;
-      const unitCode = snapshot.unitKerja.find((uk) => uk.unitId === u.unitId)?.kodeUnit || u.unitId;
+      const unitCode = String(snapshot.unitKerja.find((uk) => uk.unitId === u.unitId)?.kodeUnit || u.unitId || '');
       return (
-        u.nama.toLowerCase().includes(q) ||
-        u.username.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        (u.nip || '').toLowerCase().includes(q) ||
-        u.jabatan.toLowerCase().includes(q) ||
+        String(u.nama ?? '').toLowerCase().includes(q) ||
+        String(u.username ?? '').toLowerCase().includes(q) ||
+        String(u.email ?? '').toLowerCase().includes(q) ||
+        String(u.nip ?? '').toLowerCase().includes(q) ||
+        String(u.jabatan ?? '').toLowerCase().includes(q) ||
         unitCode.toLowerCase().includes(q)
       );
     });

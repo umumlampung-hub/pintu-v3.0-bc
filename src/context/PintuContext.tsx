@@ -224,8 +224,19 @@ function normalizeUserAccount(raw: unknown): UserAccount | null {
       : /^\d{15,24}$/.test(nipDigits)
         ? 'ASN'
         : 'Non-ASN / Honorer';
+  const toStr = (val: unknown): string => (val === undefined || val === null ? '' : String(val));
+  const rawNoWa = cleanCandidate.noWa;
   return {
     ...(cleanCandidate as UserAccount),
+    userId: toStr(cleanCandidate.userId),
+    username: toStr(cleanCandidate.username),
+    email: toStr(cleanCandidate.email),
+    nama: toStr(cleanCandidate.nama),
+    nip: toStr(cleanCandidate.nip) || '-',
+    jabatan: toStr(cleanCandidate.jabatan),
+    unitId: toStr(cleanCandidate.unitId),
+    avatarUrl: toStr(cleanCandidate.avatarUrl) || undefined,
+    noWa: rawNoWa === undefined || rawNoWa === null || toStr(rawNoWa).trim() === '' ? undefined : toStr(rawNoWa),
     jenisKepegawaian,
     roles,
     availableRoles,

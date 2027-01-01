@@ -476,20 +476,20 @@ function normalizeJenisKepegawaianGas_(rawJenis, rawNip) {
 
 function sanitizeUser_(u) {
   return {
-    userId: u.userId,
-    username: u.username,
-    email: u.email,
-    nama: u.nama,
-    nip: u.nip,
-    jabatan: u.jabatan,
-    unitId: u.unitId,
+    userId: String(u.userId === undefined || u.userId === null ? '' : u.userId),
+    username: String(u.username === undefined || u.username === null ? '' : u.username),
+    email: String(u.email === undefined || u.email === null ? '' : u.email),
+    nama: String(u.nama === undefined || u.nama === null ? '' : u.nama),
+    nip: String(u.nip === undefined || u.nip === null ? '' : u.nip),
+    jabatan: String(u.jabatan === undefined || u.jabatan === null ? '' : u.jabatan),
+    unitId: String(u.unitId === undefined || u.unitId === null ? '' : u.unitId),
     jenisKepegawaian: normalizeJenisKepegawaianGas_(u.jenisKepegawaian, u.nip),
     roles: normalizeRolesList_(u.rolesJson, ['Pegawai']),
-    statusAkun: u.statusAkun,
-    avatarUrl: u.avatarUrl || '',
-    noWa: u.noWa || '',
-    createdAt: u.createdAt,
-    lastLoginAt: u.lastLoginAt || ''
+    statusAkun: String(u.statusAkun === undefined || u.statusAkun === null ? '' : u.statusAkun),
+    avatarUrl: String(u.avatarUrl || ''),
+    noWa: String(u.noWa === undefined || u.noWa === null ? '' : u.noWa),
+    createdAt: String(u.createdAt || ''),
+    lastLoginAt: String(u.lastLoginAt || '')
   };
 }
 

@@ -31,11 +31,13 @@ import {
   RotateCcw,
   Search,
   Shield,
+  SlidersHorizontal,
   Sun,
   Trash2,
   Upload,
   UserCheck,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { ModalShell, PaginationControls, StatusLabel } from '../components/CommonUI';
 import { GoogleAlertsRssSettings } from '../components/GoogleAlertsRssSettings';
@@ -219,6 +221,7 @@ export const PengaturanView: React.FC = () => {
   const [alatKategoriFilter, setAlatKategoriFilter] = useState<'ALL' | PeralatanElektronik['kategori']>('ALL');
   const [alatKondisiFilter, setAlatKondisiFilter] = useState<'ALL' | PeralatanElektronik['kondisi']>('ALL');
   const [alatStatusFilter, setAlatStatusFilter] = useState<'ALL' | PeralatanElektronik['status']>('ALL');
+  const [alatFilterOpen, setAlatFilterOpen] = useState(false);
 
   const [editingDriver, setEditingDriver] = useState<Driver | null>(null);
   const [deleteTargetDriver, setDeleteTargetDriver] = useState<Driver | null>(null);
@@ -1816,11 +1819,38 @@ export const PengaturanView: React.FC = () => {
     }
   };
 
+  const activeAlatAdvancedFilterCount =
+    (alatKategoriFilter !== 'ALL' ? 1 : 0) + (alatKondisiFilter !== 'ALL' ? 1 : 0);
+
   const hasAlatFilter =
     alatSearch.trim().length > 0 ||
     alatKategoriFilter !== 'ALL' ||
     alatKondisiFilter !== 'ALL' ||
     alatStatusFilter !== 'ALL';
+
+  const alatCounts = useMemo(() => {
+    const kategori: Record<PeralatanElektronik['kategori'], number> = {
+      Laptop: 0,
+      Kamera: 0,
+      Proyektor: 0,
+      Audio: 0,
+      Lainnya: 0,
+    };
+    const kondisi: Record<PeralatanElektronik['kondisi'], number> = {
+      Baik: 0,
+      Perbaikan: 0,
+    };
+    const status: Record<PeralatanElektronik['status'], number> = {
+      Tersedia: 0,
+      Dipinjam: 0,
+    };
+    for (const a of snapshot.peralatan) {
+      if (a.kategori in kategori) kategori[a.kategori] += 1;
+      if (a.kondisi in kondisi) kondisi[a.kondisi] += 1;
+      if (a.status in status) status[a.status] += 1;
+    }
+    return { kategori, kondisi, status };
+  }, [snapshot.peralatan]);
 
   const filteredPeralatan = useMemo(() => {
     const q = alatSearch.trim().toLowerCase();
@@ -3468,75 +3498,230 @@ export const PengaturanView: React.FC = () => {
             </div>
 
             {snapshot.peralatan.length > 0 && (
-              <div className="space-y-2.5">
-                <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+              <div className="space-y-2.5 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3 dark:border-[#1E3557] dark:bg-[#091830]/60">
+                {/* Baris 1: Pencarian + Tombol Filter mobile */}
+                <div className="flex items-center gap-2">
                   <div className="relative flex-1">
                     <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
-                      type="search"
+                      type="text"
+                      inputMode="search"
+                      aria-label="Cari peralatan elektronik"
                       value={alatSearch}
                       onChange={(e) => {
                         setAlatSearch(e.target.value);
                         setAlatPage(1);
                       }}
-                      placeholder="Cari kode alat, nama perangkat, kategori, kondisi, atau status..."
-                      className="h-10 w-full rounded-xl border border-[#E5EAF1] bg-[#F3F5F9] pr-3 pl-9 text-xs text-slate-900 outline-none focus:border-pintu-primary focus:bg-white dark:border-[#1E3557] dark:bg-[#091830] dark:text-white dark:focus:border-pintu-accent"
+                      placeholder="Cari kode atau nama alat..."
+                      className={`h-10 w-full rounded-xl border border-[#E5EAF1] bg-white pl-9 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-pintu-primary focus:ring-2 focus:ring-pintu-primary/15 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-white dark:placeholder:text-slate-500 dark:focus:border-pintu-accent dark:focus:ring-pintu-accent/20 ${
+                        alatSearch ? 'pr-9' : 'pr-3'
+                      }`}
                     />
+                    {alatSearch && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAlatSearch('');
+                          setAlatPage(1);
+                        }}
+                        aria-label="Hapus pencarian peralatan"
+                        className="absolute top-1/2 right-1.5 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:w-auto lg:shrink-0">
-                    <select
-                      aria-label="Filter kategori master peralatan"
-                      value={alatKategoriFilter}
-                      onChange={(e) => {
-                        setAlatKategoriFilter(e.target.value as 'ALL' | PeralatanElektronik['kategori']);
-                        setAlatPage(1);
-                      }}
-                      className="h-10 rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs text-slate-700 outline-none focus:border-pintu-primary dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:focus:border-pintu-accent"
+                  <button
+                    type="button"
+                    aria-expanded={alatFilterOpen}
+                    aria-controls="alat-advanced-filters"
+                    onClick={() => setAlatFilterOpen((prev) => !prev)}
+                    className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition md:hidden ${
+                      alatFilterOpen || activeAlatAdvancedFilterCount > 0
+                        ? 'border-pintu-primary bg-pintu-primary/10 text-pintu-ink dark:border-pintu-accent dark:bg-pintu-accent/15 dark:text-pintu-accent-dark'
+                        : 'border-[#E5EAF1] bg-white text-slate-700 hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span>Filter</span>
+                    {activeAlatAdvancedFilterCount > 0 && (
+                      <span className="font-mono-tabular inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-pintu-primary px-1 text-[10px] font-bold text-pintu-on-primary dark:bg-pintu-accent dark:text-[#091830]">
+                        {activeAlatAdvancedFilterCount}
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                {/* Baris 2: Segmented Status (1-tap di Web & PWA) + Dropdown Kategori & Kondisi */}
+                <div className="flex flex-col gap-2.5 md:flex-row md:items-end md:gap-3">
+                  <div className="min-w-0 md:shrink-0">
+                    <span className="mb-1 hidden text-[10px] font-semibold tracking-wider text-slate-500 uppercase md:block dark:text-slate-400">
+                      Status
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Filter status ketersediaan peralatan"
+                      className="flex items-center gap-1 overflow-x-auto rounded-xl bg-[#EAF0F7] p-1 dark:bg-[#061124]"
                     >
-                      <option value="ALL">Semua Kategori</option>
-                      <option value="Laptop">Laptop</option>
-                      <option value="Kamera">Kamera</option>
-                      <option value="Proyektor">Proyektor</option>
-                      <option value="Audio">Audio</option>
-                      <option value="Lainnya">Lainnya</option>
-                    </select>
-                    <select
-                      aria-label="Filter kondisi master peralatan"
-                      value={alatKondisiFilter}
-                      onChange={(e) => {
-                        setAlatKondisiFilter(e.target.value as 'ALL' | PeralatanElektronik['kondisi']);
-                        setAlatPage(1);
-                      }}
-                      className="h-10 rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs text-slate-700 outline-none focus:border-pintu-primary dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:focus:border-pintu-accent"
-                    >
-                      <option value="ALL">Semua Kondisi</option>
-                      <option value="Baik">Baik</option>
-                      <option value="Perbaikan">Perbaikan</option>
-                    </select>
-                    <select
-                      aria-label="Filter status master peralatan"
-                      value={alatStatusFilter}
-                      onChange={(e) => {
-                        setAlatStatusFilter(e.target.value as 'ALL' | PeralatanElektronik['status']);
-                        setAlatPage(1);
-                      }}
-                      className="h-10 rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs text-slate-700 outline-none focus:border-pintu-primary dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:focus:border-pintu-accent"
-                    >
-                      <option value="ALL">Semua Status</option>
-                      <option value="Tersedia">Tersedia</option>
-                      <option value="Dipinjam">Dipinjam</option>
-                    </select>
+                      {(
+                        [
+                          { id: 'ALL', label: 'Semua', count: snapshot.peralatan.length },
+                          { id: 'Tersedia', label: 'Tersedia', count: alatCounts.status.Tersedia },
+                          { id: 'Dipinjam', label: 'Dipinjam', count: alatCounts.status.Dipinjam },
+                        ] as const
+                      ).map((opt) => {
+                        const isActive = alatStatusFilter === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={isActive}
+                            onClick={() => {
+                              setAlatStatusFilter(opt.id);
+                              setAlatPage(1);
+                            }}
+                            className={`inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition md:flex-none md:min-h-[32px] md:px-3 ${
+                              isActive
+                                ? 'bg-white font-semibold text-pintu-primary shadow-sm ring-1 ring-[#E5EAF1] dark:bg-[#0C1E3A] dark:text-pintu-accent-dark dark:ring-[#29436E]'
+                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                            }`}
+                          >
+                            <span>{opt.label}</span>
+                            <span
+                              className={`font-mono-tabular text-[10px] ${
+                                isActive
+                                  ? 'text-pintu-primary/80 dark:text-pintu-accent-dark/80'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {opt.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Dropdown berlabel: selalu terlihat di desktop, dapat dibuka/tutup di mobile PWA */}
+                  <div
+                    id="alat-advanced-filters"
+                    className={`${
+                      alatFilterOpen ? 'grid' : 'hidden'
+                    } flex-1 grid-cols-1 gap-2 sm:grid-cols-2 md:grid`}
+                  >
+                    <label className="block min-w-0">
+                      <span className="mb-1 block text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+                        Kategori
+                      </span>
+                      <div className="relative">
+                        <select
+                          aria-label="Filter kategori master peralatan"
+                          value={alatKategoriFilter}
+                          onChange={(e) => {
+                            setAlatKategoriFilter(e.target.value as 'ALL' | PeralatanElektronik['kategori']);
+                            setAlatPage(1);
+                          }}
+                          className="h-10 w-full appearance-none rounded-xl border border-[#E5EAF1] bg-white pr-8 pl-3 text-xs font-medium text-slate-700 outline-none transition focus:border-pintu-primary focus:ring-2 focus:ring-pintu-primary/15 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:focus:border-pintu-accent dark:focus:ring-pintu-accent/20"
+                        >
+                          <option value="ALL">Semua Kategori ({snapshot.peralatan.length})</option>
+                          <option value="Laptop">Laptop ({alatCounts.kategori.Laptop})</option>
+                          <option value="Kamera">Kamera ({alatCounts.kategori.Kamera})</option>
+                          <option value="Proyektor">Proyektor ({alatCounts.kategori.Proyektor})</option>
+                          <option value="Audio">Audio ({alatCounts.kategori.Audio})</option>
+                          <option value="Lainnya">Lainnya ({alatCounts.kategori.Lainnya})</option>
+                        </select>
+                        <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      </div>
+                    </label>
+                    <label className="block min-w-0">
+                      <span className="mb-1 block text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+                        Kondisi
+                      </span>
+                      <div className="relative">
+                        <select
+                          aria-label="Filter kondisi master peralatan"
+                          value={alatKondisiFilter}
+                          onChange={(e) => {
+                            setAlatKondisiFilter(e.target.value as 'ALL' | PeralatanElektronik['kondisi']);
+                            setAlatPage(1);
+                          }}
+                          className="h-10 w-full appearance-none rounded-xl border border-[#E5EAF1] bg-white pr-8 pl-3 text-xs font-medium text-slate-700 outline-none transition focus:border-pintu-primary focus:ring-2 focus:ring-pintu-primary/15 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-200 dark:focus:border-pintu-accent dark:focus:ring-pintu-accent/20"
+                        >
+                          <option value="ALL">Semua Kondisi ({snapshot.peralatan.length})</option>
+                          <option value="Baik">Baik ({alatCounts.kondisi.Baik})</option>
+                          <option value="Perbaikan">Perbaikan ({alatCounts.kondisi.Perbaikan})</option>
+                        </select>
+                        <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      </div>
+                    </label>
                   </div>
                 </div>
+
+                {/* Baris 3: Ringkasan filter aktif & tombol hapus per filter */}
                 {hasAlatFilter && (
-                  <div className="flex justify-end">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5EAF1] pt-2 dark:border-[#1E3557]">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="text-slate-500 dark:text-slate-400">Filter aktif:</span>
+                      {alatSearch.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAlatSearch('');
+                            setAlatPage(1);
+                          }}
+                          className="inline-flex min-h-[26px] items-center gap-1 rounded-md border border-[#E5EAF1] bg-white px-2 py-0.5 font-medium text-slate-700 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:border-rose-900/60 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
+                        >
+                          <span className="max-w-[140px] truncate">“{alatSearch.trim()}”</span>
+                          <X className="h-3 w-3 shrink-0" />
+                        </button>
+                      )}
+                      {alatStatusFilter !== 'ALL' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAlatStatusFilter('ALL');
+                            setAlatPage(1);
+                          }}
+                          className="inline-flex min-h-[26px] items-center gap-1 rounded-md border border-[#E5EAF1] bg-white px-2 py-0.5 font-medium text-slate-700 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:border-rose-900/60 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
+                        >
+                          <span>Status: {alatStatusFilter}</span>
+                          <X className="h-3 w-3 shrink-0" />
+                        </button>
+                      )}
+                      {alatKategoriFilter !== 'ALL' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAlatKategoriFilter('ALL');
+                            setAlatPage(1);
+                          }}
+                          className="inline-flex min-h-[26px] items-center gap-1 rounded-md border border-[#E5EAF1] bg-white px-2 py-0.5 font-medium text-slate-700 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:border-rose-900/60 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
+                        >
+                          <span>Kategori: {alatKategoriFilter}</span>
+                          <X className="h-3 w-3 shrink-0" />
+                        </button>
+                      )}
+                      {alatKondisiFilter !== 'ALL' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAlatKondisiFilter('ALL');
+                            setAlatPage(1);
+                          }}
+                          className="inline-flex min-h-[26px] items-center gap-1 rounded-md border border-[#E5EAF1] bg-white px-2 py-0.5 font-medium text-slate-700 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:border-rose-900/60 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
+                        >
+                          <span>Kondisi: {alatKondisiFilter}</span>
+                          <X className="h-3 w-3 shrink-0" />
+                        </button>
+                      )}
+                    </div>
                     <button
                       type="button"
                       onClick={resetAlatFilters}
-                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-pintu-ink hover:bg-slate-100 dark:text-pintu-accent-dark dark:hover:bg-slate-800/60"
+                      className="inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-pintu-ink transition hover:bg-slate-200/70 dark:text-pintu-accent-dark dark:hover:bg-slate-800/80"
                     >
                       <RotateCcw className="h-3 w-3" />
-                      Reset Filter
+                      Reset Semua
                     </button>
                   </div>
                 )}

@@ -4,11 +4,17 @@ export interface ApiResponse<T = unknown> {
   error?: string;
 }
 
+export interface CallPintuApiOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
 export async function callPintuApi<T = unknown>(
   action: string,
   payload: Record<string, unknown> = {},
   token?: string | null,
   forceLocal = false,
+  options?: CallPintuApiOptions,
 ): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -17,14 +23,57 @@ export async function callPintuApi<T = unknown>(
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const response = await fetch('/api/gas', {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers,
-    body: JSON.stringify({ action, payload, forceLocal }),
-  });
 
-  const rawText = await response.text();
+  let controller: AbortController | null = null;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  let onExternalAbort: (() => void) | null = null;
+  let timedOut = false;
+
+  if (options?.timeoutMs || options?.signal) {
+    controller = new AbortController();
+    if (options.signal) {
+      if (options.signal.aborted) {
+        const abortErr = new Error('Permintaan dibatalkan.');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      onExternalAbort = () => controller?.abort();
+      options.signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+    if (options.timeoutMs && options.timeoutMs > 0) {
+      timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller?.abort();
+      }, options.timeoutMs);
+    }
+  }
+
+  let response: Response;
+  let rawText: string;
+  try {
+    response = await fetch('/api/gas', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({ action, payload, forceLocal }),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    rawText = await response.text();
+  } catch (err) {
+    if (timedOut) {
+      throw new Error('Server membutuhkan waktu terlalu lama untuk merespons. Silakan coba lagi.');
+    }
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw err;
+    }
+    throw err;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+    if (onExternalAbort && options?.signal) {
+      options.signal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
   let json: ApiResponse<T> | null = null;
   try {
     json = rawText ? (JSON.parse(rawText) as ApiResponse<T>) : null;

@@ -27,7 +27,7 @@ import {
   sendTestSmtpEmail,
   type EmailDispatchItem,
 } from './server/smtpService.ts';
-import { verifyFirebaseIdToken } from './server/firebaseAuth.ts';
+import { verifyFirebaseIdToken, warmUpFirebaseCerts } from './server/firebaseAuth.ts';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -1212,6 +1212,7 @@ async function startServer() {
       console.error('Auto RSS sweep failed:', err instanceof Error ? err.message : String(err));
     }
   };
+  warmUpFirebaseCerts();
   setTimeout(runSandboxReminderSweep, 15 * 1000);
   setInterval(runSandboxReminderSweep, 15 * 60 * 1000);
   setTimeout(() => {

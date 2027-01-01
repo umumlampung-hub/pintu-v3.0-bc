@@ -68,6 +68,12 @@ async function fetchGooglePublicCerts(forceRefresh = false): Promise<Record<stri
   return certs;
 }
 
+export function warmUpFirebaseCerts(): void {
+  void fetchGooglePublicCerts(false).catch(() => {
+    // Abaikan kegagalan warm-up; akan diambil ulang saat login Google pertama
+  });
+}
+
 /**
  * Cryptographically verifies a Firebase Auth ID Token (RS256) against Google's
  * official public x509 certificates without requiring a service account key.

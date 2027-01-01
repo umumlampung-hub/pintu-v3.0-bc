@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,6 +11,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Loader2,
   Lock,
   LogIn,
   LogOut,
@@ -27,8 +28,16 @@ import {
 } from 'lucide-react';
 import { usePintu } from '../context/PintuContext';
 import { useWebPush } from '../hooks/useWebPush';
+import {
+  consumeGoogleRedirectResult,
+  isGoogleAuthCancelledError,
+  signInWithGoogleRedirect,
+  warmUpFirebaseAuth,
+  type GoogleSignInPopupResult,
+} from '../services/firebaseAuth';
 import { callPintuApi } from '../services/pintuApi';
 import type { UserRole } from '../types/pintu';
+import { isStandaloneDisplayMode } from '../utils/pushNotifications';
 import { AvatarCropModal } from './AvatarCropModal';
 import { UserAvatar } from './UserAvatar';
 
@@ -100,6 +109,11 @@ export const AuthModals: React.FC = () => {
   const [regAvatar, setRegAvatar] = useState('');
   const [googleRegToken, setGoogleRegToken] = useState('');
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleStage, setGoogleStage] = useState<'idle' | 'popup' | 'verify' | 'redirect'>('idle');
+  const [googleSlowHint, setGoogleSlowHint] = useState(false);
+  const googleAbortRef = useRef<AbortController | null>(null);
+  const googleSlowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isPwaStandalone = isStandaloneDisplayMode();
 
   // Forgot password state
   const [forgotEmail, setForgotEmail] = useState('');
@@ -153,6 +167,89 @@ export const AuthModals: React.FC = () => {
       }
     };
   }, [cropModal]);
+
+  // Pre-warm Firebase Auth saat modal login dibuka agar tidak tertunda saat tombol Google diketuk
+  useEffect(() => {
+    if (authModalMode === 'login') {
+      warmUpFirebaseAuth();
+    } else if (googleAbortRef.current) {
+      googleAbortRef.current.abort();
+      googleAbortRef.current = null;
+    }
+  }, [authModalMode]);
+
+  useEffect(() => {
+    return () => {
+      if (googleSlowTimerRef.current) clearTimeout(googleSlowTimerRef.current);
+      if (googleAbortRef.current) googleAbortRef.current.abort();
+    };
+  }, []);
+
+  const applyGoogleLoginStep = (res: Awaited<ReturnType<typeof loginWithGoogle>>) => {
+    if (res.status === 'role_selection') {
+      setAuthModalMode('login');
+      setRoleChoiceState({
+        roleSelectionToken: res.roleSelectionToken,
+        availableRoles: res.availableRoles,
+        selectedRole: res.availableRoles[0] || 'Pegawai',
+        userPreview: res.userPreview,
+      });
+      setPassword('');
+      return;
+    }
+    if (res.status === 'needs_registration') {
+      setRoleChoiceState(null);
+      setRegNama(res.nama || '');
+      setRegEmail(res.email || '');
+      setRegAvatar(res.avatarUrl || '');
+      setRegPassword('');
+      setGoogleRegToken(res.idToken);
+      setAuthModalMode('register');
+      notify(
+        'info',
+        'Akun Google belum terdaftar di PINTU. Silakan lengkapi data registrasi untuk menunggu persetujuan Admin.',
+      );
+      return;
+    }
+    setRoleChoiceState(null);
+    setUsername('');
+    setPassword('');
+  };
+
+  // Tangani hasil login Google Redirect (hanya berjalan jika user sebelumnya memilih "Gunakan Redirect")
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const outcome = await consumeGoogleRedirectResult();
+      if (!active || !outcome.pending) return;
+      if (outcome.error) {
+        setAuthModalMode('login');
+        notify('error', outcome.error);
+        return;
+      }
+      if (!outcome.result) return;
+      setAuthModalMode('login');
+      setGoogleLoading(true);
+      setGoogleStage('verify');
+      try {
+        const res = await loginWithGoogle({ preAuthResult: outcome.result as GoogleSignInPopupResult });
+        if (active) applyGoogleLoginStep(res);
+      } catch (err) {
+        if (active && !isGoogleAuthCancelledError(err)) {
+          notify('error', err instanceof Error ? err.message : 'Gagal memverifikasi login Google.');
+        }
+      } finally {
+        if (active) {
+          setGoogleLoading(false);
+          setGoogleStage('idle');
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (authModalMode !== 'profile' || !currentUser?.username) return;
@@ -273,41 +370,68 @@ export const AuthModals: React.FC = () => {
     }
   };
 
-  const handleGoogleLogin = async () => {
+  const cancelGoogleLogin = () => {
+    if (googleSlowTimerRef.current) {
+      clearTimeout(googleSlowTimerRef.current);
+      googleSlowTimerRef.current = null;
+    }
+    if (googleAbortRef.current) {
+      googleAbortRef.current.abort();
+      googleAbortRef.current = null;
+    }
+    setGoogleLoading(false);
+    setGoogleStage('idle');
+    setGoogleSlowHint(false);
+  };
+
+  const handleGoogleRedirectLogin = async () => {
+    cancelGoogleLogin();
     setGoogleLoading(true);
+    setGoogleStage('redirect');
     try {
-      const res = await loginWithGoogle();
-      if (res.status === 'role_selection') {
-        setRoleChoiceState({
-          roleSelectionToken: res.roleSelectionToken,
-          availableRoles: res.availableRoles,
-          selectedRole: res.availableRoles[0] || 'Pegawai',
-          userPreview: res.userPreview,
-        });
-        setPassword('');
-        return;
-      }
-      if (res.status === 'needs_registration') {
-        setRoleChoiceState(null);
-        setRegNama(res.nama || '');
-        setRegEmail(res.email || '');
-        setRegAvatar(res.avatarUrl || '');
-        setRegPassword('');
-        setGoogleRegToken(res.idToken);
-        setAuthModalMode('register');
-        notify(
-          'info',
-          'Akun Google belum terdaftar di PINTU. Silakan lengkapi data registrasi untuk menunggu persetujuan Admin.',
-        );
-        return;
-      }
-      setRoleChoiceState(null);
-      setUsername('');
-      setPassword('');
+      await signInWithGoogleRedirect();
     } catch (err) {
+      setGoogleLoading(false);
+      setGoogleStage('idle');
+      notify('error', err instanceof Error ? err.message : 'Gagal mengalihkan ke login Google.');
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    cancelGoogleLogin();
+    const controller = new AbortController();
+    googleAbortRef.current = controller;
+    setGoogleLoading(true);
+    setGoogleStage('popup');
+    setGoogleSlowHint(false);
+    googleSlowTimerRef.current = setTimeout(() => {
+      setGoogleSlowHint(true);
+    }, 3500);
+    try {
+      const res = await loginWithGoogle({
+        signal: controller.signal,
+        onStage: (stage) => {
+          if (googleAbortRef.current === controller) {
+            setGoogleStage(stage);
+          }
+        },
+      });
+      if (googleAbortRef.current !== controller) return;
+      applyGoogleLoginStep(res);
+    } catch (err) {
+      if (isGoogleAuthCancelledError(err)) return;
       notify('error', err instanceof Error ? err.message : 'Gagal masuk dengan akun Google.');
     } finally {
-      setGoogleLoading(false);
+      if (googleSlowTimerRef.current) {
+        clearTimeout(googleSlowTimerRef.current);
+        googleSlowTimerRef.current = null;
+      }
+      if (googleAbortRef.current === controller) {
+        googleAbortRef.current = null;
+        setGoogleLoading(false);
+        setGoogleStage('idle');
+        setGoogleSlowHint(false);
+      }
     }
   };
 
@@ -926,28 +1050,72 @@ export const AuthModals: React.FC = () => {
                         type="button"
                         disabled={submitting || googleLoading}
                         onClick={handleGoogleLogin}
-                        className="inline-flex h-10 w-full items-center justify-center gap-2.5 rounded-full border border-[#DFE4EC] bg-white px-5 text-sm font-semibold text-slate-700 shadow-xs transition hover:border-pintu-primary/40 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pintu-accent/50 disabled:opacity-50 dark:border-[#243B61] dark:bg-[#091830] dark:text-slate-100 dark:hover:border-pintu-accent/60 dark:hover:bg-[#132645]"
+                        className="inline-flex h-10 w-full items-center justify-center gap-2.5 rounded-full border border-[#DFE4EC] bg-white px-5 text-sm font-semibold text-slate-700 shadow-xs transition hover:border-pintu-primary/40 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pintu-accent/50 disabled:opacity-60 dark:border-[#243B61] dark:bg-[#091830] dark:text-slate-100 dark:hover:border-pintu-accent/60 dark:hover:bg-[#132645]"
                       >
-                        <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                          <path
-                            fill="#4285F4"
-                            d="M23.52 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.58-5.17 3.58-8.83z"
-                          />
-                          <path
-                            fill="#34A853"
-                            d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.27v3.11A12 12 0 0 0 12 24z"
-                          />
-                          <path
-                            fill="#FBBC05"
-                            d="M5.28 14.3a7.2 7.2 0 0 1 0-4.6V6.59H1.27a12 12 0 0 0 0 10.82l4.01-3.11z"
-                          />
-                          <path
-                            fill="#EA4335"
-                            d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.59l4.01 3.11C6.23 6.86 8.88 4.75 12 4.75z"
-                          />
-                        </svg>
-                        <span>{googleLoading ? 'Menghubungkan Google...' : 'Masuk dengan Google'}</span>
+                        {googleLoading ? (
+                          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-pintu-primary dark:text-pintu-accent" />
+                        ) : (
+                          <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                            <path
+                              fill="#4285F4"
+                              d="M23.52 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.58-5.17 3.58-8.83z"
+                            />
+                            <path
+                              fill="#34A853"
+                              d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.27v3.11A12 12 0 0 0 12 24z"
+                            />
+                            <path
+                              fill="#FBBC05"
+                              d="M5.28 14.3a7.2 7.2 0 0 1 0-4.6V6.59H1.27a12 12 0 0 0 0 10.82l4.01-3.11z"
+                            />
+                            <path
+                              fill="#EA4335"
+                              d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.59l4.01 3.11C6.23 6.86 8.88 4.75 12 4.75z"
+                            />
+                          </svg>
+                        )}
+                        <span>
+                          {googleStage === 'popup'
+                            ? 'Menunggu jendela Google...'
+                            : googleStage === 'verify'
+                              ? 'Memverifikasi akun...'
+                              : googleStage === 'redirect'
+                                ? 'Mengalihkan ke Google...'
+                                : 'Masuk dengan Google'}
+                        </span>
                       </button>
+
+                      {googleLoading && googleStage !== 'redirect' && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] px-3 py-2 text-[11px] text-slate-600 dark:border-[#1E3557] dark:bg-[#091830]/70 dark:text-slate-300">
+                          <span className="min-w-0 flex-1">
+                            {googleSlowHint
+                              ? isPwaStandalone
+                                ? 'Popup lambat di PWA? Coba metode Redirect atau batalkan.'
+                                : 'Proses login membutuhkan waktu lebih lama dari biasanya.'
+                              : googleStage === 'verify'
+                                ? 'Memeriksa akun Google Anda di server PINTU...'
+                                : 'Pilih akun Google Anda pada jendela yang terbuka.'}
+                          </span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {(googleSlowHint || isPwaStandalone) && googleStage === 'popup' && (
+                              <button
+                                type="button"
+                                onClick={handleGoogleRedirectLogin}
+                                className="rounded-md border border-pintu-primary/30 bg-white px-2 py-1 font-semibold text-pintu-ink hover:bg-pintu-primary/5 dark:border-pintu-accent/40 dark:bg-[#0C1E3A] dark:text-pintu-accent-dark"
+                              >
+                                Gunakan Redirect
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={cancelGoogleLogin}
+                              className="rounded-md border border-[#E5EAF1] bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-100 dark:border-[#243B61] dark:bg-[#0C1E3A] dark:text-slate-200 dark:hover:bg-slate-800"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     <p className="pt-1 text-center text-xs text-slate-500 dark:text-slate-400">

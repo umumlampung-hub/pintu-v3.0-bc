@@ -18,7 +18,10 @@ clientsClaim();
 precacheAndRoute(self.__WB_MANIFEST || []);
 
 registerRoute(
-  ({ request }) => request.mode === 'navigate',
+  ({ request, url }) =>
+    request.mode === 'navigate' &&
+    !url.pathname.startsWith('/api/') &&
+    !url.pathname.startsWith('/__/auth'),
   new NetworkFirst({
     cacheName: 'pintu-html-navigation',
     networkTimeoutSeconds: 4,

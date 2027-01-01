@@ -1,8 +1,10 @@
 import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type Auth,
 } from 'firebase/auth';
@@ -30,6 +32,9 @@ const firebaseConfig = {
     import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || DEFAULT_FIREBASE_CONFIG.measurementId,
 };
 
+const GOOGLE_REDIRECT_PENDING_KEY = 'pintu:google_redirect_pending';
+const DEFAULT_POPUP_TIMEOUT_MS = 45000;
+
 let cachedApp: FirebaseApp | null = null;
 let cachedAuth: Auth | null = null;
 
@@ -40,11 +45,37 @@ function getFirebaseAuthInstance(): Auth {
   return cachedAuth;
 }
 
+function createGoogleProvider(): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  return provider;
+}
+
+export function warmUpFirebaseAuth(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    getFirebaseAuthInstance();
+  } catch {
+    // Abaikan error warm-up agar modal login tetap bisa dibuka normal
+  }
+}
+
 export interface GoogleSignInPopupResult {
   idToken: string;
   email: string;
   displayName: string;
   photoURL: string;
+}
+
+export class GoogleAuthCancelledError extends Error {
+  constructor(message = 'Login Google dibatalkan.') {
+    super(message);
+    this.name = 'GoogleAuthCancelledError';
+  }
+}
+
+export function isGoogleAuthCancelledError(err: unknown): boolean {
+  return err instanceof GoogleAuthCancelledError || (err instanceof Error && err.name === 'AbortError');
 }
 
 function mapFirebaseAuthError(err: unknown): string {
@@ -58,7 +89,7 @@ function mapFirebaseAuthError(err: unknown): string {
     case 'auth/cancelled-popup-request':
       return 'Permintaan login Google sebelumnya dibatalkan.';
     case 'auth/popup-blocked':
-      return 'Popup login Google diblokir oleh browser. Izinkan popup untuk situs ini lalu coba kembali.';
+      return 'Popup login Google diblokir oleh browser/PWA. Coba tombol "Gunakan Redirect" atau izinkan popup.';
     case 'auth/unauthorized-domain':
       return 'Domain aplikasi ini belum terdaftar di Authorized Domains pada Firebase Console (Authentication → Settings → Authorized domains).';
     case 'auth/operation-not-allowed':
@@ -74,21 +105,145 @@ function mapFirebaseAuthError(err: unknown): string {
   }
 }
 
-export async function signInWithGooglePopup(): Promise<GoogleSignInPopupResult> {
+export async function signInWithGooglePopup(options?: {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}): Promise<GoogleSignInPopupResult> {
+  if (options?.signal?.aborted) {
+    throw new GoogleAuthCancelledError();
+  }
   const auth = getFirebaseAuthInstance();
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: 'select_account' });
-  try {
-    const credential = await signInWithPopup(auth, provider);
-    const idToken = await credential.user.getIdToken(true);
+  const provider = createGoogleProvider();
+  const timeoutMs = Math.max(5000, options?.timeoutMs ?? DEFAULT_POPUP_TIMEOUT_MS);
+
+  const popupPromise = signInWithPopup(auth, provider).then(async (credential) => {
+    // Gunakan token segar bawaan hasil sign-in (false) agar tidak menambah round-trip jaringan
+    const idToken = await credential.user.getIdToken(false);
     return {
       idToken,
       email: String(credential.user.email || '').trim().toLowerCase(),
       displayName: String(credential.user.displayName || '').trim(),
       photoURL: String(credential.user.photoURL || '').trim(),
     };
+  });
+  // Cegah unhandled rejection jika promise selesai setelah timeout/batal
+  popupPromise.catch(() => {});
+
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  let onAbort: (() => void) | null = null;
+
+  try {
+    return await new Promise<GoogleSignInPopupResult>((resolve, reject) => {
+      timeoutId = setTimeout(() => {
+        reject(
+          new Error(
+            'Jendela login Google tidak merespons (timeout). Di PWA, coba gunakan tombol "Gunakan Redirect".',
+          ),
+        );
+      }, timeoutMs);
+
+      if (options?.signal) {
+        onAbort = () => {
+          reject(new GoogleAuthCancelledError());
+        };
+        options.signal.addEventListener('abort', onAbort, { once: true });
+      }
+
+      popupPromise.then(resolve, (err) => {
+        if (options?.signal?.aborted) {
+          reject(new GoogleAuthCancelledError());
+          return;
+        }
+        reject(new Error(mapFirebaseAuthError(err)));
+      });
+    });
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+    if (onAbort && options?.signal) {
+      options.signal.removeEventListener('abort', onAbort);
+    }
+  }
+}
+
+export async function signInWithGoogleRedirect(): Promise<void> {
+  const auth = getFirebaseAuthInstance();
+  const provider = createGoogleProvider();
+  try {
+    sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, String(Date.now()));
+  } catch {
+    // Abaikan error sessionStorage private mode
+  }
+  try {
+    await signInWithRedirect(auth, provider);
   } catch (err) {
+    try {
+      sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+    } catch {
+      // ignore
+    }
     throw new Error(mapFirebaseAuthError(err));
+  }
+}
+
+export async function consumeGoogleRedirectResult(): Promise<{
+  pending: boolean;
+  result: GoogleSignInPopupResult | null;
+  error?: string;
+}> {
+  if (typeof window === 'undefined') return { pending: false, result: null };
+  let flaggedAt = '';
+  try {
+    flaggedAt = sessionStorage.getItem(GOOGLE_REDIRECT_PENDING_KEY) || '';
+  } catch {
+    return { pending: false, result: null };
+  }
+  if (!flaggedAt) return { pending: false, result: null };
+
+  // Hapus penanda lebih dulu agar tidak berulang jika user menutup halaman
+  try {
+    sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+  } catch {
+    // ignore
+  }
+
+  // Abaikan flag usang (> 10 menit)
+  const ageMs = Date.now() - Number(flaggedAt || 0);
+  if (!Number.isFinite(ageMs) || ageMs > 10 * 60 * 1000) {
+    return { pending: false, result: null };
+  }
+
+  try {
+    const auth = getFirebaseAuthInstance();
+    const credential = await Promise.race([
+      getRedirectResult(auth),
+      new Promise<null>((_, reject) =>
+        setTimeout(() => reject(new Error('Verifikasi hasil redirect Google melebihi batas waktu.')), 15000),
+      ),
+    ]);
+    if (!credential) {
+      return {
+        pending: true,
+        result: null,
+        error:
+          'Sesi login redirect Google tidak kembali dari browser. Pada beberapa perangkat PWA, silakan coba login kembali atau masuk dengan email & kata sandi.',
+      };
+    }
+    const idToken = await credential.user.getIdToken(false);
+    return {
+      pending: true,
+      result: {
+        idToken,
+        email: String(credential.user.email || '').trim().toLowerCase(),
+        displayName: String(credential.user.displayName || '').trim(),
+        photoURL: String(credential.user.photoURL || '').trim(),
+      },
+    };
+  } catch (err) {
+    return {
+      pending: true,
+      result: null,
+      error: mapFirebaseAuthError(err),
+    };
   }
 }
 

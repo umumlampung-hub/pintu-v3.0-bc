@@ -205,6 +205,7 @@ export const PengaturanView: React.FC = () => {
   const [carBbm, setCarBbm] = useState(13.5);
   const [carStatus, setCarStatus] = useState<Kendaraan['status']>('Tersedia');
   const [carSubmitting, setCarSubmitting] = useState(false);
+  const [kendaraanPage, setKendaraanPage] = useState(1);
 
   const [editingAlat, setEditingAlat] = useState<PeralatanElektronik | null>(null);
   const [alatKode, setAlatKode] = useState('');
@@ -225,6 +226,7 @@ export const PengaturanView: React.FC = () => {
   const [driverNoWa, setDriverNoWa] = useState('');
   const [driverStatus, setDriverStatus] = useState<Driver['status']>('Siaga');
   const [driverSubmitting, setDriverSubmitting] = useState(false);
+  const [driverPage, setDriverPage] = useState(1);
 
   const [editingAtk, setEditingAtk] = useState<ATKMasterItem | null>(null);
   const [atkKode, setAtkKode] = useState('');
@@ -241,6 +243,7 @@ export const PengaturanView: React.FC = () => {
   const [atkImportError, setAtkImportError] = useState('');
   const [atkImportParsing, setAtkImportParsing] = useState(false);
   const [atkImportSubmitting, setAtkImportSubmitting] = useState(false);
+  const [atkPage, setAtkPage] = useState(1);
 
   const [editingRumdin, setEditingRumdin] = useState<RumahDinas | null>(null);
   const [rumdinKode, setRumdinKode] = useState('');
@@ -249,12 +252,14 @@ export const PengaturanView: React.FC = () => {
   const [rumdinTipe, setRumdinTipe] = useState('Tipe C / 90 m²');
   const [rumdinStatusKondisi, setRumdinStatusKondisi] = useState<RumahDinas['statusKondisi']>('Baik/Layak Huni');
   const [rumdinSubmitting, setRumdinSubmitting] = useState(false);
+  const [rumdinPage, setRumdinPage] = useState(1);
 
   const [editingKat, setEditingKat] = useState<KategoriKegiatan | null>(null);
   const [katNama, setKatNama] = useState('');
   const [katWarna, setKatWarna] = useState('#092653');
   const [katDeskripsi, setKatDeskripsi] = useState('');
   const [katSubmitting, setKatSubmitting] = useState(false);
+  const [kategoriPage, setKategoriPage] = useState(1);
 
   const [editingRoom, setEditingRoom] = useState<Ruangan | null>(null);
   const [roomNama, setRoomNama] = useState('');
@@ -1846,6 +1851,11 @@ export const PengaturanView: React.FC = () => {
   const pagedAudit = paginateList(filteredAuditLogs, auditPage, 10);
   const pagedAuthLogs = paginateList(filteredAuthLogs, authLogPage, 10);
   const pagedPeralatan = paginateList(filteredPeralatan, alatPage, 10);
+  const pagedKendaraan = paginateList(snapshot.kendaraan, kendaraanPage, 10);
+  const pagedDrivers = paginateList(snapshot.drivers, driverPage, 10);
+  const pagedAtk = paginateList(snapshot.atkMaster, atkPage, 10);
+  const pagedRumdin = paginateList(snapshot.rumahDinas, rumdinPage, 10);
+  const pagedKategori = paginateList(snapshot.kategoriKegiatan, kategoriPage, 10);
   const currentGasScript = gasBundle.find((f) => f.name === selectedGasFile);
 
   const TEST_CHECKLIST = [
@@ -3242,8 +3252,9 @@ export const PengaturanView: React.FC = () => {
                 Belum ada data kendaraan dinas. Gunakan form di bawah untuk merekam armada pertama.
               </div>
             ) : (
-              <div className="space-y-2 text-xs">
-                {snapshot.kendaraan.map((k) => {
+              <>
+                <div className="space-y-2 text-xs">
+                  {pagedKendaraan.rows.map((k) => {
                   const statusTone =
                     k.status === 'Tersedia'
                       ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
@@ -3301,8 +3312,15 @@ export const PengaturanView: React.FC = () => {
                       </div>
                     </div>
                   );
-                })}
-              </div>
+                  })}
+                </div>
+                <PaginationControls
+                  page={pagedKendaraan.safePage}
+                  totalPages={pagedKendaraan.totalPages}
+                  totalItems={snapshot.kendaraan.length}
+                  onPageChange={setKendaraanPage}
+                />
+              </>
             )}
 
             <form
@@ -3759,8 +3777,9 @@ export const PengaturanView: React.FC = () => {
                 Belum ada data driver tercatat. Gunakan form di bawah ini untuk merekam driver pertama.
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
-                {snapshot.drivers.map((drv) => {
+              <>
+                <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
+                  {pagedDrivers.rows.map((drv) => {
                   const statusTone =
                     drv.status === 'Siaga'
                       ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
@@ -3806,8 +3825,15 @@ export const PengaturanView: React.FC = () => {
                       </div>
                     </div>
                   );
-                })}
-              </div>
+                  })}
+                </div>
+                <PaginationControls
+                  page={pagedDrivers.safePage}
+                  totalPages={pagedDrivers.totalPages}
+                  totalItems={snapshot.drivers.length}
+                  onPageChange={setDriverPage}
+                />
+              </>
             )}
 
             <form
@@ -3955,8 +3981,9 @@ export const PengaturanView: React.FC = () => {
               Belum ada data item ATK. Gunakan form di bawah untuk merekam item pertama.
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
-              {snapshot.atkMaster.map((m) => {
+            <>
+              <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
+                {pagedAtk.rows.map((m) => {
                 const isLowStock = m.stokSaatIni <= m.stokMinimal;
                 const isBeingEdited = editingAtk?.atkId === m.atkId;
                 return (
@@ -4019,8 +4046,15 @@ export const PengaturanView: React.FC = () => {
                     </div>
                   </div>
                 );
-              })}
-            </div>
+                })}
+              </div>
+              <PaginationControls
+                page={pagedAtk.safePage}
+                totalPages={pagedAtk.totalPages}
+                totalItems={snapshot.atkMaster.length}
+                onPageChange={setAtkPage}
+              />
+            </>
           )}
 
           <form
@@ -4158,8 +4192,9 @@ export const PengaturanView: React.FC = () => {
               Belum ada data rumah dinas. Gunakan form di bawah untuk merekam unit pertama.
             </div>
           ) : (
-            <div className="space-y-2 text-xs">
-              {snapshot.rumahDinas.map((r) => {
+            <>
+              <div className="space-y-2 text-xs">
+                {pagedRumdin.rows.map((r) => {
                 const statusTone =
                   r.statusKondisi === 'Baik/Layak Huni' || r.statusKondisi === 'Layak Huni'
                     ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
@@ -4218,8 +4253,15 @@ export const PengaturanView: React.FC = () => {
                     </div>
                   </div>
                 );
-              })}
-            </div>
+                })}
+              </div>
+              <PaginationControls
+                page={pagedRumdin.safePage}
+                totalPages={pagedRumdin.totalPages}
+                totalItems={snapshot.rumahDinas.length}
+                onPageChange={setRumdinPage}
+              />
+            </>
           )}
 
           <form
@@ -4358,8 +4400,9 @@ export const PengaturanView: React.FC = () => {
               Belum ada kategori agenda. Gunakan form di bawah untuk merekam kategori pertama.
             </div>
           ) : (
-            <div className="space-y-2 text-xs">
-              {snapshot.kategoriKegiatan.map((k) => {
+            <>
+              <div className="space-y-2 text-xs">
+                {pagedKategori.rows.map((k) => {
                 const isBeingEdited = editingKat?.kategoriId === k.kategoriId;
                 return (
                   <div
@@ -4409,8 +4452,15 @@ export const PengaturanView: React.FC = () => {
                     </div>
                   </div>
                 );
-              })}
-            </div>
+                })}
+              </div>
+              <PaginationControls
+                page={pagedKategori.safePage}
+                totalPages={pagedKategori.totalPages}
+                totalItems={snapshot.kategoriKegiatan.length}
+                onPageChange={setKategoriPage}
+              />
+            </>
           )}
 
           <form

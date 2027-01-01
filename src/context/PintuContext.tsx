@@ -2280,7 +2280,20 @@ export const PintuProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             createdAt: nowIso,
           };
         } else if (action === 'updateProfile') {
-          syntheticResult = { ...(actor || {}), ...effectivePayload };
+          const allowedPatch: Record<string, unknown> = {};
+          if (effectivePayload.username !== undefined) {
+            allowedPatch.username = String(effectivePayload.username ?? '').trim().toLowerCase();
+          }
+          if (effectivePayload.email !== undefined) {
+            allowedPatch.email = String(effectivePayload.email ?? '').trim().toLowerCase();
+          }
+          if (effectivePayload.noWa !== undefined) {
+            allowedPatch.noWa = String(effectivePayload.noWa ?? '').trim().replace(/[\s\-()+]/g, '');
+          }
+          if (effectivePayload.avatarUrl !== undefined) {
+            allowedPatch.avatarUrl = String(effectivePayload.avatarUrl ?? '');
+          }
+          syntheticResult = { ...(actor || {}), ...allowedPatch };
         } else if (
           action === 'changePassword' ||
           action === 'manageUser' ||

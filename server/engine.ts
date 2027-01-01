@@ -2068,13 +2068,91 @@ export class PintuEngine {
         if (!actor) throw new Error('Sesi tidak valid.');
         const user = this.state.snapshot.users.find((u) => u.userId === actor.userId);
         if (!user) throw new Error('Pengguna tidak ditemukan.');
-        if (payload.nama) user.nama = String(payload.nama);
-        if (payload.noWa !== undefined) user.noWa = String(payload.noWa);
-        if (payload.avatarUrl !== undefined) {
-          user.avatarUrl = this.sanitizeAvatarUrlInput(payload.avatarUrl);
+
+        const changedFields: string[] = [];
+        const authChanges: string[] = [];
+
+        if (payload.username !== undefined) {
+          const nextUsername = String(payload.username ?? '').trim().toLowerCase();
+          if (!/^[a-z0-9._-]{3,40}$/.test(nextUsername)) {
+            throw new Error('Username hanya boleh berisi huruf kecil, angka, titik, garis bawah, atau tanda hubung (3–40 karakter).');
+          }
+          const dupUsername = this.state.snapshot.users.some(
+            (u) =>
+              u.userId !== actor.userId &&
+              String(u.username || '').trim().toLowerCase() === nextUsername,
+          );
+          if (dupUsername) {
+            throw new Error('Username sudah digunakan oleh akun lain.');
+          }
+          const prevUsername = String(user.username || '').trim().toLowerCase();
+          if (nextUsername !== prevUsername) {
+            user.username = nextUsername;
+            changedFields.push('username');
+            authChanges.push(`username: ${prevUsername || '-'} → ${nextUsername}`);
+          }
         }
-        this.addAudit(actor, 'Profil', 'UPDATE', actor.userId, 'Pembaruan profil pengguna');
-        this.persist();
+
+        if (payload.email !== undefined) {
+          const nextEmail = String(payload.email ?? '').trim().toLowerCase();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+            throw new Error('Format email tidak valid.');
+          }
+          const dupEmail = this.state.snapshot.users.some(
+            (u) =>
+              u.userId !== actor.userId &&
+              String(u.email || '').trim().toLowerCase() === nextEmail,
+          );
+          if (dupEmail) {
+            throw new Error('Email sudah digunakan oleh akun lain.');
+          }
+          const prevEmail = String(user.email || '').trim().toLowerCase();
+          if (nextEmail !== prevEmail) {
+            user.email = nextEmail;
+            changedFields.push('email');
+            authChanges.push(`email: ${prevEmail || '-'} → ${nextEmail}`);
+          }
+        }
+
+        if (payload.noWa !== undefined) {
+          const rawWa = String(payload.noWa ?? '').trim();
+          let nextWa = '';
+          if (rawWa) {
+            const cleanedWa = rawWa.replace(/[\s\-()+]/g, '');
+            if (!/^\d{8,16}$/.test(cleanedWa)) {
+              throw new Error('Nomor WhatsApp harus berisi 8–16 digit angka.');
+            }
+            nextWa = cleanedWa;
+          }
+          const prevWa = String(user.noWa ?? '').trim();
+          if (nextWa !== prevWa) {
+            user.noWa = nextWa;
+            changedFields.push('nomor WhatsApp');
+          }
+        }
+
+        if (payload.avatarUrl !== undefined) {
+          const nextAvatar = this.sanitizeAvatarUrlInput(payload.avatarUrl);
+          if (nextAvatar !== String(user.avatarUrl || '')) {
+            user.avatarUrl = nextAvatar;
+            changedFields.push('foto profil');
+          }
+        }
+
+        if (changedFields.length > 0) {
+          this.addAudit(
+            { userId: actor.userId, nama: user.nama || actor.nama },
+            'Profil',
+            'UPDATE',
+            actor.userId,
+            `Pembaruan profil mandiri: ${changedFields.join(', ')}`,
+          );
+          if (authChanges.length > 0) {
+            this.addAuthLog(user.username, 'PROFILE_UPDATE', true, `Perubahan ${authChanges.join('; ')}`);
+          }
+          this.persist();
+        }
+
         return { ...user, roles: actor.roles, availableRoles: [...user.roles] };
       }
 

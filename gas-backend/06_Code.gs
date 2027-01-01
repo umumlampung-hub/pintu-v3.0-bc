@@ -294,23 +294,96 @@ function doPost(e) {
         );
 
       case 'updateProfile':
+        var allProfUsers = readTable_('DB_CORE', 'Users');
+        var rawProfUser = null;
+        for (var pui = 0; pui < allProfUsers.length; pui++) {
+          if (String(allProfUsers[pui].userId) === String(actor.userId)) {
+            rawProfUser = allProfUsers[pui];
+            break;
+          }
+        }
+        if (!rawProfUser) {
+          throw new Error('Pengguna tidak ditemukan.');
+        }
+
         var profUpd = {};
-        if (payload.nama) profUpd.nama = String(payload.nama).trim();
-        if (payload.noWa !== undefined) profUpd.noWa = String(payload.noWa || '');
+        var profChanged = [];
+        var profAuthChanges = [];
+
+        if (payload.username !== undefined) {
+          var nextUsername = String(payload.username === null ? '' : payload.username).trim().toLowerCase();
+          if (!/^[a-z0-9._-]{3,40}$/.test(nextUsername)) {
+            throw new Error('Username hanya boleh berisi huruf kecil, angka, titik, garis bawah, atau tanda hubung (3–40 karakter).');
+          }
+          for (var puj = 0; puj < allProfUsers.length; puj++) {
+            if (
+              String(allProfUsers[puj].userId) !== String(actor.userId) &&
+              String(allProfUsers[puj].username || '').trim().toLowerCase() === nextUsername
+            ) {
+              throw new Error('Username sudah digunakan oleh akun lain.');
+            }
+          }
+          var prevUsername = String(rawProfUser.username || '').trim().toLowerCase();
+          if (nextUsername !== prevUsername) {
+            profUpd.username = nextUsername;
+            profChanged.push('username');
+            profAuthChanges.push('username: ' + (prevUsername || '-') + ' → ' + nextUsername);
+          }
+        }
+
+        if (payload.email !== undefined) {
+          var nextEmail = String(payload.email === null ? '' : payload.email).trim().toLowerCase();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+            throw new Error('Format email tidak valid.');
+          }
+          for (var puk = 0; puk < allProfUsers.length; puk++) {
+            if (
+              String(allProfUsers[puk].userId) !== String(actor.userId) &&
+              String(allProfUsers[puk].email || '').trim().toLowerCase() === nextEmail
+            ) {
+              throw new Error('Email sudah digunakan oleh akun lain.');
+            }
+          }
+          var prevEmail = String(rawProfUser.email || '').trim().toLowerCase();
+          if (nextEmail !== prevEmail) {
+            profUpd.email = nextEmail;
+            profChanged.push('email');
+            profAuthChanges.push('email: ' + (prevEmail || '-') + ' → ' + nextEmail);
+          }
+        }
+
+        if (payload.noWa !== undefined) {
+          var rawProfWa = String(payload.noWa === null ? '' : payload.noWa).trim();
+          var nextProfWa = '';
+          if (rawProfWa) {
+            var cleanedProfWa = rawProfWa.replace(/[\s\-()+]/g, '');
+            if (!/^\d{8,16}$/.test(cleanedProfWa)) {
+              throw new Error('Nomor WhatsApp harus berisi 8–16 digit angka.');
+            }
+            nextProfWa = cleanedProfWa;
+          }
+          var prevProfWa = String(rawProfUser.noWa === undefined || rawProfUser.noWa === null ? '' : rawProfUser.noWa).trim();
+          if (nextProfWa !== prevProfWa) {
+            profUpd.noWa = nextProfWa;
+            profChanged.push('nomor WhatsApp');
+          }
+        }
+
         if (payload.avatarUrl !== undefined) {
           var rawProfAvatar = String(payload.avatarUrl || '').trim();
+          var nextProfAvatar = '';
           if (!rawProfAvatar) {
-            profUpd.avatarUrl = '';
+            nextProfAvatar = '';
           } else if (rawProfAvatar.indexOf('data:image/') === 0) {
             if (!/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(rawProfAvatar)) {
               throw new Error('Format gambar profil tidak valid. Gunakan JPG, PNG, WebP, atau GIF.');
             }
             if (rawProfAvatar.length <= 45000) {
-              profUpd.avatarUrl = rawProfAvatar;
+              nextProfAvatar = rawProfAvatar;
             } else {
               var pAvExt = rawProfAvatar.indexOf('data:image/webp') === 0 ? '.webp' : '.jpg';
               var pAvId = savePrivateDriveFile_(rawProfAvatar, 'avatar_' + actor.userId + pAvExt, 'FotoProfil');
-              profUpd.avatarUrl = pAvId ? ('drive:' + pAvId) : '';
+              nextProfAvatar = pAvId ? ('drive:' + pAvId) : '';
             }
           } else if (
             rawProfAvatar.indexOf('https://') === 0 ||
@@ -318,17 +391,29 @@ function doPost(e) {
             (rawProfAvatar.indexOf('/') === 0 && rawProfAvatar.indexOf('//') !== 0) ||
             rawProfAvatar.indexOf('drive:') === 0
           ) {
-            profUpd.avatarUrl = rawProfAvatar;
+            nextProfAvatar = rawProfAvatar;
           } else {
             throw new Error('Format foto profil tidak valid. Gunakan gambar JPG, PNG, atau WebP.');
           }
+          if (nextProfAvatar !== String(rawProfUser.avatarUrl || '')) {
+            profUpd.avatarUrl = nextProfAvatar;
+            profChanged.push('foto profil');
+          }
         }
-        var updatedProf = updateRecordById_('DB_CORE', 'Users', 'userId', actor.userId, profUpd);
+
+        var updatedProf = profChanged.length > 0
+          ? updateRecordById_('DB_CORE', 'Users', 'userId', actor.userId, profUpd)
+          : rawProfUser;
         var sanitizedProf = sanitizeUser_(updatedProf);
         sanitizedProf.avatarUrl = typeof resolveAvatarUrl_ === 'function' ? resolveAvatarUrl_(updatedProf.avatarUrl) : sanitizedProf.avatarUrl;
         sanitizedProf.availableRoles = actor.availableRoles ? actor.availableRoles.slice() : sanitizedProf.roles.slice();
         sanitizedProf.roles = roles.slice();
-        recordAudit_(actor.userId, actor.nama, 'Profil', 'UPDATE', actor.userId, 'Pembaruan profil pengguna');
+        if (profChanged.length > 0) {
+          recordAudit_(actor.userId, sanitizedProf.nama || actor.nama, 'Profil', 'UPDATE', actor.userId, 'Pembaruan profil mandiri: ' + profChanged.join(', '));
+          if (profAuthChanges.length > 0) {
+            recordAuthLog_(sanitizedProf.username, 'PROFILE_UPDATE', true, 'Perubahan ' + profAuthChanges.join('; '));
+          }
+        }
         return jsonResponse_(true, sanitizedProf);
 
       case 'changePassword':

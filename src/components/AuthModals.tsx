@@ -11,12 +11,15 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Lock,
   LogIn,
   LogOut,
+  Save,
   Send,
   ShieldCheck,
   Smartphone,
   Trash2,
+  User,
   UserPlus,
   Volume2,
   VolumeX,
@@ -101,11 +104,15 @@ export const AuthModals: React.FC = () => {
   const [forgotNewPass, setForgotNewPass] = useState('');
   const [forgotStep, setForgotStep] = useState<1 | 2>(1);
 
-  // Profile change password / photo / switch role
+  // Profile change password / photo / self-service data / switch role
   const [oldPass, setOldPass] = useState('');
   const [newPass, setNewPass] = useState('');
   const [showOldPass, setShowOldPass] = useState(false);
   const [showNewPass, setShowNewPass] = useState(false);
+  const [profileUsername, setProfileUsername] = useState(String(currentUser?.username ?? ''));
+  const [profileEmail, setProfileEmail] = useState(String(currentUser?.email ?? ''));
+  const [profileNoWa, setProfileNoWa] = useState(String(currentUser?.noWa ?? ''));
+  const [savingProfile, setSavingProfile] = useState(false);
   const [profileAvatar, setProfileAvatar] = useState(currentUser?.avatarUrl || '');
   const [pendingAvatarName, setPendingAvatarName] = useState('');
   const [switchingRole, setSwitchingRole] = useState(false);
@@ -118,11 +125,14 @@ export const AuthModals: React.FC = () => {
 
   useEffect(() => {
     setProfileAvatar(currentUser?.avatarUrl || '');
+    setProfileUsername(String(currentUser?.username ?? ''));
+    setProfileEmail(String(currentUser?.email ?? ''));
+    setProfileNoWa(String(currentUser?.noWa ?? ''));
     setPendingAvatarName('');
     if (authModalMode !== 'login') {
       setRoleChoiceState(null);
     }
-  }, [currentUser?.avatarUrl, authModalMode]);
+  }, [currentUser?.avatarUrl, currentUser?.username, currentUser?.email, currentUser?.noWa, authModalMode]);
 
   useEffect(() => {
     return () => {
@@ -377,6 +387,48 @@ export const AuthModals: React.FC = () => {
       notify('error', err instanceof Error ? err.message : 'Gagal menghapus foto profil.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleUpdateProfileData = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser) return;
+    const nextUsername = profileUsername.trim().toLowerCase();
+    const nextEmail = profileEmail.trim().toLowerCase();
+    const rawWa = profileNoWa.trim();
+    const nextWa = rawWa ? rawWa.replace(/[\s\-()+]/g, '') : '';
+
+    if (!/^[a-z0-9._-]{3,40}$/.test(nextUsername)) {
+      notify(
+        'error',
+        'Username hanya boleh berisi huruf kecil, angka, titik, garis bawah, atau tanda hubung (3–40 karakter).',
+      );
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+      notify('error', 'Format email tidak valid.');
+      return;
+    }
+    if (nextWa && !/^\d{8,16}$/.test(nextWa)) {
+      notify('error', 'Nomor WhatsApp harus berisi 8–16 digit angka.');
+      return;
+    }
+
+    setSavingProfile(true);
+    try {
+      await performAction('updateProfile', {
+        username: nextUsername,
+        email: nextEmail,
+        noWa: nextWa,
+      });
+      setProfileUsername(nextUsername);
+      setProfileEmail(nextEmail);
+      setProfileNoWa(nextWa);
+      notify('success', 'Profil mandiri berhasil diperbarui.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Gagal memperbarui profil.');
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -1112,6 +1164,18 @@ export const AuthModals: React.FC = () => {
           'Pegawai';
         const hasPendingPhoto =
           Boolean(pendingAvatarName) && profileAvatar !== (currentUser.avatarUrl || '');
+        const currentUsernameNorm = String(currentUser.username ?? '').trim().toLowerCase();
+        const currentEmailNorm = String(currentUser.email ?? '').trim().toLowerCase();
+        const currentWaNorm = String(currentUser.noWa ?? '').trim();
+        const draftWaNorm = profileNoWa.trim().replace(/[\s\-()+]/g, '');
+        const hasProfileChanges =
+          profileUsername.trim().toLowerCase() !== currentUsernameNorm ||
+          profileEmail.trim().toLowerCase() !== currentEmailNorm ||
+          draftWaNorm !== currentWaNorm;
+        const unitLabel = (() => {
+          const unit = snapshot.unitKerja.find((u) => u.unitId === currentUser.unitId);
+          return unit ? unit.namaUnit : currentUser.unitId || '-';
+        })();
 
         return (
           <div
@@ -1123,7 +1187,7 @@ export const AuthModals: React.FC = () => {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="animate-modal-blur-in relative z-10 my-auto w-full max-w-[440px] overflow-hidden rounded-[24px] border border-[#E5EAF1] bg-white px-5 py-5 shadow-2xl sm:px-7 sm:py-6 dark:border-[#1E3557] dark:bg-[#0C1E3A]"
+              className="animate-modal-blur-in relative z-10 my-auto w-full max-w-[460px] overflow-hidden rounded-[24px] border border-[#E5EAF1] bg-white px-5 py-5 shadow-2xl sm:px-7 sm:py-6 dark:border-[#1E3557] dark:bg-[#0C1E3A]"
             >
               {/* Top close pill bar */}
               <div className="flex items-center justify-end">
@@ -1258,6 +1322,156 @@ export const AuthModals: React.FC = () => {
                         : `Akun ini memiliki 1 peran aktif (${activeRoleValue}).`}
                   </p>
                 </div>
+
+                {/* Self-Service Profile Edit Section */}
+                <form
+                  onSubmit={handleUpdateProfileData}
+                  className="space-y-3 rounded-2xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent">
+                      <User className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-slate-800 dark:text-white">
+                        Ubah Profil Mandiri
+                      </p>
+                      <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                        Perbarui data akun tanpa memengaruhi sinkronisasi data pegawai.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Read-only Employee-Synced Metadata */}
+                  <div className="rounded-xl border border-[#E5EAF1] bg-white/80 p-2.5 dark:border-[#1E3557] dark:bg-[#0C1E3A]/80">
+                    <p className="mb-1.5 flex items-center gap-1 text-[10px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                      <Lock className="h-3 w-3 shrink-0" />
+                      Data Kepegawaian (disinkronkan Admin)
+                    </p>
+                    <dl className="grid grid-cols-1 gap-x-3 gap-y-1.5 text-[11px] sm:grid-cols-2">
+                      <div>
+                        <dt className="text-[10px] text-slate-500 dark:text-slate-400">Nama</dt>
+                        <dd className="font-medium text-slate-800 dark:text-slate-100">
+                          {currentUser.nama || '-'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[10px] text-slate-500 dark:text-slate-400">NIP</dt>
+                        <dd className="font-medium text-slate-800 dark:text-slate-100">
+                          {currentUser.nip || '-'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[10px] text-slate-500 dark:text-slate-400">Jabatan</dt>
+                        <dd className="font-medium text-slate-800 dark:text-slate-100">
+                          {currentUser.jabatan || '-'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[10px] text-slate-500 dark:text-slate-400">Unit Kerja</dt>
+                        <dd className="font-medium text-slate-800 dark:text-slate-100">
+                          {unitLabel}
+                        </dd>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <dt className="text-[10px] text-slate-500 dark:text-slate-400">
+                          Jenis Kepegawaian
+                        </dt>
+                        <dd className="font-medium text-slate-800 dark:text-slate-100">
+                          {currentUser.jenisKepegawaian || '-'}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+
+                  {/* Editable Fields */}
+                  <div className="space-y-2.5">
+                    <div>
+                      <label
+                        htmlFor="profile-username"
+                        className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        Username Login
+                      </label>
+                      <input
+                        id="profile-username"
+                        type="text"
+                        required
+                        autoComplete="username"
+                        value={profileUsername}
+                        onChange={(e) => setProfileUsername(e.target.value)}
+                        placeholder="contoh: budi.santoso"
+                        className={inputCls}
+                      />
+                      <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                        3–40 karakter: huruf kecil, angka, titik, garis bawah, atau tanda hubung.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="profile-email"
+                        className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        Email Notifikasi &amp; Reset Password
+                      </label>
+                      <input
+                        id="profile-email"
+                        type="email"
+                        required
+                        autoComplete="email"
+                        value={profileEmail}
+                        onChange={(e) => setProfileEmail(e.target.value)}
+                        placeholder="nama@domain.go.id"
+                        className={inputCls}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="profile-nowa"
+                        className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        Nomor WhatsApp
+                      </label>
+                      <input
+                        id="profile-nowa"
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="tel"
+                        value={profileNoWa}
+                        onChange={(e) => setProfileNoWa(e.target.value)}
+                        placeholder="Contoh: 081234567890 (opsional)"
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button
+                      type="submit"
+                      disabled={savingProfile || submitting || !hasProfileChanges}
+                      className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-full bg-pintu-primary px-4 py-1.5 text-xs font-semibold text-pintu-on-primary shadow-sm transition hover:bg-pintu-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pintu-accent/60 disabled:opacity-50 dark:bg-pintu-accent dark:text-pintu-on-accent dark:hover:bg-[#E5B852]"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      {savingProfile ? 'Menyimpan...' : 'Simpan Perubahan Profil'}
+                    </button>
+                    {hasProfileChanges && (
+                      <button
+                        type="button"
+                        disabled={savingProfile}
+                        onClick={() => {
+                          setProfileUsername(String(currentUser.username ?? ''));
+                          setProfileEmail(String(currentUser.email ?? ''));
+                          setProfileNoWa(String(currentUser.noWa ?? ''));
+                        }}
+                        className="inline-flex min-h-[38px] items-center justify-center rounded-full border border-[#DFE4EC] bg-white px-3.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-300 dark:hover:bg-slate-800"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </form>
 
                 {/* Native Web Push Device Notification Section */}
                 <div className="space-y-2.5 rounded-2xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">

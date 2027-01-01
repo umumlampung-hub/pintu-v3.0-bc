@@ -113,6 +113,7 @@ export const AuthModals: React.FC = () => {
   const [profileEmail, setProfileEmail] = useState(String(currentUser?.email ?? ''));
   const [profileNoWa, setProfileNoWa] = useState(String(currentUser?.noWa ?? ''));
   const [savingProfile, setSavingProfile] = useState(false);
+  const [editProfileModalOpen, setEditProfileModalOpen] = useState(false);
   const [profileAvatar, setProfileAvatar] = useState(currentUser?.avatarUrl || '');
   const [pendingAvatarName, setPendingAvatarName] = useState('');
   const [switchingRole, setSwitchingRole] = useState(false);
@@ -131,6 +132,9 @@ export const AuthModals: React.FC = () => {
     setPendingAvatarName('');
     if (authModalMode !== 'login') {
       setRoleChoiceState(null);
+    }
+    if (authModalMode !== 'profile') {
+      setEditProfileModalOpen(false);
     }
   }, [currentUser?.avatarUrl, currentUser?.username, currentUser?.email, currentUser?.noWa, authModalMode]);
 
@@ -167,11 +171,17 @@ export const AuthModals: React.FC = () => {
   useEffect(() => {
     if (!authModalMode) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !cropModal) setAuthModalMode(null);
+      if (e.key === 'Escape' && !cropModal) {
+        if (editProfileModalOpen) {
+          setEditProfileModalOpen(false);
+          return;
+        }
+        setAuthModalMode(null);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [authModalMode, cropModal, setAuthModalMode]);
+  }, [authModalMode, cropModal, editProfileModalOpen, setAuthModalMode]);
 
   const closeCropModal = () => {
     setCropModal((prev) => {
@@ -424,7 +434,8 @@ export const AuthModals: React.FC = () => {
       setProfileUsername(nextUsername);
       setProfileEmail(nextEmail);
       setProfileNoWa(nextWa);
-      notify('success', 'Profil mandiri berhasil diperbarui.');
+      setEditProfileModalOpen(false);
+      notify('success', 'Profil berhasil diperbarui.');
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Gagal memperbarui profil.');
     } finally {
@@ -1323,155 +1334,20 @@ export const AuthModals: React.FC = () => {
                   </p>
                 </div>
 
-                {/* Self-Service Profile Edit Section */}
-                <form
-                  onSubmit={handleUpdateProfileData}
-                  className="space-y-3 rounded-2xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]"
+                {/* Edit Profile Trigger Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileUsername(String(currentUser.username ?? ''));
+                    setProfileEmail(String(currentUser.email ?? ''));
+                    setProfileNoWa(String(currentUser.noWa ?? ''));
+                    setEditProfileModalOpen(true);
+                  }}
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full border border-[#DFE4EC] bg-[#F8FAFC] px-5 text-sm font-semibold text-pintu-ink transition hover:border-pintu-primary hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pintu-accent/50 dark:border-[#1E3557] dark:bg-[#091830] dark:text-pintu-accent dark:hover:border-pintu-accent dark:hover:bg-[#0E2444]"
                 >
-                  <div className="flex items-start gap-2.5">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent">
-                      <User className="h-4 w-4" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-slate-800 dark:text-white">
-                        Ubah Profil Mandiri
-                      </p>
-                      <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                        Perbarui data akun tanpa memengaruhi sinkronisasi data pegawai.
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Read-only Employee-Synced Metadata */}
-                  <div className="rounded-xl border border-[#E5EAF1] bg-white/80 p-2.5 dark:border-[#1E3557] dark:bg-[#0C1E3A]/80">
-                    <p className="mb-1.5 flex items-center gap-1 text-[10px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-                      <Lock className="h-3 w-3 shrink-0" />
-                      Data Kepegawaian (disinkronkan Admin)
-                    </p>
-                    <dl className="grid grid-cols-1 gap-x-3 gap-y-1.5 text-[11px] sm:grid-cols-2">
-                      <div>
-                        <dt className="text-[10px] text-slate-500 dark:text-slate-400">Nama</dt>
-                        <dd className="font-medium text-slate-800 dark:text-slate-100">
-                          {currentUser.nama || '-'}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10px] text-slate-500 dark:text-slate-400">NIP</dt>
-                        <dd className="font-medium text-slate-800 dark:text-slate-100">
-                          {currentUser.nip || '-'}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10px] text-slate-500 dark:text-slate-400">Jabatan</dt>
-                        <dd className="font-medium text-slate-800 dark:text-slate-100">
-                          {currentUser.jabatan || '-'}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10px] text-slate-500 dark:text-slate-400">Unit Kerja</dt>
-                        <dd className="font-medium text-slate-800 dark:text-slate-100">
-                          {unitLabel}
-                        </dd>
-                      </div>
-                      <div className="sm:col-span-2">
-                        <dt className="text-[10px] text-slate-500 dark:text-slate-400">
-                          Jenis Kepegawaian
-                        </dt>
-                        <dd className="font-medium text-slate-800 dark:text-slate-100">
-                          {currentUser.jenisKepegawaian || '-'}
-                        </dd>
-                      </div>
-                    </dl>
-                  </div>
-
-                  {/* Editable Fields */}
-                  <div className="space-y-2.5">
-                    <div>
-                      <label
-                        htmlFor="profile-username"
-                        className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-200"
-                      >
-                        Username Login
-                      </label>
-                      <input
-                        id="profile-username"
-                        type="text"
-                        required
-                        autoComplete="username"
-                        value={profileUsername}
-                        onChange={(e) => setProfileUsername(e.target.value)}
-                        placeholder="contoh: budi.santoso"
-                        className={inputCls}
-                      />
-                      <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
-                        3–40 karakter: huruf kecil, angka, titik, garis bawah, atau tanda hubung.
-                      </p>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="profile-email"
-                        className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-200"
-                      >
-                        Email Notifikasi &amp; Reset Password
-                      </label>
-                      <input
-                        id="profile-email"
-                        type="email"
-                        required
-                        autoComplete="email"
-                        value={profileEmail}
-                        onChange={(e) => setProfileEmail(e.target.value)}
-                        placeholder="nama@domain.go.id"
-                        className={inputCls}
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="profile-nowa"
-                        className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-200"
-                      >
-                        Nomor WhatsApp
-                      </label>
-                      <input
-                        id="profile-nowa"
-                        type="tel"
-                        inputMode="tel"
-                        autoComplete="tel"
-                        value={profileNoWa}
-                        onChange={(e) => setProfileNoWa(e.target.value)}
-                        placeholder="Contoh: 081234567890 (opsional)"
-                        className={inputCls}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    <button
-                      type="submit"
-                      disabled={savingProfile || submitting || !hasProfileChanges}
-                      className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-full bg-pintu-primary px-4 py-1.5 text-xs font-semibold text-pintu-on-primary shadow-sm transition hover:bg-pintu-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pintu-accent/60 disabled:opacity-50 dark:bg-pintu-accent dark:text-pintu-on-accent dark:hover:bg-[#E5B852]"
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                      {savingProfile ? 'Menyimpan...' : 'Simpan Perubahan Profil'}
-                    </button>
-                    {hasProfileChanges && (
-                      <button
-                        type="button"
-                        disabled={savingProfile}
-                        onClick={() => {
-                          setProfileUsername(String(currentUser.username ?? ''));
-                          setProfileEmail(String(currentUser.email ?? ''));
-                          setProfileNoWa(String(currentUser.noWa ?? ''));
-                        }}
-                        className="inline-flex min-h-[38px] items-center justify-center rounded-full border border-[#DFE4EC] bg-white px-3.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 dark:border-[#1E3557] dark:bg-[#0C1E3A] dark:text-slate-300 dark:hover:bg-slate-800"
-                      >
-                        Reset
-                      </button>
-                    )}
-                  </div>
-                </form>
+                  <User className="h-4 w-4" />
+                  Ubah Profil
+                </button>
 
                 {/* Native Web Push Device Notification Section */}
                 <div className="space-y-2.5 rounded-2xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5 dark:border-[#1E3557] dark:bg-[#091830]">
@@ -1778,6 +1654,179 @@ export const AuthModals: React.FC = () => {
                 {instansiName} · {snapshot.config.versiAplikasi || 'PINTU v3.0'}
               </div>
             </div>
+
+            {editProfileModalOpen && (
+              <div
+                className="animate-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/65 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Ubah Profil"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!savingProfile) setEditProfileModalOpen(false);
+                }}
+              >
+                <form
+                  onSubmit={handleUpdateProfileData}
+                  onClick={(e) => e.stopPropagation()}
+                  className="animate-modal-blur-in relative z-10 my-auto w-full max-w-[460px] space-y-4 overflow-hidden rounded-[24px] border border-[#E5EAF1] bg-white px-5 py-5 shadow-2xl sm:px-6 sm:py-6 dark:border-[#1E3557] dark:bg-[#0C1E3A]"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-pintu-primary/10 text-pintu-ink dark:bg-pintu-accent/15 dark:text-pintu-accent">
+                        <User className="h-4 w-4" />
+                      </span>
+                      <div>
+                        <h3 className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+                          Ubah Profil
+                        </h3>
+                        <p className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                          Perbarui data akun tanpa memengaruhi sinkronisasi data pegawai.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingProfile}
+                      onClick={() => setEditProfileModalOpen(false)}
+                      aria-label="Tutup jendela ubah profil"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#E5EAF1] bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {/* Read-only Employee-Synced Metadata */}
+                  <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3 dark:border-[#1E3557] dark:bg-[#091830]">
+                    <p className="mb-1.5 flex items-center gap-1 text-[10px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                      <Lock className="h-3 w-3 shrink-0" />
+                      Data Kepegawaian (disinkronkan Admin)
+                    </p>
+                    <dl className="grid grid-cols-1 gap-x-3 gap-y-1.5 text-[11px] sm:grid-cols-2">
+                      <div>
+                        <dt className="text-[10px] text-slate-500 dark:text-slate-400">Nama</dt>
+                        <dd className="font-medium text-slate-800 dark:text-slate-100">
+                          {currentUser.nama || '-'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[10px] text-slate-500 dark:text-slate-400">NIP</dt>
+                        <dd className="font-medium text-slate-800 dark:text-slate-100">
+                          {currentUser.nip || '-'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[10px] text-slate-500 dark:text-slate-400">Jabatan</dt>
+                        <dd className="font-medium text-slate-800 dark:text-slate-100">
+                          {currentUser.jabatan || '-'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[10px] text-slate-500 dark:text-slate-400">Unit Kerja</dt>
+                        <dd className="font-medium text-slate-800 dark:text-slate-100">
+                          {unitLabel}
+                        </dd>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <dt className="text-[10px] text-slate-500 dark:text-slate-400">
+                          Jenis Kepegawaian
+                        </dt>
+                        <dd className="font-medium text-slate-800 dark:text-slate-100">
+                          {currentUser.jenisKepegawaian || '-'}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+
+                  {/* Editable Fields */}
+                  <div className="space-y-3">
+                    <div>
+                      <label
+                        htmlFor="profile-username"
+                        className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        Username Login
+                      </label>
+                      <input
+                        id="profile-username"
+                        type="text"
+                        required
+                        autoComplete="username"
+                        value={profileUsername}
+                        onChange={(e) => setProfileUsername(e.target.value)}
+                        placeholder="contoh: budi.santoso"
+                        className={inputCls}
+                      />
+                      <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                        3–40 karakter: huruf kecil, angka, titik, garis bawah, atau tanda hubung.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="profile-email"
+                        className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        Email Notifikasi &amp; Reset Password
+                      </label>
+                      <input
+                        id="profile-email"
+                        type="email"
+                        required
+                        autoComplete="email"
+                        value={profileEmail}
+                        onChange={(e) => setProfileEmail(e.target.value)}
+                        placeholder="nama@domain.go.id"
+                        className={inputCls}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="profile-nowa"
+                        className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        Nomor WhatsApp
+                      </label>
+                      <input
+                        id="profile-nowa"
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="tel"
+                        value={profileNoWa}
+                        onChange={(e) => setProfileNoWa(e.target.value)}
+                        placeholder="Contoh: 081234567890 (opsional)"
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2.5 border-t border-[#E5EAF1] pt-3.5 dark:border-[#1E3557]">
+                    <button
+                      type="button"
+                      disabled={savingProfile}
+                      onClick={() => {
+                        setProfileUsername(String(currentUser.username ?? ''));
+                        setProfileEmail(String(currentUser.email ?? ''));
+                        setProfileNoWa(String(currentUser.noWa ?? ''));
+                        setEditProfileModalOpen(false);
+                      }}
+                      className="inline-flex h-10 items-center justify-center rounded-full border border-[#DFE4EC] bg-white px-5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-[#1E3557] dark:bg-[#091830] dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingProfile || submitting || !hasProfileChanges}
+                      className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-pintu-primary px-5 text-xs font-semibold text-pintu-on-primary shadow-sm transition hover:bg-pintu-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pintu-accent/60 disabled:opacity-50 dark:bg-pintu-accent dark:text-pintu-on-accent dark:hover:bg-[#E5B852]"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      {savingProfile ? 'Menyimpan...' : 'Simpan Perubahan'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
           </div>
         );
       })()}

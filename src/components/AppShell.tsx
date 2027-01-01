@@ -219,7 +219,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       kinerjaLaporanCount: countSub('laporan'),
       kinerjaMtlDamsCount: (snapshot.config.mtlDamsRecords || []).length,
       kinerjaMtlDkroCount: (snapshot.config.mtlDkroRecords || []).length,
-      kinerjaPrestasiCount: countSub('prestasi-unit'),
+      kinerjaPrestasiCount: (snapshot.config.prestasiUnitRecords || []).length,
       realisasiCount: snapshot.realisasiBelanja.length,
     };
   }, [isSekelik, snapshot]);
@@ -1274,7 +1274,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           {
                             id: 'kinerja-prestasi' as MenuId,
                             label: 'Prestasi Unit',
-                            meta: layananSummary.kinerjaPrestasiCount > 0 ? `${layananSummary.kinerjaPrestasiCount} tautan` : undefined,
+                            meta: layananSummary.kinerjaPrestasiCount > 0 ? `${layananSummary.kinerjaPrestasiCount} prestasi` : undefined,
                             icon: Award,
                           },
                         ]

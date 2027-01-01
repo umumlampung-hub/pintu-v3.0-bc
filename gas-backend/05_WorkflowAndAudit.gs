@@ -95,6 +95,7 @@ function buildGasConfigObject_() {
     nkoRecords: cfgObj.nkoRecordsJson ? JSON.parse(cfgObj.nkoRecordsJson) : [],
     mtlDamsRecords: cfgObj.mtlDamsRecordsJson ? JSON.parse(cfgObj.mtlDamsRecordsJson) : [],
     mtlDkroRecords: cfgObj.mtlDkroRecordsJson ? JSON.parse(cfgObj.mtlDkroRecordsJson) : [],
+    prestasiUnitRecords: cfgObj.prestasiUnitRecordsJson ? JSON.parse(cfgObj.prestasiUnitRecordsJson) : [],
     mediaBeritaRecords: cfgObj.mediaBeritaRecordsJson ? JSON.parse(cfgObj.mediaBeritaRecordsJson) : [],
     kontenRencanaRecords: cfgObj.kontenRencanaRecordsJson ? JSON.parse(cfgObj.kontenRencanaRecordsJson) : [],
     googleAlertsRssFeeds: cfgObj.googleAlertsRssFeedsJson ? JSON.parse(cfgObj.googleAlertsRssFeedsJson) : [],
@@ -337,6 +338,7 @@ function getBootstrapCoreSnapshot_(actor) {
   }
   if (!canAccessKinerja) {
     cfgObj.kinerjaLinks = [];
+    cfgObj.prestasiUnitRecords = [];
   }
   scopeMtlConfigForActor_(cfgObj, roles, isPublicOnly, actor, unitList);
   scopeMediaConfigForActor_(cfgObj, roles, isPublicOnly, actor);
@@ -387,6 +389,7 @@ function getBootstrapSnapshot_(actor) {
   }
   if (!canAccessKinerja) {
     cfgObj.kinerjaLinks = [];
+    cfgObj.prestasiUnitRecords = [];
   }
   scopeMtlConfigForActor_(cfgObj, roles, isPublicOnly, actor, unitListFull);
   scopeMediaConfigForActor_(cfgObj, roles, isPublicOnly, actor);

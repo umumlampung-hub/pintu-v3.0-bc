@@ -23,6 +23,7 @@ export function createKanwilSeedData(): PintuDatabaseSnapshot {
       waContacts: [],
       portalAplikasi: [],
       kinerjaLinks: [],
+      prestasiUnitRecords: [],
       defaultPaguByYear: {},
       versiAplikasi: 'PINTU v3.0',
     },

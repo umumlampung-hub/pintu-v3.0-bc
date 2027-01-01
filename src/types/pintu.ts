@@ -747,6 +747,17 @@ export interface MtlDkroRecord {
   updatedAt: string;
 }
 
+export interface PrestasiUnitRecord {
+  id: string;
+  tahun: number;
+  namaPrestasi: string;
+  peringkat: string;
+  tingkat: string;
+  kategori: string;
+  tautanBuktiDukung?: string;
+  updatedAt: string;
+}
+
 export type MediaSentiment = 'Positif' | 'Netral' | 'Negatif';
 export type MediaRiskLevel = 'Rendah' | 'Sedang' | 'Tinggi';
 export type MediaTopic =
@@ -907,6 +918,7 @@ export interface AppConfiguration {
   nkoRecords?: NkoRecord[];
   mtlDamsRecords?: MtlDamsRecord[];
   mtlDkroRecords?: MtlDkroRecord[];
+  prestasiUnitRecords?: PrestasiUnitRecord[];
   mediaBeritaRecords?: MediaBeritaRecord[];
   kontenRencanaRecords?: KontenRencanaRecord[];
   googleAlertsRssFeeds?: GoogleAlertsRssFeed[];

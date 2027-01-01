@@ -37,6 +37,7 @@ import { MenuLoadingFallback, ModalShell, PaginationControls } from '../componen
 import { MtlDamsManagerSection } from '../components/MtlDamsManagerSection';
 import { MtlDkroManagerSection } from '../components/MtlDkroManagerSection';
 import { NkoManagerSection } from '../components/NkoManagerSection';
+import { PrestasiUnitManagerSection } from '../components/PrestasiUnitManagerSection';
 import { PdfReportViewerModal, ReportCoverThumbnail } from '../components/PdfReportViewerModal';
 import { usePintu } from '../context/PintuContext';
 import type {
@@ -137,7 +138,7 @@ const SUBMENU_CONFIGS: SubmenuMeta[] = [
     label: 'Prestasi Unit',
     shortLabel: 'Prestasi',
     title: 'Prestasi Unit',
-    subtitle: 'Dokumentasi tautan piagam penghargaan, capaian kinerja terbaik, serta portofolio prestasi Kanwil DJPb.',
+    subtitle: 'Perekaman penghargaan, capaian kinerja terbaik, serta portofolio prestasi Kanwil DJPb beserta tautan bukti dukung.',
     defaultKategori: 'Prestasi Unit',
     icon: Award,
   },
@@ -552,12 +553,13 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
 
     counts['mtl-dams'] = (snapshot.config.mtlDamsRecords || []).length;
     counts['mtl-dkro'] = (snapshot.config.mtlDkroRecords || []).length;
+    counts['prestasi-unit'] = (snapshot.config.prestasiUnitRecords || []).length;
 
     return {
       counts,
       filledPegawaiSubkatCount: filledPegawaiSubkats.size,
     };
-  }, [allLinks, snapshot.config.mtlDamsRecords, snapshot.config.mtlDkroRecords]);
+  }, [allLinks, snapshot.config.mtlDamsRecords, snapshot.config.mtlDkroRecords, snapshot.config.prestasiUnitRecords]);
 
   const submenuAllLinks = useMemo(
     () => allLinks.filter((item) => item && resolveLinkSubmenu(item) === mode),
@@ -1546,7 +1548,7 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{activeMeta.subtitle}</p>
         </div>
 
-        {canManage && mode !== 'mtl-dams' && mode !== 'mtl-dkro' && (
+        {canManage && mode !== 'mtl-dams' && mode !== 'mtl-dkro' && mode !== 'prestasi-unit' && (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {inactiveCount > 0 && (
               <button
@@ -1642,6 +1644,15 @@ export const ManajemenKinerjaView: React.FC<ManajemenKinerjaViewProps> = ({
           canManage={canManage}
           onSaveRecords={async (nextRecords) => {
             await performAction('updateConfig', { mtlDkroRecords: nextRecords });
+          }}
+          notify={notify}
+        />
+      ) : mode === 'prestasi-unit' ? (
+        <PrestasiUnitManagerSection
+          records={snapshot.config.prestasiUnitRecords || []}
+          canManage={canManage}
+          onSaveRecords={async (nextRecords) => {
+            await performAction('updateConfig', { prestasiUnitRecords: nextRecords });
           }}
           notify={notify}
         />

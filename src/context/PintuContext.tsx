@@ -40,6 +40,7 @@ import {
 import { normalizePengumumanKategori } from '../utils/pengumuman';
 import { sanitizeNkoRecords } from '../utils/nkoExcel';
 import { sanitizeMtlDamsRecords } from '../utils/mtlDamsExcel';
+import { sanitizePrestasiUnitRecords } from '../utils/prestasiUnit';
 import { sanitizeMtlDkroRecords } from '../utils/mtlDkroExcel';
 import {
   sanitizeGoogleAlertsRssFeeds,
@@ -608,6 +609,7 @@ function normalizeSnapshot(raw: unknown): PintuDatabaseSnapshot {
       nkoRecords: sanitizeNkoRecords(rawConfig.nkoRecords),
       mtlDamsRecords: sanitizeMtlDamsRecords(rawConfig.mtlDamsRecords),
       mtlDkroRecords: sanitizeMtlDkroRecords(rawConfig.mtlDkroRecords),
+      prestasiUnitRecords: sanitizePrestasiUnitRecords(rawConfig.prestasiUnitRecords),
       mediaBeritaRecords: sanitizeMediaBeritaRecords(rawConfig.mediaBeritaRecords),
       kontenRencanaRecords: sanitizeKontenRencanaRecords(rawConfig.kontenRencanaRecords),
       googleAlertsRssFeeds: sanitizeGoogleAlertsRssFeeds(rawConfig.googleAlertsRssFeeds),
@@ -701,6 +703,7 @@ function sanitizeSnapshotForSekelik(snap: PintuDatabaseSnapshot): PintuDatabaseS
       nkoRecords: [],
       mtlDamsRecords: [],
       mtlDkroRecords: [],
+      prestasiUnitRecords: [],
       mediaBeritaRecords: [],
       kontenRencanaRecords: [],
       googleAlertsRssFeeds: [],

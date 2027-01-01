@@ -56,6 +56,7 @@ import type {
   PengajuanLembur,
   PengumumanItem,
   PengumumanKategori,
+  PrestasiUnitRecord,
   PermintaanATK,
   PintuDatabaseSnapshot,
   RealisasiBelanja,
@@ -337,6 +338,9 @@ export class PintuEngine {
           }
           if (!Array.isArray(parsed.snapshot.config.mtlDkroRecords)) {
             parsed.snapshot.config.mtlDkroRecords = [];
+          }
+          if (!Array.isArray(parsed.snapshot.config.prestasiUnitRecords)) {
+            parsed.snapshot.config.prestasiUnitRecords = [];
           }
           if (!Array.isArray(parsed.snapshot.config.mediaBeritaRecords)) {
             parsed.snapshot.config.mediaBeritaRecords = [];
@@ -1421,6 +1425,7 @@ export class PintuEngine {
         }
         if (!canAccessKinerja) {
           cfgClone.kinerjaLinks = [];
+          cfgClone.prestasiUnitRecords = [];
         }
         const canViewAllMtlCore =
           actorRoles.includes('Admin') ||
@@ -1581,6 +1586,7 @@ export class PintuEngine {
           actorRoles.includes('Pimpinan Tingkat 2');
         if (!canAccessKinerjaFull) {
           snap.config.kinerjaLinks = [];
+          snap.config.prestasiUnitRecords = [];
         }
         const canViewAllMtlFull =
           actorRoles.includes('Admin') ||
@@ -1634,6 +1640,7 @@ export class PintuEngine {
             ? snap.config.portalAplikasi.filter((app) => app.aktif !== false && Boolean(app.tampilUntukTamu))
             : [];
           snap.config.kinerjaLinks = [];
+          snap.config.prestasiUnitRecords = [];
           snap.config.mtlDamsRecords = [];
           snap.config.mtlDkroRecords = [];
           snap.config.nkoRecords = [];
@@ -6156,12 +6163,15 @@ export class PintuEngine {
               k === 'kinerjaLinks' ||
               k === 'nkoRecords' ||
               k === 'mtlDamsRecords' ||
-              k === 'mtlDkroRecords',
+              k === 'mtlDkroRecords' ||
+              k === 'prestasiUnitRecords',
           );
         const isOnlyNkoUpdate = updateKeys.length === 1 && updateKeys[0] === 'nkoRecords';
         const isOnlyKinerjaLinksUpdate = updateKeys.length === 1 && updateKeys[0] === 'kinerjaLinks';
         const isOnlyMtlDamsUpdate = updateKeys.length === 1 && updateKeys[0] === 'mtlDamsRecords';
         const isOnlyMtlDkroUpdate = updateKeys.length === 1 && updateKeys[0] === 'mtlDkroRecords';
+        const isOnlyPrestasiUnitUpdate =
+          updateKeys.length === 1 && updateKeys[0] === 'prestasiUnitRecords';
         const isOnlyMediaUpdate =
           updateKeys.length > 0 &&
           updateKeys.every((k) => k === 'mediaBeritaRecords' || k === 'kontenRencanaRecords');
@@ -6570,6 +6580,68 @@ export class PintuEngine {
           }
           cfgUpdates.mtlDkroRecords = Array.from(dedupDkro.values());
         }
+        if (cfgUpdates.prestasiUnitRecords !== undefined) {
+          const rawPrestasi = Array.isArray(cfgUpdates.prestasiUnitRecords)
+            ? cfgUpdates.prestasiUnitRecords
+            : [];
+          const dedupPrestasi = new Map<string, PrestasiUnitRecord>();
+          const nowIso = new Date().toISOString();
+          for (let idx = 0; idx < rawPrestasi.length; idx++) {
+            const item = rawPrestasi[idx];
+            if (!item || typeof item !== 'object') continue;
+            const tahunNum = Number(item.tahun);
+            const namaPrestasi = String(item.namaPrestasi || '').trim().slice(0, 200);
+            const peringkat = String(item.peringkat || '').trim().slice(0, 100);
+            const tingkat = String(item.tingkat || '').trim().slice(0, 80);
+            const kategori = String(item.kategori || '').trim().slice(0, 100);
+            if (
+              !Number.isInteger(tahunNum) ||
+              tahunNum < 2000 ||
+              tahunNum > 2100 ||
+              !namaPrestasi ||
+              !peringkat ||
+              !tingkat ||
+              !kategori
+            ) {
+              throw new Error(
+                `Data Prestasi Unit baris ${idx + 1} tidak valid. Tahun (2000–2100), Nama Prestasi, Peringkat, Tingkat, dan Kategori wajib diisi.`,
+              );
+            }
+            const rawBukti = String(item.tautanBuktiDukung || '').trim();
+            let validBukti = '';
+            if (rawBukti) {
+              try {
+                const parsedUrl = new URL(rawBukti);
+                if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+                  throw new Error('protocol');
+                }
+                validBukti = parsedUrl.toString().slice(0, 1000);
+              } catch {
+                throw new Error(
+                  `Tautan bukti dukung Prestasi Unit "${namaPrestasi}" harus berupa URL https:// atau http:// yang valid.`,
+                );
+              }
+            }
+            const id =
+              String(item.id || `PRST-${Date.now()}-${idx + 1}`)
+                .trim()
+                .slice(0, 80) || `PRST-${Date.now()}-${idx + 1}`;
+            dedupPrestasi.set(id, {
+              id,
+              tahun: tahunNum,
+              namaPrestasi,
+              peringkat,
+              tingkat,
+              kategori,
+              ...(validBukti ? { tautanBuktiDukung: validBukti } : {}),
+              updatedAt: nowIso,
+            });
+          }
+          cfgUpdates.prestasiUnitRecords = Array.from(dedupPrestasi.values()).sort((a, b) => {
+            if (b.tahun !== a.tahun) return b.tahun - a.tahun;
+            return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+          });
+        }
         const prevMediaList = this.state.snapshot.config.mediaBeritaRecords || [];
         const prevHighRiskMap = new Set(
           prevMediaList
@@ -6691,11 +6763,13 @@ export class PintuEngine {
                     ? 'MTL_DAMS_RECORDS'
                     : isOnlyMtlDkroUpdate
                       ? 'MTL_DKRO_RECORDS'
-                      : isOnlyKinerjaLinksUpdate
-                        ? 'KINERJA_LINKS'
-                        : isOnlyKinerjaOrNkoUpdate
-                          ? 'KINERJA_CONFIG'
-                          : 'APP_CONFIG',
+                      : isOnlyPrestasiUnitUpdate
+                        ? 'PRESTASI_UNIT_RECORDS'
+                        : isOnlyKinerjaLinksUpdate
+                          ? 'KINERJA_LINKS'
+                          : isOnlyKinerjaOrNkoUpdate
+                            ? 'KINERJA_CONFIG'
+                            : 'APP_CONFIG',
           isOnlyMediaBeritaUpdate
             ? 'Pembaruan data kliping & analisis sentimen berita media'
             : isOnlyKontenUpdate
@@ -6708,11 +6782,13 @@ export class PintuEngine {
                     ? 'Pembaruan data Monitor MTL DAMS'
                     : isOnlyMtlDkroUpdate
                       ? 'Pembaruan data Monitor MTL DKRO'
-                      : isOnlyKinerjaLinksUpdate
-                        ? 'Pembaruan daftar tautan SharePoint Manajemen Kinerja'
-                        : isOnlyKinerjaOrNkoUpdate
-                          ? 'Pembaruan data Manajemen Kinerja, MTL, dan NKO'
-                          : 'Pembaruan konfigurasi aplikasi',
+                      : isOnlyPrestasiUnitUpdate
+                        ? 'Pembaruan data Prestasi Unit'
+                        : isOnlyKinerjaLinksUpdate
+                          ? 'Pembaruan daftar tautan SharePoint Manajemen Kinerja'
+                          : isOnlyKinerjaOrNkoUpdate
+                            ? 'Pembaruan data Manajemen Kinerja, MTL, dan NKO'
+                            : 'Pembaruan konfigurasi aplikasi',
         );
         this.persist();
         return this.state.snapshot.config;
